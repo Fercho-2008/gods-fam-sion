@@ -35,6 +35,11 @@ export type Command =
   | { kind: 'research'; query: string }
   /** Hacer algo DENTRO de un programa (el piloto pulsa sus botones por dentro y aprende cómo). confirmed = el usuario ya dio permiso para lo delicado. */
   | { kind: 'ui'; app: string; goal: string; confirmed?: boolean }
+  /** OBS por su WebSocket: escenas, grabar, emitir, silenciar, cámara virtual, estado. */
+  | { kind: 'obs'; op: ObsOp; name?: string; on?: boolean }
+
+export const OBS_OPS = ['scene', 'scenes', 'status', 'record', 'stream', 'mute', 'vcam'] as const
+export type ObsOp = (typeof OBS_OPS)[number]
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
 export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
@@ -82,9 +87,10 @@ export const ACTION_CATALOG = [
   'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
   'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra; úsalo para CUALQUIER petición de poner música o canciones (de un artista, un estilo…), nunca search (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página. Si dice con qué navegador («en Brave», «con Chrome»), añade "browser":"brave|chrome|edge|firefox|opera".',
   'Lo que suena en el navegador (YouTube): {"kind":"media","op":"up|down|set|mute|unmute|pause|play|next|prev","value":0-100 (con set)} sube/baja el volumen del vídeo, lo silencia, lo pausa, lo reanuda o pasa al siguiente. Si el usuario nombra un vídeo, una canción, un título, la música o YouTube, usa SIEMPRE media, NUNCA volume (volume es el de todo Windows y solo para «el volumen del PC/general»). «Sube/baja» sin número = op up/down, nunca set al máximo.',
-  'GOD\'S FAM (el programa de proyección de la iglesia, en este PC): {"kind":"gf","text":"la orden en español, tal cual"} lo hace el asistente de GOD\'S FAM: proyectar versículos («proyecta Juan 3:16»), poner canciones de su biblioteca, pasar diapositivas, negro/blanco/logo, preparar el servicio, fondos, alertas, temporizadores, escenas de OBS, el CHECK («haz el check»: comprueba equipos, cámaras, vídeos y Biblias)… · {"kind":"gf","op":"status","text":"…"} contar qué hay en directo y en el servicio. Si habla de proyectar, la pantalla de la iglesia, diapositivas, el servicio o el culto, usa gf (no web ni media).',
+  'GOD\'S FAM (el programa de proyección de la iglesia, en este PC): {"kind":"gf","text":"la orden en español, tal cual"} lo hace el asistente de GOD\'S FAM: proyectar versículos («proyecta Juan 3:16»), poner canciones de su biblioteca, pasar diapositivas, negro/blanco/logo, preparar el servicio, fondos, alertas, temporizadores, el CHECK («haz el check»: comprueba equipos, cámaras, vídeos y Biblias)… · {"kind":"gf","op":"status","text":"…"} contar qué hay en directo y en el servicio. Si habla de proyectar, la pantalla de la iglesia, diapositivas, el servicio o el culto, usa gf (no web ni media).',
   'Saber cosas de Internet: {"kind":"research","query":"la pregunta, con las palabras clave"} busca en Internet, lee las mejores páginas y contesta diciendo de dónde lo saca. Úsalo SIEMPRE que la respuesta dependa de datos actuales o que no sepas seguro (noticias, resultados, el tiempo, horarios, precios, fechas recientes, «quién es», versiones de programas, cómo se hace algo en un programa concreto). No inventes datos: búscalos.',
-  'Cualquier programa: {"kind":"ui","app":"<programa>","goal":"lo que hay que conseguir dentro de él, en una frase clara"} S.I.O.N. lo hace él mismo DENTRO del programa pulsando sus botones, menús y casillas por dentro (sin el ratón del usuario, que puede seguir trabajando) y aprende cómo para la próxima. Úsalo para cualquier cosa que se haga en un programa y que no tenga otra acción del catálogo (OBS, Word, Excel, la Configuración de Windows, el Explorador, programas de música o fotos, el navegador…). Si el programa no está abierto, se abre solo. Ejemplos: «en OBS cambia a la escena Predicación» → ui app obs goal cambiar a la escena Predicación; «activa el ajuste de línea en el bloc de notas» → ui app bloc de notas goal activar Formato > Ajuste de línea.',
+  'OBS (directo, por su servidor WebSocket): {"kind":"obs","op":"scene","name":"nombre de la escena como lo diga el usuario"} cambiar de escena · {"kind":"obs","op":"scenes"} decir qué escenas hay · {"kind":"obs","op":"status"} qué escena hay y si graba o emite · {"kind":"obs","op":"record|stream|vcam","on":true|false} grabar, emitir en directo o la cámara virtual · {"kind":"obs","op":"mute","name":"micro|escritorio|nombre del audio","on":true (silenciar)|false (que vuelva a sonar)}. Para OBS usa SIEMPRE obs, nunca ui ni gf.',
+  'Cualquier programa: {"kind":"ui","app":"<programa>","goal":"lo que hay que conseguir dentro de él, en una frase clara"} S.I.O.N. lo hace él mismo DENTRO del programa pulsando sus botones, menús y casillas por dentro (sin el ratón del usuario, que puede seguir trabajando) y aprende cómo para la próxima. Úsalo para cualquier cosa que se haga en un programa y que no tenga otra acción del catálogo (Word, Excel, la Configuración de Windows, el Explorador, programas de música o fotos, el navegador…). Si el programa no está abierto, se abre solo. Ejemplos: «en WordPad pon la letra en negrita» → ui app wordpad goal activar la negrita; «activa el ajuste de línea en el bloc de notas» → ui app bloc de notas goal activar Formato > Ajuste de línea.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
 
@@ -116,7 +122,8 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('gf'), text: S.max(300), op: z.literal('status').optional(), soft: z.boolean().optional() }),
   z.object({ kind: z.literal('research'), query: S.max(300) }),
   // confirmed NO lo puede poner el cerebro: solo lo pone el programa cuando el usuario dice «sí»
-  z.object({ kind: z.literal('ui'), app: S.max(80), goal: S.max(400) })
+  z.object({ kind: z.literal('ui'), app: S.max(80), goal: S.max(400) }),
+  z.object({ kind: z.literal('obs'), op: z.enum(OBS_OPS), name: S.max(120).optional(), on: z.boolean().optional() })
 ])
 
 /**
@@ -227,9 +234,33 @@ const NOTE_RE = /^\s*(?:(?:oye|hey|hola)\s+)?(?:s\.?\s?i\.?\s?o\.?\s?n\.?|si[oó
 /** «… en Brave», «… con Chrome», «… desde el navegador Edge» al final de una orden de Internet. */
 const BROWSER_TAIL = /\s+(?:en|con|desde|usando|por)\s+(?:el\s+)?(?:navegador\s+)?(brave|google chrome|chrome|microsoft edge|edge|firefox|opera)\s*[.!?]*$/i
 
+/** Órdenes claras de OBS (sin IA). Solo si nombra OBS, una escena, grabar o emitir en directo. */
+export function parseObs(text: string): Command | null {
+  const t = normalize(text).replace(/\s+(en|de|del) obs$/, '').replace(/^en obs\s+/, '')
+  const sc = t.match(/^(?:cambia|pasa|pon|ponme|ve|vete|cambiame|muestra|ensena)(?: a| la)?(?: a)? (?:la )?escena(?: de| del)? (.+)$/) ?? t.match(/^escena (.+)$/)
+  if (sc) return { kind: 'obs', op: 'scene', name: sc[1].trim() }
+  if (/^(que|cuales) escenas (hay|tengo|tiene obs|tienes)$|^(dime|lista) (las )?escenas$/.test(t)) return { kind: 'obs', op: 'scenes' }
+  if (/^(que|en que) escena (hay|esta|estamos|tiene obs)$|^(como esta|estado de) obs$|^obs esta (grabando|emitiendo)$/.test(t)) return { kind: 'obs', op: 'status' }
+  if (/^(empieza|comienza|inicia|ponte|pon(te)?) a grabar$|^(empieza|comienza|inicia) (la )?grabacion$|^graba(r)?( el culto| la reunion)?$/.test(t)) return { kind: 'obs', op: 'record', on: true }
+  if (/^(para|deten|termina|corta|acaba|finaliza|deja de grabar)( la grabacion)?$|^(para|deten|termina|corta|acaba|finaliza) (la )?grabacion$/.test(t) && /grab/.test(t)) return { kind: 'obs', op: 'record', on: false }
+  if (/^(empieza|comienza|inicia|arranca|pon) (la |el )?(transmision|emision|retransmision|stream|directo)( en directo)?$|^(transmite|emite) en directo$/.test(t)) return { kind: 'obs', op: 'stream', on: true }
+  if (/^(para|deten|termina|corta|acaba|finaliza|quita) (la |el )?(transmision|emision|retransmision|stream|directo)$/.test(t)) return { kind: 'obs', op: 'stream', on: false }
+  if (/^(enciende|activa|inicia|pon) la camara virtual$/.test(t)) return { kind: 'obs', op: 'vcam', on: true }
+  if (/^(apaga|desactiva|para|quita) la camara virtual$/.test(t)) return { kind: 'obs', op: 'vcam', on: false }
+  if (/obs/.test(normalize(text))) {
+    const m = t.match(/^(silencia|mutea|quita el sonido (a|de|del)?|apaga) (el |la )?(.+)$/)
+    if (m) return { kind: 'obs', op: 'mute', name: m[4].trim(), on: true }
+    const u = t.match(/^(activa|enciende|desmutea|quita el silencio (a|de|del)?|devuelve el sonido (a|de|del)?) (el |la )?(.+)$/)
+    if (u) return { kind: 'obs', op: 'mute', name: u[5].trim(), on: false }
+  }
+  return null
+}
+
 export function parseCommand(text: string): Command | null {
   const g = parseGf(text)
   if (g) return g
+  const o = parseObs(text)
+  if (o) return o
   const m = text.match(BROWSER_TAIL)
   if (m) {
     const c = parseCore(text.slice(0, m.index))

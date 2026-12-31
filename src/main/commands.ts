@@ -13,6 +13,7 @@ import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
 import type { Pilot } from './pilot'
+import type { Obs } from './obs'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
@@ -38,6 +39,8 @@ interface Deps {
   gf?: GodsFam
   /** El piloto: hace cosas dentro de cualquier programa, por dentro, y aprende recetas. */
   pilot?: Pilot
+  /** OBS por su WebSocket (apagado salvo que el usuario lo active en Ajustes). */
+  obs?: Obs
 }
 
 type RunOut = { ok: boolean; say: string; confirm?: { id: string; question: string } }
@@ -156,6 +159,17 @@ export function makeCommands(d: Deps) {
         record('system.status', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', '')
         const say = { up: 'Subo el volumen.', down: 'Bajo el volumen.', mute: 'Sonido silenciado.', unmute: 'Sonido activado.', set: `Volumen al ${cmd.value} %.` }[cmd.op]
         return { handled: true, ok: true, say }
+      }
+      case 'obs': {
+        const obs = d.obs
+        if (!obs) return { handled: true, ok: false, say: 'Todavía no sé manejar OBS en este ordenador.' }
+        const detail = `${cmd.op}${cmd.name ? ' ' + cmd.name : ''}${cmd.on === undefined ? '' : cmd.on ? ' (encender)' : ' (apagar)'}`
+        // empezar o parar el directo: siempre se pregunta (se ve en Internet)
+        if (cmd.op === 'stream') {
+          const q = cmd.on === false ? '¿Paro la emisión en directo de OBS? Dejará de verse en Internet.' : cmd.on ? '¿Empiezo la emisión en directo en OBS? Se verá en Internet.' : '¿Cambio la emisión en directo de OBS (si está emitiendo, se para; si no, empieza)?'
+          return guarded('obs.stream', detail, q, async () => obs.run(cmd))
+        }
+        return guarded('obs.control', detail, '', async () => obs.run(cmd))
       }
       case 'ui': {
         const pilot = d.pilot

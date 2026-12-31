@@ -30,6 +30,8 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'media.control': { id: 'media.control', level: 'free', label: 'Controlar lo que suena en el navegador (volumen, pausa, siguiente)' },
   'godsfam.control': { id: 'godsfam.control', level: 'free', label: 'Manejar GOD\'S FAM en este ordenador (proyectar, diapositivas, servicio)' },
   'web.open': { id: 'web.open', level: 'free', label: 'Abrir una página o poner un vídeo en el navegador' },
+  'obs.control': { id: 'obs.control', level: 'free', label: 'Manejar OBS (escenas, grabar, silenciar, cámara virtual)' },
+  'obs.stream': { id: 'obs.stream', level: 'ask', label: 'Empezar o parar la emisión en directo de OBS' },
   'web.research': { id: 'web.research', level: 'free', label: 'Buscar en Internet y contestar con las fuentes' },
   'ui.control': { id: 'ui.control', level: 'free', label: 'Manejar un programa por dentro (pulsar sus botones y menús, sin usar el ratón)' },
   'ui.risky': { id: 'ui.risky', level: 'ask', label: 'Hacer algo delicado dentro de un programa (borrar, desinstalar, cambiar ajustes, cerrar sin guardar…)' },

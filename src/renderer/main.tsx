@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
@@ -129,6 +129,101 @@ function UpdatePanel({ version }: { version: string }) {
 
 const HUMOR_LABEL: Record<string, string> = { nada: 'Sin humor (serio)', poco: 'Poco (de vez en cuando)', normal: 'Normal (la mitad de las veces)', mucho: 'Mucho (casi siempre)' }
 /** Humor de S.I.O.N. y forma de hablar (velocidad y tono de la voz). */
+/** OBS por su servidor WebSocket: activar, contraseña (cifrada) y probar. Apagado por defecto. */
+function ObsPanel() {
+  const [info, setInfo] = useState<ObsInfo | null>(null)
+  const [pass, setPass] = useState('')
+  const [port, setPort] = useState('')
+  const [test, setTest] = useState<{ ok: boolean; say: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => void window.sion.obs().then((i) => (setInfo(i), setPort(String(i.port)))), [])
+  if (!info) return null
+  const save = async (v: { enabled?: boolean; port?: number; password?: string }) => {
+    setTest(null)
+    if (v.enabled !== undefined) setInfo((i) => (i ? { ...i, enabled: v.enabled! } : i)) // se marca al momento
+    setInfo(await window.sion.setObs(v))
+  }
+  const probar = async () => {
+    setBusy(true)
+    setTest(null)
+    if (pass.trim()) {
+      await save({ password: pass })
+      setPass('')
+    }
+    const n = Number(port)
+    if (Number.isInteger(n) && n > 0 && n !== info.port) await save({ port: n })
+    setTest(await window.sion.testObs())
+    setBusy(false)
+  }
+  return (
+    <section className="p voicep obsp">
+      <header className="ph">
+        <h2>OBS</h2>
+        <span className={info.enabled ? 'ok' : 'off'}>{info.enabled ? 'Activado' : 'Desactivado'}</span>
+      </header>
+      <p className="hint">
+        Para que S.I.O.N. cambie escenas, grabe, emita o silencie el micrófono de OBS sin tocar nada. Solo se conecta a OBS de este ordenador y solo
+        cuando usted le pide algo.
+      </p>
+      <div className="vrow">
+        <div>
+          <b>Manejar OBS</b>
+          <p>Empezar o parar el directo siempre lo pregunta antes.</p>
+        </div>
+        <div className="vact">
+          <label className="chk">
+            <input type="checkbox" checked={info.enabled} onChange={(e) => void save({ enabled: e.target.checked })} />
+            Activar
+          </label>
+        </div>
+      </div>
+      {info.enabled && (
+        <>
+          <ol className="obs-steps">
+            <li>Abra OBS → menú <b>Herramientas → Ajustes del servidor WebSocket</b>.</li>
+            <li>
+              Marque <b>«Activar servidor WebSocket»</b> y pulse <b>«Mostrar información de conexión»</b>.
+            </li>
+            <li>Copie la contraseña aquí abajo y pulse «Probar conexión».</li>
+          </ol>
+          <div className="vrow">
+            <div>
+              <b>Contraseña de OBS</b>
+              <p>{info.hasPassword ? 'Guardada y cifrada en este ordenador. Escriba otra solo si la ha cambiado en OBS.' : 'Se guarda cifrada en este ordenador.'}</p>
+            </div>
+            <div className="vact">
+              <input type="password" value={pass} placeholder={info.hasPassword ? '•••••••• (guardada)' : 'Contraseña'} onChange={(e) => setPass(e.target.value)} autoComplete="off" />
+              {info.hasPassword && (
+                <button className="ghost" onClick={() => void save({ password: '' })}>
+                  Quitar
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="vrow">
+            <div>
+              <b>Puerto</b>
+              <p>Normalmente 4455; cámbielo solo si en OBS pone otro.</p>
+            </div>
+            <div className="vact">
+              <input className="obs-port" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+            </div>
+          </div>
+          <div className="vrow">
+            <div>{test && <p className={test.ok ? 'ok' : 'err'}>{test.say}</p>}</div>
+            <div className="vact">
+              <button onClick={() => void probar()} disabled={busy}>
+                {busy ? 'Probando…' : 'Probar conexión'}
+              </button>
+            </div>
+          </div>
+          <p className="hint">Luego dígale, por ejemplo: «cambia a la escena Predicación», «empieza a grabar», «silencia el micro de OBS» o «¿qué escenas hay?».</p>
+        </>
+      )}
+    </section>
+  )
+}
+
 const ACT_TEXT: Record<string, string> = { click: 'Pulsar', type: 'Escribir en', toggle: 'Marcar', select: 'Elegir', expand: 'Abrir', collapse: 'Cerrar' }
 
 /** Lo que S.I.O.N. ha aprendido a hacer dentro de los programas: se puede revisar y borrar. */
@@ -1105,6 +1200,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <VoicePanel voice={voice} onVoice={onVoice} />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
+      <ObsPanel />
       <BrowserPanel />
       <UpdatePanel version={version} />
       {wake && (

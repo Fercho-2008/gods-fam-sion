@@ -27,6 +27,7 @@ import { VERSION } from './version'
 import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
 import { Pilot } from './pilot'
+import { Obs } from './obs'
 import { readPage, search } from './websearch'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
@@ -234,6 +235,24 @@ app.whenReady().then(() => {
   })
 
   const gf = new GodsFam()
+  // ---- OBS: solo conecta cuando se le pide algo y cierra a los 2 min; la contraseña, cifrada aparte ----
+  const obs = new Obs({ config: () => settings.obs, password: () => secrets.get('obs') })
+  app.on('before-quit', () => obs.close())
+  const obsInfo = () => ({ enabled: settings.obs.enabled, port: settings.obs.port, hasPassword: secrets.has('obs') })
+  ipcMain.handle('obs:get', () => obsInfo())
+  ipcMain.handle('obs:set', (_e, raw: unknown) => {
+    const v = z.object({ enabled: z.boolean().optional(), port: z.number().int().min(1).max(65535).optional(), password: z.string().max(200).optional() }).parse(raw)
+    if (v.enabled !== undefined) settings.obs.enabled = v.enabled
+    if (v.port !== undefined) settings.obs.port = v.port
+    if (v.password !== undefined) {
+      if (v.password.trim()) secrets.set('obs', v.password)
+      else secrets.remove('obs')
+    }
+    saveSettings()
+    obs.close() // con los datos nuevos, la próxima orden vuelve a conectar
+    return obsInfo()
+  })
+  ipcMain.handle('obs:test', () => obs.test())
   ipcMain.handle('brain:chat', async (_e, histRaw: unknown, noteRaw: unknown) => {
     const asked = HistoryZ.parse(histRaw)
     // la orden se intentó sin IA y no salió: el cerebro lo sabe y razona otra forma
@@ -278,7 +297,7 @@ app.whenReady().then(() => {
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
-      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'ui'].includes(a.kind))
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'ui', 'obs'].includes(a.kind))
       const intro = results ? '' : p.say
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
@@ -503,6 +522,7 @@ app.whenReady().then(() => {
   const commands = makeCommands({
     gf,
     pilot,
+    obs,
     extra: actions,
     notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,

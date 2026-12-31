@@ -56,6 +56,8 @@ export const SettingsSchema = z.object({
   /** Programas del centro de mando: los que añade el usuario (por su nombre en el menú Inicio) y los fijos que ha quitado. */
   /** navegador para YouTube e Internet: auto = el predeterminado de Windows */
   web: z.object({ browser: z.enum(['auto', 'brave', 'chrome', 'edge', 'firefox', 'opera']).default('auto') }).prefault({}),
+  /** OBS por su servidor WebSocket (127.0.0.1). Apagado hasta que el usuario lo active. La contraseña va cifrada aparte (secreto «obs»). */
+  obs: z.object({ enabled: z.boolean().default(false), port: z.number().int().min(1).max(65535).default(4455) }).prefault({}),
   apps: z.object({ added: z.array(z.string().trim().min(1).max(80)).max(40).default([]), hidden: z.array(z.string().max(40)).max(40).default([]) }).prefault({}),
   /** Peticiones gastadas hoy por proveedor: { día: 'AAAA-MM-DD', n: { nvidia: 3 } } */
   usage: z.object({ day: z.string().default(''), n: z.record(z.string(), z.number()).default({}) }).prefault({})

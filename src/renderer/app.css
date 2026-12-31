@@ -383,3 +383,12 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 /* pasos de una receta aprendida (Ajustes > Lo que ha aprendido) */
 .rsteps { margin: 6px 0 0 18px; padding: 0; font-size: 12px; color: var(--muted, #b9a); line-height: 1.5; }
 
+
+/* Ajustes > OBS */
+.obs-steps { margin: 4px 0 10px 18px; padding: 0; font-size: 12.5px; line-height: 1.6; }
+.obsp .obs-port { width: 80px; }
+.obsp p.err { color: #ff8a7a; }
+.obsp p.ok { color: #9fd99a; }
+
+.obsp > p.hint { padding: 0 16px; }
+.obsp .obs-steps { margin-left: 34px; }
