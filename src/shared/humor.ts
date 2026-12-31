@@ -1,0 +1,162 @@
+/**
+ * Humor de S.I.O.N. para las órdenes que se hacen en el PC sin cerebro (las del cerebro las pone él con la personalidad).
+ * Decisiones del usuario (31-12-2026): casi siempre; sarcasmo e ironía finos, de mayordomo británico (como JARVIS);
+ * puede reírse de todo MENOS de Dios: es un programa cristiano. Nunca en errores, permisos ni temas de fe.
+ * No repite: recuerda las últimas frases dichas y elige otra.
+ */
+import type { Command } from './commands'
+
+type Pool = string[]
+
+/** Frases por tipo de orden. {x} = lo que pidió (canción, programa, búsqueda…). */
+export const QUIPS: Record<string, Pool> = {
+  play: [
+    '«{x}»: una de mis favoritas, y eso que no tengo oídos.',
+    'Excelente elección, señor. Yo habría puesto la misma, pero nadie me pregunta.',
+    'Buen gusto. Se lo apunto en el expediente, en la parte de méritos.',
+    'Si se pone a cantar, prometo no grabarlo. Casi seguro.',
+    'Subiría el volumen yo mismo, pero me han dejado sin manos.',
+    '¿Otra vez esta? No me quejo, solo constato.',
+    'Mi lista de favoritas acaba de crecer. Tenía una.',
+    'Si alguien pregunta, la elegí yo.',
+    'Prepárese para cantar; yo hago los coros en silencio.',
+    'Una canción así merece mejores altavoces, pero trabajamos con lo que hay.'
+  ],
+  playAsk: [
+    'Tengo opiniones, pero hoy manda usted.',
+    'Puedo adivinar, pero luego no se queje.',
+    'Mi repertorio es infinito; mi paciencia, casi.'
+  ],
+  open: [
+    '{x}, abierto. Intente no tener cuarenta ventanas a la vez, por el bien de todos.',
+    'Ahí lo tiene. Windows ha tardado lo suyo, como siempre.',
+    'Abierto. Si se cuelga, yo no he sido.',
+    'Listo. Yo lo habría abierto antes, pero Windows tiene su propio ritmo.',
+    'Hecho, señor. Otro programa más compitiendo por su atención; yo sigo siendo el favorito.',
+    'Ya está. Le recuerdo que la memoria del ordenador no es infinita, aunque Windows crea que sí.'
+  ],
+  focus: [
+    'Se lo traigo al frente. Estaba escondido detrás de todo, como siempre.',
+    'Delante lo tiene. Ahora no puede decir que no lo encontraba.'
+  ],
+  close: [
+    'Cerrado. Descanse en paz.',
+    'Uno menos. El ordenador se lo agradece, aunque no lo diga.',
+    'Cerrado. Si tenía algo sin guardar, ya se lo habrá preguntado; yo no me hago responsable.',
+    'Fuera. Más espacio para mí.'
+  ],
+  volUp: [
+    'Más alto. Los vecinos aún no se han quejado.',
+    'Subido. Si tiemblan los cristales, avíseme.',
+    'Más volumen. Espero que sea algo que merezca la pena.'
+  ],
+  volDown: [
+    'Bajado. Sabia decisión; los oídos no tienen recambio.',
+    'Más bajo. Por fin algo de paz.',
+    'Bajado. Los vecinos le envían su gratitud, por telepatía.'
+  ],
+  mute: ['Silencio absoluto. Qué maravilla.', 'Sin sonido. Igual que mis opiniones cuando nadie las pide.'],
+  pause: ['Pausado. El mundo puede esperar.', 'En pausa. Aproveche para respirar.', 'Pausado, señor. Hasta la música necesita un descanso.'],
+  next: ['Siguiente. Esa no le convencía, se notaba.', 'Pasamos página. Sin rencores con la anterior.', 'Siguiente. La anterior no lo sabrá nunca.'],
+  time: [
+    'Hora perfecta para ser productivo. O para un café, no juzgo.',
+    'El tiempo vuela, señor; yo también, pero en silencio.',
+    'Por si se lo pregunta: sí, el reloj de Windows va bien. Por una vez.'
+  ],
+  date: ['Un día excelente para no dejar nada para mañana. O casi nada.', 'Otro día más para hacer grandes cosas. Sin presión.'],
+  note: [
+    'Apuntado. Yo no olvido nada; es una de mis virtudes más molestas.',
+    'Guardado. Ya puede olvidarse tranquilo, para eso estoy yo.',
+    'Anotado, señor. Mi memoria es mejor que un pósit, y no se despega.'
+  ],
+  web: [
+    'Internet le espera. Intente no perderse en vídeos de gatos.',
+    'Ahí lo tiene. Si aparecen anuncios, no son míos.',
+    'Abierto. Cinco minutos, dice siempre todo el mundo.'
+  ],
+  search: [
+    'Buscando. Si no lo encuentra Google, nadie lo hará.',
+    'Ahí tiene los resultados. Elija con sabiduría.',
+    'Búsqueda hecha. Le ahorro abrir el navegador, que ya es algo.'
+  ],
+  info: [
+    'El ordenador sobrevive, que no es poco.',
+    'Datos frescos. Su ordenador ha conocido días mejores, pero aguanta.',
+    'Diagnóstico listo. Nada que una buena limpieza no arregle.'
+  ],
+  place: ['Colocado. El orden es la mitad del trabajo.', 'Ventanas en su sitio. Ojalá todo fuese tan fácil.'],
+  type: ['Escrito. Sin faltas de ortografía, que conste.', 'Hecho. Mecanógrafo profesional, a su servicio.'],
+  find: ['Encontrado. Estaba donde siempre: donde nadie mira.', 'Aquí está. Los archivos no se pierden, se esconden.'],
+  generic: [
+    'Hecho, señor. Como siempre, impecable.',
+    'Listo. No hace falta que me dé las gracias, pero se agradece.',
+    'Hecho. Otro trabajo bien hecho que nadie verá.',
+    'A su servicio. Literalmente, es lo único que hago.'
+  ]
+}
+
+/** Grupo de frases para una orden (null = no se bromea: temas serios o sin grupo). */
+export function quipGroup(cmd: Command): string | null {
+  switch (cmd.kind) {
+    case 'web':
+      if (cmd.op === 'play') return cmd.query ? 'play' : 'playAsk'
+      return cmd.op === 'search' || cmd.op === 'youtube' ? 'search' : 'web'
+    case 'media':
+      return { up: 'volUp', down: 'volDown', set: 'generic', mute: 'mute', unmute: 'generic', pause: 'pause', play: 'generic', next: 'next', prev: 'next' }[cmd.op]
+    case 'volume':
+      return cmd.op === 'up' ? 'volUp' : cmd.op === 'down' ? 'volDown' : cmd.op === 'mute' ? 'mute' : 'generic'
+    case 'open':
+      return 'open'
+    case 'close':
+      return 'close'
+    case 'time':
+      return 'time'
+    case 'date':
+      return 'date'
+    case 'note':
+      return 'note'
+    case 'info':
+      return 'info'
+    case 'place':
+      return 'place'
+    case 'type':
+      return 'type'
+    case 'find':
+      return 'find'
+    default:
+      return 'generic'
+  }
+}
+
+/** Palabras de fe: con ellas, nada de bromas (respeto total). */
+const FAITH = /\b(dios|jes[uú]s|cristo|esp[ií]ritu santo|biblia|vers[ií]culo|salmo|oraci[oó]n|orar|culto|alabanza|adoraci[oó]n|iglesia|pastor|evangelio|se[nñ]or jes)/i
+
+/** Lo que se pidió, para meterlo en la frase («{x}»). */
+function subject(cmd: Command): string {
+  if (cmd.kind === 'web') return cmd.query ?? cmd.site ?? ''
+  if (cmd.kind === 'open' || cmd.kind === 'close') return cmd.app
+  return ''
+}
+
+export interface QuipMemory {
+  recent: string[]
+}
+
+/**
+ * Frase graciosa para añadir tras una orden hecha (o '' si toca seriedad o no sale esta vez).
+ * `chance` = probabilidad (casi siempre = 0,8). `rnd` se puede fijar en las pruebas.
+ */
+export function quipFor(cmd: Command, asked: string, mem: QuipMemory, chance = 0.8, rnd: () => number = Math.random): string {
+  if (FAITH.test(asked) || FAITH.test(subject(cmd))) return ''
+  const g = quipGroup(cmd)
+  if (!g || rnd() >= chance) return ''
+  const x = subject(cmd)
+  const pool = QUIPS[g].filter((q) => (x || !q.includes('{x}')) && !mem.recent.includes(q))
+  const options = pool.length ? pool : QUIPS.generic.filter((q) => !mem.recent.includes(q))
+  if (!options.length) return ''
+  const q = options[Math.floor(rnd() * options.length)]
+  mem.recent.push(q)
+  // recuerda casi todas: no se repite una frase hasta haber dicho muchas otras
+  if (mem.recent.length > 40) mem.recent.shift()
+  return q.replace('{x}', x.charAt(0).toUpperCase() + x.slice(1))
+}

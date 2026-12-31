@@ -6,11 +6,15 @@ import { randomUUID } from 'node:crypto'
 import { shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
+import { quipFor, type QuipMemory } from '@shared/humor'
 import { decide } from '@shared/guardian'
 import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+
+/** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
+const quipMem: QuipMemory = { recent: [] }
 
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
@@ -271,6 +275,7 @@ export function makeCommands(d: Deps) {
     const tb = d.tasks
     const task = resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined)
     let allOk = true
+    let lastOk: Command | null = null
     for (let i = 0; i < cmds.length; i++) {
       const si = (task?.from ?? 0) + i
       if (task && tb?.shouldStop(task.id)) {
@@ -300,6 +305,7 @@ export function makeCommands(d: Deps) {
         return { handled: true, confirm: { id: r.confirm.id, question: [...said, r.confirm.question].join(' ') } }
       }
       said.push(r.say)
+      if (r.ok) lastOk = cmds[i]
       if (task) tb?.step(task.id, si, r.ok ? 'done' : 'error', r.say)
       if (!r.ok) {
         allOk = false
@@ -307,6 +313,11 @@ export function makeCommands(d: Deps) {
       }
     }
     if (task) tb?.finish(task.id, allOk ? 'done' : 'error')
+    // humor (casi siempre), solo si todo fue bien: nunca en errores ni permisos
+    if (allOk && lastOk) {
+      const q = quipFor(lastOk, title || said.join(' '), quipMem)
+      if (q) said.push(q)
+    }
     return { handled: true, ok: allOk, say: said.join(' ') }
   }
 
