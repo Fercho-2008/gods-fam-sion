@@ -94,6 +94,35 @@ async function speakInner(text: string, onError: (e: string) => void): Promise<v
   }
 }
 
+/** Reproduce un audio ya hecho (las muestras de Cartesia), por el altavoz elegido. */
+export async function playMp3(mp3: Uint8Array): Promise<void> {
+  stopSpeaking()
+  const token = speakToken
+  const ac = audio()
+  if (ac.state === 'suspended') await atMost(ac.resume(), 1500)
+  await atMost(applySink(ac), 1500)
+  const buf = await ac.decodeAudioData(mp3.slice().buffer)
+  if (token !== speakToken) return
+  await new Promise<void>((done) => {
+    const src = ac.createBufferSource()
+    const an = ac.createAnalyser()
+    an.fftSize = 512
+    src.buffer = buf
+    src.connect(an).connect(ac.destination)
+    current = src
+    let playing = true
+    const guard = setTimeout(() => src.onended?.(new Event('ended')), buf.duration * 1000 + 2000)
+    src.onended = () => {
+      if (!playing) return
+      playing = false
+      clearTimeout(guard)
+      done()
+    }
+    meter(an, 'sion', () => playing && token === speakToken)
+    src.start()
+  })
+}
+
 // ---------- escuchar (solo mientras se pulsa) ----------
 export class PushToTalk {
   private rec: MediaRecorder | null = null

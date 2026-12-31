@@ -26,7 +26,11 @@ export const SettingsSchema = z.object({
     })
     .prefault({}),
   /** Leer en voz alta las respuestas. */
-  voice: z.object({ speak: z.boolean().default(true), rate: z.number().int().min(-30).max(40).default(5), pitch: z.number().int().min(-40).max(20).default(-10) }).prefault({}),
+  voice: z.object({ speak: z.boolean().default(true), rate: z.number().int().min(-30).max(40).default(5), pitch: z.number().int().min(-40).max(20).default(-10),
+    /** cartesia = voz de Cartesia mientras haya saldo (luego Álvaro); alvaro = siempre Álvaro, para no gastar */
+    engine: z.enum(['cartesia', 'alvaro']).default('cartesia'),
+    /** ID de la voz elegida en Cartesia (lo pega el usuario en Ajustes) */
+    cartesiaVoice: z.string().max(100).default('') }).prefault({}),
   /** cuánto bromea: nada / poco / normal / mucho (por defecto, casi siempre) */
   humor: z.object({ level: z.enum(['nada', 'poco', 'normal', 'mucho']).default('mucho'), /** bromear también al manejar GOD'S FAM (nunca con versículos) */ godsfam: z.boolean().default(true) }).prefault({}),
   /** «Oye Sion»: deja el micrófono abierto escuchando la llamada (en este PC). Apagado hasta que el usuario lo encienda. */

@@ -36,6 +36,13 @@ export interface UpdateInfo {
   notes?: string
   checkedAt?: string
 }
+export interface CartesiaInfo {
+  engine: 'cartesia' | 'alvaro'
+  voiceId: string
+  slots: ('vacía' | 'lista' | 'agotada' | 'rechazada')[]
+  hints: (string | null)[]
+  note: string
+}
 export interface VoiceInfo {
   ready: boolean
   python: string | null
@@ -142,6 +149,10 @@ const api = {
   answer: (id: string, yes: boolean, remember: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
   warmVoice: (): void => ipcRenderer.send('voice:warm'),
+  cartesia: (): Promise<CartesiaInfo> => ipcRenderer.invoke('cartesia:get'),
+  cartesiaKey: (slot: number, key: string): Promise<CartesiaInfo> => ipcRenderer.invoke('cartesia:key', slot, key),
+  cartesiaSet: (v: { engine?: 'cartesia' | 'alvaro'; voiceId?: string }): Promise<CartesiaInfo> => ipcRenderer.invoke('cartesia:set', v),
+  cartesiaSample: (i: number): Promise<{ ok: true; mp3: Uint8Array; text: string } | { ok: false; error: string }> => ipcRenderer.invoke('cartesia:sample', i),
   webBrowser: (): Promise<{ browser: string; installed: string[] }> => ipcRenderer.invoke('web:get'),
   setWebBrowser: (b: string): Promise<{ browser: string; installed: string[] }> => ipcRenderer.invoke('web:set', b),
   setWake: (on: boolean): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:set', on),

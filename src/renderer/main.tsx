@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo } from '../preload/index'
-import { PushToTalk, level, speakText, stopSpeaking } from './voice'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo } from '../preload/index'
+import { PushToTalk, level, playMp3, speakText, stopSpeaking } from './voice'
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
@@ -1503,6 +1503,97 @@ function AudioPanel() {
   )
 }
 
+const SLOT_LABEL: Record<string, string> = { vacía: 'Sin clave', lista: 'Con saldo', agotada: 'Sin saldo este mes', rechazada: 'Clave rechazada' }
+
+/** Voz de Cartesia: hasta 4 claves (se gastan por orden), ID de la voz, «Usar Álvaro» y muestras con ironía. */
+function CartesiaPanel() {
+  const [info, setInfo] = useState<CartesiaInfo | null>(null)
+  const [keys, setKeys] = useState(['', '', '', ''])
+  const [vid, setVid] = useState('')
+  const [err, setErr] = useState('')
+  const [playing, setPlaying] = useState(-1)
+  useEffect(() => void window.sion.cartesia().then((i) => { setInfo(i); setVid(i.voiceId) }), [])
+  if (!info) return null
+  const usable = info.slots.some((s) => s === 'lista')
+  const state = info.engine === 'alvaro' ? 'Usando Álvaro (no gasta)' : info.slots.every((s) => s === 'vacía') ? 'Sin claves: habla Álvaro' : !usable ? 'Sin saldo: habla Álvaro' : !info.voiceId ? 'Falta el ID de la voz: habla Álvaro' : 'Activa'
+  const saveKey = async (i: number) => {
+    setErr('')
+    try {
+      setInfo(await window.sion.cartesiaKey(i, keys[i]))
+      setKeys((k) => k.map((x, j) => (j === i ? '' : x)))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message.replace(/^.*Error: /, '') : String(e))
+    }
+  }
+  const sample = async (i: number) => {
+    setErr('')
+    setPlaying(i)
+    const r = await window.sion.cartesiaSample(i)
+    if (r.ok) await playMp3(r.mp3).catch((e) => setErr(String(e)))
+    else setErr(r.error)
+    setPlaying(-1)
+    void window.sion.cartesia().then(setInfo)
+  }
+  return (
+    <section className="p voicep cartesiap">
+      <header className="ph">
+        <h2>Voz de Cartesia</h2>
+        <span className={info.engine === 'cartesia' && usable && info.voiceId ? 'ok' : 'dim'}>{state}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Qué voz usa</b>
+          <p>Cartesia mientras haya saldo; cuando se acaba (o sin Internet), sigue Álvaro solo. «Usar Álvaro» no gasta nada.</p>
+        </div>
+        <div className="vact">
+          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.cartesiaSet({ engine: e.target.value as 'cartesia' | 'alvaro' }).then(setInfo)}>
+            <option value="cartesia">Cartesia (luego Álvaro)</option>
+            <option value="alvaro">Usar Álvaro para no gastar</option>
+          </select>
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>ID de la voz</b>
+          <p>El identificador de la voz que eligió en Cartesia (en su biblioteca de voces, «Copy ID»).</p>
+        </div>
+        <div className="vact">
+          <input className="ca-voice" value={vid} placeholder="p. ej. a0e99841-438c-…" onChange={(e) => setVid(e.target.value.trim())} />
+          <button disabled={vid === info.voiceId} onClick={() => void window.sion.cartesiaSet({ voiceId: vid }).then(setInfo).catch(() => setErr('Ese ID no es válido: solo letras, números y guiones.'))}>
+            Guardar
+          </button>
+        </div>
+      </div>
+      {info.slots.map((s, i) => (
+        <div className="vrow" key={i}>
+          <div>
+            <b>Clave {i + 1}{info.hints[i] ? ` (${info.hints[i]})` : ''}</b>
+            <p className={s === 'rechazada' ? 'bad' : ''}>{SLOT_LABEL[s]}{i === 0 ? ' · se gastan por orden: primero la 1, luego la 2…' : ''}</p>
+          </div>
+          <div className="vact">
+            <input className="ca-key" type="password" autoComplete="off" value={keys[i]} placeholder={info.hints[i] ? 'Nueva clave (vacío = quitar)' : 'sk_car_…'} onChange={(e) => setKeys((k) => k.map((x, j) => (j === i ? e.target.value : x)))} />
+            <button disabled={!keys[i] && !info.hints[i]} onClick={() => void saveKey(i)}>{keys[i] ? 'Guardar' : 'Quitar'}</button>
+          </div>
+        </div>
+      ))}
+      <div className="vrow">
+        <div>
+          <b>Muestras con ironía</b>
+          <p>En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo. Cada muestra gasta unos 100 créditos.</p>
+        </div>
+        <div className="vact ca-samples">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <button key={i} disabled={playing >= 0 || !usable || !info.voiceId} onClick={() => void sample(i)}>
+              {playing === i ? 'Sonando…' : `Muestra ${i + 1}`}
+            </button>
+          ))}
+        </div>
+      </div>
+      {(err || info.note) && <div className="note err vpad">{err || 'Último aviso: ' + info.note}</div>}
+    </section>
+  )
+}
+
 function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -1614,6 +1705,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <QuickEditor quick={quick} onSave={onQuick} />
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
+      <CartesiaPanel />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
       <ObsPanel />

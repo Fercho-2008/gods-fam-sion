@@ -9,6 +9,38 @@ export function voiceParams(): { voice: string; rate: string; pitch: string } {
   return { voice: VOICE.voice, rate: sign(voiceCfg.rate) + '%', pitch: sign(voiceCfg.pitch) + 'Hz' }
 }
 
+/**
+ * Petición a Cartesia (Sonic). En español Cartesia NO tiene emociones (solo en inglés, según su documentación);
+ * la ironía sale de las pausas: «…» y « — » se convierten en pausas reales antes del remate.
+ * Velocidad: la misma de Ajustes (+5 % → 1,05), dentro de lo que admite Cartesia (0,6–1,5).
+ */
+export function cartesiaSpeech(text: string, voiceId: string, rate: number) {
+  const speed = Math.min(1.5, Math.max(0.6, Math.round((1 + rate / 100) * 100) / 100))
+  const transcript = text
+    .replace(/[<>]/g, ' ') // nada de etiquetas que no sean nuestras
+    .replace(/\s*(…|\.\.\.)\s*/g, ' <break time="450ms"/> ')
+    .replace(/\s+[—–]\s+/g, ' <break time="300ms"/> ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return {
+    model_id: 'sonic-3.6',
+    transcript,
+    voice: { id: voiceId },
+    language: 'es',
+    output_format: { container: 'mp3', sample_rate: 44100, bit_rate: 128000 },
+    generation_config: { speed }
+  }
+}
+
+/** Muestras con ironía para elegir cómo suena (las pausas «…» y « — » marcan el remate). */
+export const IRONY_SAMPLES = [
+  'Por supuesto, señor. Cerrar el programa que acaba de abrir hace diez segundos… una estrategia brillante.',
+  'Subo el volumen al máximo. Los vecinos estarán encantados — seguro que llevaban tiempo queriendo oír esta canción.',
+  'Son las tres de la madrugada, señor. Un horario excelente para reorganizar todas sus carpetas… nadie lo dudaría.',
+  'Le recuerdo que es la cuarta vez que me pide la misma canción. No es que lleve la cuenta… bueno, sí la llevo.',
+  'Proyecto Juan 3:16. Al menos alguien en esta sala tiene las ideas claras.'
+] as const
+
 /** Versión fijada y revisada de edge-tts (rany2/edge-tts, LGPL-3.0). No se instala otra sin revisarla. */
 export const EDGE_TTS_PIN = 'edge-tts==7.4.3'
 
@@ -23,6 +55,7 @@ export function speakable(text: string): string {
     .replace(/https?:\/\/[^\s)]+/g, 'el enlace')
     .replace(/[*_#`>|~]/g, '')
     .replace(/[“”«»"]/g, '')
+    .replace(/\.{3}/g, '…') // «...» = «…» (pausa, no tres finales de frase)
     .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '') // emojis: no se leen
     // «S.I.O.N.» (o «SION» en mayúsculas) se lee como una palabra: «Sion», no letra a letra
     // el punto final se conserva solo si cierra la frase (detrás viene mayúscula o nada)
@@ -44,7 +77,8 @@ export function speakable(text: string): string {
 }
 
 export function splitSentences(text: string, maxLen = 220): string[] {
-  const parts = speakable(text).match(/[^.!?¡¿…]+[.!?…]*|[¡¿][^.!?]*[.!?]*/g) ?? []
+  // «…» NO corta la frase: es la pausa antes del remate irónico y debe ir en la misma entonación
+  const parts = speakable(text).match(/[^.!?¡¿]+[.!?]*|[¡¿][^.!?]*[.!?]*/g) ?? []
   const out: string[] = []
   let cur = ''
   for (const raw of parts) {
