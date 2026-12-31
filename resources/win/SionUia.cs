@@ -303,6 +303,44 @@ public static class SionUia {
     return -1;
   }
 
+  /**
+   * ¿El vídeo de YouTube de esa ventana se está reproduciendo? "playing", "paused" o "" (no se sabe).
+   * 1.º el botón de YouTube («Pausa (k)» = suena, «Reproducir (k)» = en pausa); si no lo deja claro (reproductor pequeño),
+   * 2.º si la barra de progreso avanza en 1,2 s.
+   */
+  public static string YtPlay(long hv) {
+    AutomationElement w;
+    try { w = AutomationElement.FromHandle(new IntPtr(hv)); } catch { return ""; }
+    var sw = Stopwatch.StartNew();
+    AutomationElement prog = null;
+    do {
+      try {
+        var bc = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
+        foreach (AutomationElement b in w.FindAll(TreeScope.Descendants, bc)) {
+          var n = (b.Current.Name ?? "").Trim().ToLowerInvariant();
+          if (!n.EndsWith("(k)")) continue;
+          if (n.StartsWith("pausa") || n.StartsWith("pause")) return "playing";
+          if (n.StartsWith("reproducir") || n.StartsWith("play")) return "paused";
+        }
+        var sc = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider);
+        foreach (AutomationElement s in w.FindAll(TreeScope.Descendants, sc)) {
+          var n = (s.Current.Name ?? "").ToLowerInvariant();
+          object o;
+          if (!n.StartsWith("volum") && s.TryGetCurrentPattern(RangeValuePattern.Pattern, out o) && ((RangeValuePattern)o).Current.Maximum > 5) { prog = s; break; }
+        }
+        if (prog != null) break;
+      } catch { }
+      System.Threading.Thread.Sleep(250);
+    } while (sw.ElapsedMilliseconds < 1500);
+    if (prog == null) return "";
+    try {
+      var r = (RangeValuePattern)prog.GetCurrentPattern(RangeValuePattern.Pattern);
+      var a = r.Current.Value;
+      System.Threading.Thread.Sleep(1300);
+      return r.Current.Value > a ? "playing" : "paused";
+    } catch { return ""; }
+  }
+
   /** ¿Hay en la ventana algún elemento con uno de esos nombres? Devuelve el nombre encontrado o "" (espera hasta ms). */
   public static string Wait(long hv, string names, string type, int ms) {
     string f;

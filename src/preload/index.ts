@@ -54,7 +54,7 @@ export interface RecipeInfo { key: string; app: string; goal: string; steps: { a
 export interface GmailInfo { configured: boolean; connected: boolean; account: string }
 export interface WaInfo { contacts: { name: string; phone: string }[]; prefix: string }
 export interface ObsInfo { enabled: boolean; port: number; hasPassword: boolean }
-export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
+export type CmdReply = { handled: false; tried?: string; local?: boolean } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
 export interface OrbSettings {
   show: boolean
   tint: number
@@ -138,7 +138,7 @@ const api = {
   },
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
-  command: (text: string, title?: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title),
+  command: (text: string, title?: string, local?: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title, local),
   answer: (id: string, yes: boolean, remember: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
   warmVoice: (): void => ipcRenderer.send('voice:warm'),

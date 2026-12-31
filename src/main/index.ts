@@ -353,7 +353,8 @@ app.whenReady().then(() => {
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
       const actions = uses ? p.actions.filter((a) => a.kind !== 'find') : p.actions
-      const out = await commands.runMany(actions, intro ? [intro] : [], lastAsk)
+      // la IA ya pone su propio comentario: no se pide otra broma aparte (más rápido)
+      const out = await commands.runMany(actions, intro ? [intro] : [], lastAsk, undefined, !!intro)
       forgetContext()
       return out
     }
@@ -659,12 +660,15 @@ app.whenReady().then(() => {
     ownPids: () => app.getAppMetrics().map((m) => m.pid),
     tasks
   })
-  ipcMain.handle('cmd:run', async (_e, textRaw: unknown, titleRaw: unknown) => {
+  ipcMain.handle('cmd:run', async (_e, textRaw: unknown, titleRaw: unknown, localRaw: unknown) => {
     const text = z.string().max(500).parse(textRaw)
     const title = z.string().max(60).optional().parse(titleRaw ?? undefined)
+    const forceLocal = localRaw === true
     const many = parseCompound(text)
     const cmd = many ? null : parseCommand(text)
     if (!many && !cmd) return { handled: false }
+    // casi todo lo razona la IA (decisión del usuario): la vía rápida queda de respaldo si la IA falla o no hay clave
+    if (!forceLocal && settings.brain.first && secrets.has(settings.brain.active)) return { handled: false, local: true }
     // «abre X» con un X que no es ningún programa: mejor que lo entienda el cerebro (p. ej. «abre notas y…»)
     if ([...(many ?? []), ...(cmd ? [cmd] : [])].some((c) => c.kind === 'open' && !findApp(c.app))) return { handled: false }
     let out: Awaited<ReturnType<typeof commands.runMany>>

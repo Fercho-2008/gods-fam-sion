@@ -19,6 +19,8 @@ export const SettingsSchema = z.object({
     .object({
       order: z.array(Provider).default(DEFAULT_ORDER),
       active: Provider.default('nvidia'),
+      /** Casi todo lo razona la IA (decisión del usuario, 31-12-2026); sin IA solo si no hay clave o la IA falla. */
+      first: z.boolean().default(true),
       /** Modelo elegido por proveedor (se rellena al comprobar la clave). */
       models: z.record(z.string(), z.string()).default({})
     })

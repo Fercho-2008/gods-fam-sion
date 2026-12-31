@@ -1074,6 +1074,20 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       void window.sion.brainStatus().then(onStatus)
       return
     } else {
+      // la IA no contesta (sin Internet, sin cupo…): lo que se puede hacer sin IA, se hace igualmente
+      if ('local' in c && c.local) {
+        const l = await window.sion.command(last, undefined, true)
+        if (l.handled) {
+          const meta = 'en este PC · sin IA (la IA no ha contestado)'
+          if ('confirm' in l) {
+            setMsgs([...history, { role: 'assistant', content: l.confirm.question, confirm: l.confirm.id, once: l.confirm.once, meta }])
+            return say(l.confirm.question)
+          }
+          if (!l.ok) onError()
+          setMsgs([...history, { role: 'assistant', content: l.say, error: !l.ok, meta }])
+          return say(l.say)
+        }
+      }
       onError()
       setMsgs([...history, { role: 'assistant', content: tried ? `${tried} (${r.error})` : r.error, error: true, suggest: r.suggest }])
     }

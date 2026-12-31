@@ -16,7 +16,7 @@ import type { Pilot } from './pilot'
 import type { Obs } from './obs'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, mediaVolume, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
 const quipMem = jokeMemory
@@ -24,7 +24,7 @@ const quipMem = jokeMemory
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
 export type Guarded = (action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key?: string) => Promise<CmdReply>
-export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
+export type CmdReply = { handled: false; tried?: string; local?: boolean } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
 
 interface Deps {
   notes: Notes
@@ -412,9 +412,37 @@ export function makeCommands(d: Deps) {
         // lo que suena en el navegador: volumen del navegador en el mezclador de Windows (no toca el resto del PC)
         // y teclas multimedia para pausa / siguiente (Chrome, Edge y Brave se las pasan a YouTube)
         if (['pause', 'play', 'next', 'prev'].includes(cmd.op)) {
-          await mediaKey(cmd.op as 'pause' | 'play' | 'next' | 'prev')
-          record('media.control', cmd.op, 'allow', 'ok', '')
-          return { handled: true, ok: true, say: { pause: 'Pausado.', play: 'Sigo.', next: 'Paso al siguiente.', prev: 'Vuelvo al anterior.' }[cmd.op as 'pause'] }
+          const op = cmd.op as 'pause' | 'play' | 'next' | 'prev'
+          const wins = (await listWindows().catch(() => [] as WinInfo[])).filter((w) => /youtube/i.test(w.title) && BROWSERS.includes(w.proc.toLowerCase()))
+          // el navegador que dijo (p. ej. «en Brave») primero
+          const want = (cmd as { browser?: string }).browser
+          wins.sort((a, b) => Number(!!want && b.proc.toLowerCase().includes(want)) - Number(!!want && a.proc.toLowerCase().includes(want)))
+          if (!wins.length) {
+            // sin YouTube: la tecla multimedia (Spotify, otros reproductores)
+            await mediaKey(op)
+            record('media.control', op, 'allow', 'ok', 'tecla multimedia')
+            return { handled: true, ok: true, say: { pause: 'He pulsado pausa.', play: 'He pulsado reproducir.', next: 'Paso al siguiente.', prev: 'Vuelvo al anterior.' }[op] }
+          }
+          const titleBefore = new Map(wins.map((w) => [w.h, w.title]))
+          const r = await ytPlay(wins.map((w) => w.h), op)
+          const where = (h: number) => { const w = wins.find((x) => x.h === h); return w ? ' en ' + (w.proc.toLowerCase() === 'msedge' ? 'Edge' : cap(w.proc.toLowerCase())) : '' }
+          let ok = true
+          let say: string
+          if (!r.target) say = op === 'play' ? 'El vídeo ya se está reproduciendo.' : 'El vídeo ya está en pausa.'
+          else if (op === 'play' || op === 'pause') {
+            const want2 = op === 'play' ? 'playing' : 'paused'
+            if (r.after === want2) say = (op === 'play' ? 'Reproduciendo' : 'Pausado') + where(r.target) + '.'
+            else if (!r.after) say = (op === 'play' ? 'He pulsado reproducir' : 'He pulsado pausa') + where(r.target) + ', pero no puedo comprobar si ha funcionado.'
+            else { ok = false; say = `He pulsado ${op === 'play' ? 'reproducir' : 'pausa'}${where(r.target)}, pero el vídeo sigue ${op === 'play' ? 'en pausa' : 'sonando'}.` }
+          } else {
+            await sleep(1200)
+            const now = (await listWindows().catch(() => [] as WinInfo[])).find((w) => w.h === r.target)
+            const changed = now && now.title !== titleBefore.get(r.target)
+            if (changed) say = `${op === 'next' ? 'Siguiente' : 'Anterior'}${where(r.target)}: ${now!.title.replace(/\s*-\s*YouTube.*$/i, '').replace(/^\(\d+\)\s*/, '')}.`
+            else { ok = false; say = op === 'next' ? 'He pedido el siguiente vídeo a YouTube, pero sigue el mismo.' : 'YouTube solo vuelve al anterior dentro de una lista de reproducción.' }
+          }
+          record('media.control', op, 'allow', ok ? 'ok' : 'error', `${say} [${r.states}]`)
+          return { handled: true, ok, say }
         }
         // la ventana de YouTube (si la hay): para quitarle el silencio o subir su barra si el navegador ya está al máximo
         const yt = (await listWindows().catch(() => [] as WinInfo[])).find((w) => /youtube/i.test(w.title) && BROWSERS.includes(w.proc.toLowerCase()))
@@ -548,7 +576,7 @@ export function makeCommands(d: Deps) {
    * Varias órdenes seguidas (encadenadas o el plan del cerebro). Si una necesita permiso, se para ahí y lo
    * que falta se hace al contestar «sí» (con «no» no se hace nada más).
    */
-  async function runMany(cmds: Command[], said: string[] = [], title = '', resume?: { id: string; from: number }): Promise<CmdReply> {
+  async function runMany(cmds: Command[], said: string[] = [], title = '', resume?: { id: string; from: number }, noQuip = false): Promise<CmdReply> {
     const tb = d.tasks
     const task = resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined)
     let allOk = true
@@ -591,7 +619,7 @@ export function makeCommands(d: Deps) {
     }
     if (task) tb?.finish(task.id, allOk ? 'done' : 'error')
     // humor (casi siempre), solo si todo fue bien: nunca en errores ni permisos
-    if (allOk && lastOk) {
+    if (allOk && lastOk && !noQuip) {
       const q = quipFor(lastOk, title || said.join(' '), quipMem)
       if (q) {
         // la broma la inventa la IA para ESTA situación (sin repetir); la lista fija solo si no hay IA o tarda

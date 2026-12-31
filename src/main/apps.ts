@@ -116,6 +116,24 @@ switch ($a.op) {
   'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
   'appvolume' { [SionWin]::AppVolume([string]$a.procs, [string]$a.vop, [int]$a.value) }
   'mediakey' { [SionWin]::MediaKey([string]$a.key) }
+  'uiplay' {
+    $hs = @(([string]$a.hs).Split(',') | Where-Object { $_ } | ForEach-Object { [long]$_ })
+    $op = [string]$a.vop
+    $st = @{}; foreach ($h in $hs) { $st[$h] = [SionUia]::YtPlay($h) }
+    $t = 0
+    if ($op -eq 'play') { $t = @($hs | Where-Object { $st[$_] -eq 'paused' })[0]; if (-not $t) { $t = @($hs | Where-Object { $st[$_] -eq '' })[0] } }
+    elseif ($op -eq 'pause') { $t = @($hs | Where-Object { $st[$_] -eq 'playing' })[0]; if (-not $t) { $t = @($hs | Where-Object { $st[$_] -eq '' })[0] } }
+    else { $t = @($hs | Where-Object { $st[$_] -eq 'playing' })[0]; if (-not $t) { $t = $hs[0] } }
+    $states = ($hs | ForEach-Object { $st[$_] }) -join ','
+    if (-not $t) { '{"target":0,"states":"' + $states + '"}' }
+    else {
+      $keys = @{ play = 'k'; pause = 'k'; next = '+n'; prev = '+p' }[$op]
+      [void][SionWin]::KeysTo($t, $keys)
+      Start-Sleep -Milliseconds 700
+      $after = if ($op -eq 'play' -or $op -eq 'pause') { [SionUia]::YtPlay($t) } else { '' }
+      '{"target":' + $t + ',"states":"' + $states + '","before":"' + $st[$t] + '","after":"' + $after + '"}'
+    }
+  }
   'uimedia' {
     $yt = [long]$a.yt; $op = [string]$a.vop
     $b = if ($yt) { [SionUia]::YtVolume($yt) } else { -1 }
@@ -164,6 +182,8 @@ export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, 
 export const setAppVolume = async (procs: string[], vop: string, value = 0): Promise<{ found: number; level: number; muted: boolean }> => JSON.parse(await helper({ op: 'appvolume', procs: procs.join(','), vop, value }))
 /** Volumen de lo que suena en el navegador + quitar el silencio / subir la barra de YouTube (yt = ventana de YouTube o 0). */
 export const mediaVolume = async (procs: string[], yt: number, vop: string, value = 0): Promise<{ found: number; level?: number; muted?: boolean; ytUnmuted?: boolean; ytUp?: boolean; silent?: boolean; ytBefore?: number; ytAfter?: number }> => JSON.parse(await helper({ op: 'uimedia', procs: procs.join(','), yt, vop, value }))
+/** Reproducir/pausar/siguiente en YouTube COMPROBÁNDOLO (hs = ventanas de YouTube). */
+export const ytPlay = async (hs: number[], vop: 'play' | 'pause' | 'next' | 'prev'): Promise<{ target: number; states: string; before?: string; after?: string }> => JSON.parse(await helper({ op: 'uiplay', hs: hs.join(','), vop }))
 export const mediaKey = (key: 'pause' | 'play' | 'next' | 'prev') => helper({ op: 'mediakey', key })
 export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, keys })
 
