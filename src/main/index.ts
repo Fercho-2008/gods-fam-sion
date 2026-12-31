@@ -84,6 +84,12 @@ function createWindow(): void {
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' } // la voz suena aunque responda en segundo plano
   })
+  // cerrar la ventana principal cierra S.I.O.N. entero: la esfera flotante (oculta) lo dejaba vivo sin ventana y el
+  // acceso directo ya no podía abrirlo (instancia única)
+  win.on('closed', () => {
+    win = null
+    app.quit()
+  })
   win.removeMenu() // sin la barra «File Edit View Window» de Electron (en inglés y sin uso)
   // pantalla de inicio (como GOD'S FAM): se ve al menos SPLASH_MIN_MS; SION_NO_SPLASH=1 la quita (pruebas)
   const splash = process.env.SION_NO_SPLASH ? null : createSplash(resDir(), join(__dirname, '../renderer'))
