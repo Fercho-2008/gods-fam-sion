@@ -64,7 +64,7 @@ export class OrbAnim {
     this.slow += (lvl - this.slow) * Math.min(1, dt * 4)
     x.clearRect(0, 0, ORB_W, ORB_W)
     const hg = x.createRadialGradient(C, C, 50, C, C, 296)
-    hg.addColorStop(0, rgb(main, 0.16 + lvl * 0.3)); hg.addColorStop(0.55, rgb(main, 0.05 + lvl * 0.08)); hg.addColorStop(1, rgb(main, 0))
+    hg.addColorStop(0, rgb(main, 0.11 + lvl * 0.3)); hg.addColorStop(0.55, rgb(main, 0.03 + lvl * 0.08)); hg.addColorStop(1, rgb(main, 0))
     x.fillStyle = hg; x.fillRect(0, 0, ORB_W, ORB_W)
     x.globalCompositeOperation = 'lighter'
     const Ri = 104 * (1 + lvl * 0.38)
@@ -137,8 +137,9 @@ export const easeGold = (cur: number, target: number, dt: number) => cur + (targ
  */
 export function orbFps(active: boolean, economy: boolean): number {
   if (economy) return 10
-  // en reposo, 15: la esfera va despacio (no debe parecer que trabaja) y gasta menos
-  return active ? 24 : 15
+  // 30 siempre: más fluida (petición del usuario)
+  void active
+  return 30
 }
 
 export interface OrbOptions {
@@ -179,17 +180,67 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
       stage.width = W
       stage.height = H
     } else sx.clearRect(0, 0, W, H)
-    const size = Math.min(W, H * 1.02), cx = W / 2, cy = H * 0.44, by = cy + size * 0.4
-    sx.globalAlpha = dim ? 0.4 : 1
-    sx.globalCompositeOperation = 'lighter'
-    for (let i = 0; i < 5; i++) { sx.strokeStyle = rgb(i % 2 ? col.second : col.main, 0.5 - i * 0.08); sx.lineWidth = i ? 1 : 2; sx.beginPath(); sx.ellipse(cx, by, size * (0.2 + i * 0.09), size * (0.035 + i * 0.016), 0, 0, TAU); sx.stroke() }
+    const size = Math.min(W, H * 1.02), cx = W / 2, cy = H * 0.44, by = cy + size * 0.34
+    sx.globalAlpha = dim ? 0.4 : 0.92 // un pelín más oscura que antes
+    base(sx, cx, by, size, col, ms / 1000)
     const beam = sx.createLinearGradient(0, by, 0, cy)
-    beam.addColorStop(0, rgb(col.main, 0.28)); beam.addColorStop(1, rgb(col.main, 0))
-    sx.fillStyle = beam; sx.beginPath(); sx.moveTo(cx - size * 0.2, by); sx.lineTo(cx + size * 0.2, by); sx.lineTo(cx + size * 0.08, cy); sx.lineTo(cx - size * 0.08, cy); sx.fill()
+    beam.addColorStop(0, rgb(col.main, 0.26)); beam.addColorStop(1, rgb(col.main, 0))
+    sx.globalCompositeOperation = 'lighter'
+    sx.fillStyle = beam; sx.beginPath(); sx.moveTo(cx - size * 0.17, by); sx.lineTo(cx + size * 0.17, by); sx.lineTo(cx + size * 0.08, cy); sx.lineTo(cx - size * 0.08, cy); sx.fill()
     sx.globalCompositeOperation = 'source-over'
     sx.drawImage(off, cx - size * 0.5, cy - size * 0.5, size, size)
     sx.globalAlpha = 1
   }
   raf = requestAnimationFrame(frame)
   return () => cancelAnimationFrame(raf)
+}
+
+/**
+ * Base holográfica con volumen: sombra en el suelo, un disco con grosor (canto oscuro + cara de arriba con degradado),
+ * borde iluminado delante, y anillos en perspectiva (la mitad de delante más viva y gruesa que la de atrás).
+ */
+function base(x: CanvasRenderingContext2D, cx: number, by: number, size: number, col: OrbColors, t: number) {
+  const ell = (rx: number, ry: number, dy = 0, a0 = 0, a1 = TAU) => { x.beginPath(); x.ellipse(cx, by + dy, rx, ry, 0, a0, a1) }
+  const R = size * 0.26, r = size * 0.068, th = size * 0.04
+  // sombra en el suelo
+  x.save(); x.translate(cx, by + th); x.scale(1, 0.2)
+  const sh = x.createRadialGradient(0, 0, 0, 0, 0, size * 0.5)
+  sh.addColorStop(0, 'rgba(0,0,0,0.6)'); sh.addColorStop(0.6, 'rgba(0,0,0,0.25)'); sh.addColorStop(1, 'rgba(0,0,0,0)')
+  x.fillStyle = sh; x.beginPath(); x.arc(0, 0, size * 0.5, 0, TAU); x.fill(); x.restore()
+  // canto del disco (grosor): banda entre la elipse de arriba y la de abajo, oscura con un reflejo rojo en el centro
+  const side = x.createLinearGradient(cx - R, 0, cx + R, 0)
+  side.addColorStop(0, 'rgba(14,3,3,0.97)'); side.addColorStop(0.3, 'rgba(70,10,8,0.97)'); side.addColorStop(0.5, rgb(col.main, 0.75)); side.addColorStop(0.7, 'rgba(70,10,8,0.97)'); side.addColorStop(1, 'rgba(14,3,3,0.97)')
+  x.fillStyle = side
+  x.beginPath(); x.ellipse(cx, by, R, r, 0, 0, Math.PI); x.ellipse(cx, by + th, R, r, 0, Math.PI, 0, true); x.closePath(); x.fill()
+  x.strokeStyle = 'rgba(0,0,0,0.45)'; x.lineWidth = 1
+  for (let i = 1; i < 12; i++) { const a = (i / 12) * Math.PI, px = cx + Math.cos(a) * R, py = by + Math.sin(a) * r; x.beginPath(); x.moveTo(px, py); x.lineTo(px, py + th); x.stroke() }
+  // cara de arriba: degradado de atrás (oscuro) a delante (más claro)
+  const top = x.createLinearGradient(0, by - r, 0, by + r)
+  top.addColorStop(0, 'rgba(12,3,3,0.95)'); top.addColorStop(1, 'rgba(45,8,8,0.95)')
+  x.fillStyle = top; ell(R, r); x.fill()
+  x.globalCompositeOperation = 'lighter'
+  // charco de luz bajo el haz
+  x.save(); x.translate(cx, by); x.scale(1, r / R)
+  const pool = x.createRadialGradient(0, 0, 0, 0, 0, R * 0.8)
+  pool.addColorStop(0, rgb(col.second, 0.4)); pool.addColorStop(0.35, rgb(col.main, 0.25)); pool.addColorStop(1, rgb(col.main, 0))
+  x.fillStyle = pool; x.beginPath(); x.arc(0, 0, R * 0.8, 0, TAU); x.fill(); x.restore()
+  // anillos grabados en la cara de arriba
+  for (const k of [0.45, 0.72]) {
+    x.strokeStyle = rgb(col.main, 0.18); x.lineWidth = 1; ell(R * k, r * k, 0, Math.PI, TAU); x.stroke()
+    x.strokeStyle = rgb(col.main, 0.45); x.lineWidth = 1.4; ell(R * k, r * k, 0, 0, Math.PI); x.stroke()
+  }
+  // borde: atrás fino, delante iluminado y grueso; abajo, el canto inferior
+  x.strokeStyle = rgb(col.main, 0.35); x.lineWidth = 1; ell(R, r, 0, Math.PI, TAU); x.stroke()
+  x.strokeStyle = rgb(col.second, 0.85); x.lineWidth = 2.2; ell(R, r, 0, 0.15, Math.PI - 0.15); x.stroke()
+  x.strokeStyle = rgb(col.main, 0.7); x.lineWidth = 1.5; ell(R, r, th, 0.1, Math.PI - 0.1); x.stroke()
+  // anillos holográficos que flotan alrededor, en perspectiva; uno con tramos que giran
+  for (let i = 0; i < 3; i++) {
+    const k = 1.25 + i * 0.32, c = i % 2 ? col.second : col.main, dy = -i * size * 0.006
+    x.strokeStyle = rgb(c, 0.12 - i * 0.02); x.lineWidth = 1; ell(R * k, r * k, dy, Math.PI, TAU); x.stroke()
+    x.strokeStyle = rgb(c, 0.5 - i * 0.12); x.lineWidth = 1.8 - i * 0.4; ell(R * k, r * k, dy, 0, Math.PI); x.stroke()
+  }
+  x.setLineDash([size * 0.04, size * 0.03]); x.lineDashOffset = -t * size * 0.03
+  x.strokeStyle = rgb(col.second, 0.55); x.lineWidth = 2; ell(R * 1.08, r * 1.08, 0, 0, Math.PI); x.stroke()
+  x.setLineDash([])
+  x.globalCompositeOperation = 'source-over'
 }

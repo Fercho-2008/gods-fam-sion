@@ -17,8 +17,8 @@ describe('tope del 10 %', () => {
     expect(st.over).toEqual([])
   })
   it('esfera: 20 fps en reposo, 24 con actividad, 10 en ahorro', () => {
-    expect(orbFps(false, false)).toBe(15)
-    expect(orbFps(true, false)).toBe(24)
+    expect(orbFps(false, false)).toBe(30)
+    expect(orbFps(true, false)).toBe(30)
     expect(orbFps(true, true)).toBe(10)
   })
   it('mensaje claro', () => {
