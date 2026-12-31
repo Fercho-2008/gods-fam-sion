@@ -81,7 +81,7 @@ function createWindow(): void {
     title: "GOD'S FAM SION",
     icon: join(resDir(), 'icon.png'),
     show: false,
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' } // la voz suena aunque responda en segundo plano
   })
   win.removeMenu() // sin la barra «File Edit View Window» de Electron (en inglés y sin uso)
   // pantalla de inicio (como GOD'S FAM): se ve al menos SPLASH_MIN_MS; SION_NO_SPLASH=1 la quita (pruebas)

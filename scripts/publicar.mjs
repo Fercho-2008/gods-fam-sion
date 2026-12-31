@@ -68,7 +68,8 @@ if (local) {
 }
 
 // 4) guardar la versión en git y subir a GitHub Releases (publicada: la ven los programas instalados)
-const gh = existsSync('C:\\Program Files\\GitHub CLI\\gh.exe') ? 'C:\\Program Files\\GitHub CLI\\gh.exe' : 'gh'
+const ghs = [join(process.env.USERPROFILE ?? '', 'tools', 'gh', 'bin', 'gh.exe'), 'C:\\Program Files\\GitHub CLI\\gh.exe']
+const gh = ghs.find((p) => existsSync(p)) ?? 'gh'
 git('add', 'package.json', 'package-lock.json')
 git('-c', "user.name=GOD'S FAM", '-c', 'user.email=noreply@anthropic.com', 'commit', '-m', `Versión ${version}`)
 git('tag', `v${version}`)

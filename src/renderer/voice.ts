@@ -40,12 +40,26 @@ export function stopSpeaking(): void {
 
 /** Lee el texto frase a frase: pide la siguiente mientras suena la actual para que no haya pausas. */
 export async function speakText(text: string, onError: (e: string) => void): Promise<void> {
+  // nunca se queda colgado en «Respondiendo…»: cualquier fallo de audio termina la lectura
+  try {
+    await speakInner(text, onError)
+  } catch (e) {
+    onError('No he podido leer la respuesta en voz alta: ' + (e instanceof Error ? e.message : String(e)))
+  }
+}
+
+/** Espera como mucho `ms`; si no, sigue (para no quedarse colgado). */
+const atMost = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<void>((r) => setTimeout(r, ms))])
+
+async function speakInner(text: string, onError: (e: string) => void): Promise<void> {
   stopSpeaking()
   const token = speakToken
   const parts = splitSentences(text)
   if (!parts.length) return
   const ac = audio()
-  if (ac.state === 'suspended') await ac.resume()
+  // con el programa en segundo plano, Chromium puede dejar el audio «suspendido» y resume() no acabar nunca
+  if (ac.state === 'suspended') await atMost(ac.resume(), 1500)
+  if (ac.state !== 'running') return onError('Windows no deja sonar el audio ahora mismo; la respuesta está escrita.')
   // pide dos frases a la vez (la voz las prepara en paralelo) y luego siempre una por delante
   const asked: Promise<Awaited<ReturnType<typeof window.sion.speak>>>[] = parts.slice(0, 2).map((p) => window.sion.speak(p))
   for (let i = 0; i < parts.length; i++) {
@@ -63,10 +77,15 @@ export async function speakText(text: string, onError: (e: string) => void): Pro
       src.connect(an).connect(ac.destination)
       current = src
       let playing = true
-      src.onended = () => {
+      const finish = () => {
+        if (!playing) return
         playing = false
+        clearTimeout(guard)
         done()
       }
+      src.onended = finish
+      // por si el audio no avisa al terminar: como mucho, lo que dura la frase + 2 s
+      const guard = setTimeout(finish, buf.duration * 1000 + 2000)
       meter(an, 'sion', () => playing && token === speakToken)
       src.start()
     })
