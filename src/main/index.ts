@@ -7,6 +7,7 @@ import { createSplash, SPLASH_MIN_MS } from './splash'
 import { initApps, loadStoreApps } from './apps'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
+import { SionMonitor } from './monitor'
 import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -117,6 +118,22 @@ app.whenReady().then(() => {
   }
 
   ipcMain.handle('app:info', () => ({ version: VERSION, dataDir: dir, userName: settings.userName }))
+
+  // ---- tope del 10 % ----
+  const monitor = new SionMonitor((s, entered) => {
+    const names = { cpu: 'procesador', ram: 'memoria', gpu: 'gráfica' }
+    log?.add({
+      action: 'system.cap',
+      detail: entered ? `modo ahorro: más del ${s.limit} % de ${s.over.map((k) => names[k]).join(' y ')}` : 'vuelve al modo normal',
+      verdict: 'allow',
+      approvedBy: 'auto',
+      result: 'ok',
+      message: `procesador ${s.avg.cpu?.toFixed(1)} % · memoria ${s.avg.ram?.toFixed(1)} % · gráfica ${s.avg.gpu === null ? 'sin medir' : s.avg.gpu.toFixed(1) + ' %'}`
+    })
+  })
+  monitor.start()
+  app.on('before-quit', () => monitor.stop())
+  ipcMain.handle('cap:get', () => monitor.state)
   ipcMain.handle('log:recent', () => log?.recent(50) ?? [])
   ipcMain.handle('brain:status', () => brainStatus())
 

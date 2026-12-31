@@ -104,12 +104,20 @@ export class OrbAnim {
   ring(x: CanvasRenderingContext2D, R: number, yaw: number, pitch: number, roll: number, width: number, color: RGB, dash: [number, number] | null, alpha: number) {
     const N = 96, pts: [number, number, number, number][] = []
     for (let i = 0; i <= N; i++) { const a = (i / N) * TAU; pts.push(proj(rot([Math.cos(a) * R, 0, Math.sin(a) * R], yaw, pitch, roll))) }
-    for (let i = 0; i < N; i++) {
-      if (dash && i % dash[0] >= dash[1]) continue
-      const p = pts[i], q = pts[i + 1], front = (p[3] + q[3]) / 2 < 0
+    // trazos agrupados de 4 en 4 segmentos (mismo aspecto, una cuarta parte de órdenes de dibujo: tope del 10 %)
+    const G = 4
+    for (let i = 0; i < N; i += G) {
+      const p = pts[i], m = pts[Math.min(N, i + G / 2)], front = m[3] < 0
       x.strokeStyle = rgb(color, (front ? 0.95 : 0.22) * alpha)
-      x.lineWidth = width * p[2] * (front ? 1 : 0.7)
-      x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke()
+      x.lineWidth = width * m[2] * (front ? 1 : 0.7)
+      x.beginPath()
+      x.moveTo(p[0], p[1])
+      for (let j = i; j < Math.min(N, i + G); j++) {
+        const q = pts[j + 1]
+        if (dash && j % dash[0] >= dash[1]) x.moveTo(q[0], q[1])
+        else x.lineTo(q[0], q[1])
+      }
+      x.stroke()
     }
     return pts
   }
@@ -123,7 +131,23 @@ export const mixColors = (t: number): OrbColors => (t <= 0 ? RED : t >= 1 ? GOLD
 /** Acerca suavemente `cur` a `target` (0 rojo … 1 dorado) en ~0,4 s. */
 export const easeGold = (cur: number, target: number, dt: number) => cur + (target - cur) * Math.min(1, dt * 6)
 
-export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: () => boolean = () => false): () => void {
+/**
+ * Fotogramas por segundo: 30 cuando hay voz o cambia de color; 20 en reposo (se nota poco y gasta un tercio menos);
+ * `economy()` (tope del 10 % superado) baja a 10.
+ */
+export function orbFps(active: boolean, economy: boolean): number {
+  if (economy) return 10
+  return active ? 24 : 20
+}
+
+export interface OrbOptions {
+  /** hay voz, piensa o escucha: animación a 30 fps */
+  active?: () => boolean
+  /** tope del 10 % superado: 10 fps */
+  economy?: () => boolean
+}
+
+export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: () => boolean = () => false, opt: OrbOptions = {}): () => void {
   let g = 0
   const sx = stage.getContext('2d')!
   const off = document.createElement('canvas')
@@ -133,15 +157,23 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
   let last = 0, smooth = 0, raf = 0
   const frame = (ms: number) => {
     raf = requestAnimationFrame(frame)
-    if (last && ms - last < 1000 / 30) return // máx. 30 fps
+    const goal = gold() ? 1 : 0
+    const active = (opt.active?.() ?? false) || Math.abs(goal - g) > 0.01 || anim.waves.length > 0
+    const fps = orbFps(active, opt.economy?.() ?? false)
+    if (last && ms - last < 1000 / fps - 2) return
     const dt = last ? Math.min(0.1, (ms - last) / 1000) : 1 / 30
     last = ms
     const target = level()
     smooth += (target - smooth) * (1 - Math.pow(target > smooth ? 0.4 : 0.82, dt * 30))
-    g = easeGold(g, gold() ? 1 : 0, dt)
+    g = easeGold(g, goal, dt)
     const col = mixColors(g)
     anim.draw(ox, dt, smooth, col)
-    const W = (stage.width = stage.clientWidth), H = (stage.height = stage.clientHeight)
+    // cambiar width/height vuelve a crear la memoria del lienzo: solo si cambia el tamaño
+    const W = stage.clientWidth, H = stage.clientHeight
+    if (stage.width !== W || stage.height !== H) {
+      stage.width = W
+      stage.height = H
+    } else sx.clearRect(0, 0, W, H)
     const size = Math.min(W, H * 1.02), cx = W / 2, cy = H * 0.44, by = cy + size * 0.4
     sx.globalCompositeOperation = 'lighter'
     for (let i = 0; i < 5; i++) { sx.strokeStyle = rgb(i % 2 ? col.second : col.main, 0.5 - i * 0.08); sx.lineWidth = i ? 1 : 2; sx.beginPath(); sx.ellipse(cx, by, size * (0.2 + i * 0.09), size * (0.035 + i * 0.016), 0, 0, TAU); sx.stroke() }

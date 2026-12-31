@@ -37,6 +37,13 @@ export interface OrbSettings {
   showText: boolean
   textSize: number
 }
+export interface CapState {
+  avg: { cpu: number | null; ram: number | null; gpu: number | null }
+  over: ('cpu' | 'ram' | 'gpu')[]
+  economy: boolean
+  limit: number
+  ramMB: number
+}
 export interface Turn {
   role: 'user' | 'assistant'
   content: string
@@ -65,6 +72,13 @@ const api = {
   setOrb: (o: OrbSettings): Promise<OrbSettings> => ipcRenderer.invoke('orb:set', o),
   /** estado para la esfera flotante (cuando la ventana no está delante) */
   overlay: (s: { mode: string; text: string; level: number }): void => ipcRenderer.send('overlay:state', s),
+  /** consumo de S.I.O.N. y si está en modo ahorro (tope del 10 %) */
+  capStatus: (): Promise<CapState> => ipcRenderer.invoke('cap:get'),
+  onCap: (fn: (s: CapState) => void): (() => void) => {
+    const h = (_e: unknown, s: CapState) => fn(s)
+    ipcRenderer.on('cap:status', h)
+    return () => ipcRenderer.removeListener('cap:status', h)
+  },
   transcribe: (audio: Uint8Array, mime: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => ipcRenderer.invoke('ears:transcribe', audio, mime)
 }
 

@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { BrainStatus, SionApi, Turn, VoiceInfo } from '../preload/index'
+import type { BrainStatus, CapState, SionApi, Turn, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
@@ -11,6 +11,39 @@ import { stripWake } from '../shared/wake'
 const levelNow = () => level.v
 /** Lo que S.I.O.N. está diciendo (se enseña junto a la esfera si el ajuste lo permite). */
 const said = { text: '' }
+/** Tope del 10 %: el proceso principal avisa cada 5 s; en modo ahorro la esfera baja a 10 fotogramas/s. */
+const cap = { economy: false }
+window.sion.onCap((s) => {
+  cap.economy = s.economy
+})
+
+/** Consumo de S.I.O.N. en este momento (media de 30 s), con el tope del 10 %. */
+function CapPanel() {
+  const [s, setS] = useState<CapState | null>(null)
+  useEffect(() => {
+    void window.sion.capStatus().then(setS)
+    return window.sion.onCap(setS)
+  }, [])
+  const pct = (v: number | null) => (v === null ? 'midiendo…' : v.toFixed(1).replace('.', ',') + ' %')
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Consumo de S.I.O.N.</h2>
+        <span className={s?.economy ? 'gold' : 'ok'}>{s?.economy ? 'Modo ahorro' : 'Normal'}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Nunca más del {s?.limit ?? 10} % del ordenador</b>
+          <p>
+            Media de los últimos 30 segundos. Procesador: <b>{pct(s?.avg.cpu ?? null)}</b> · memoria: <b>{pct(s?.avg.ram ?? null)}</b>
+            {s?.ramMB ? ` (${s.ramMB} MB)` : ''} · gráfica: <b>{s && s.avg.gpu === null && s.avg.cpu !== null ? 'sin medir' : pct(s?.avg.gpu ?? null)}</b>.
+            {s?.economy ? ' Se ha pasado del tope: la esfera se mueve más despacio hasta que baje.' : ''}
+          </p>
+        </div>
+      </div>
+    </section>
+  )
+}
 
 /** Ajustes de la esfera emergente y el tinte. */
 function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSettings) => void }) {
@@ -89,10 +122,18 @@ function Wave() {
       if (ms - last < 33) return
       last = ms
       t += 0.033
+      const prev = smooth
       smooth += (level.v - smooth) * 0.35
       const cv = ref.current!
       const x = cv.getContext('2d')!
-      const w = (cv.width = cv.clientWidth), h = (cv.height = cv.clientHeight), n = Math.max(24, Math.floor(w / 5))
+      const w = cv.clientWidth, h = cv.clientHeight, n = Math.max(24, Math.floor(w / 5))
+      const resized = cv.width !== w || cv.height !== h
+      // en silencio las barras están quietas: no se vuelve a dibujar lo mismo (tope del 10 %)
+      if (!resized && smooth < 0.003 && prev < 0.003) return
+      if (resized) {
+        cv.width = w
+        cv.height = h
+      } else x.clearRect(0, 0, w, h)
       x.fillStyle = level.source === 'mic' ? 'rgb(255,190,70)' : 'rgb(255,120,80)'
       for (let i = 0; i < n; i++) {
         const v = Math.abs(Math.sin(i * 0.45 + t * 7) * Math.sin(i * 0.11 - t * 3)) * smooth * (1 - Math.abs(i / n - 0.5) * 1.2)
@@ -133,7 +174,8 @@ function Stage({ mode }: { mode: Mode }) {
         t += 1 / 30
         return 0.06 + level.v * 0.9 + (thinking ? Math.max(0, Math.sin(t * 5)) * 0.35 : Math.sin(t) * 0.02)
       },
-      () => thinking
+      () => thinking,
+      { active: () => thinking || mode !== 'idle' || level.v > 0.02, economy: () => cap.economy }
     )
   }, [thinking])
   return (
@@ -633,6 +675,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }
         </section>
       )}
       <OrbPanel orb={orb} onOrb={onOrb} />
+      <CapPanel />
     </div>
   )
 }

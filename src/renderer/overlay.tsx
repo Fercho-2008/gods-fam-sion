@@ -68,7 +68,7 @@ function PopOrb({ mode, text, size, textSize, level }: { mode: Mode; text: strin
     let raf = 0, last = 0, smooth = 0, lastScale = 1, gold = 0
     const frame = (ms: number) => {
       raf = requestAnimationFrame(frame)
-      if (last && ms - last < 1000 / 30) return // máx. 30 fps (tope de recursos)
+      if (last && ms - last < 1000 / 24 - 2) return // máx. 24 fps (tope del 10 %, medido el 31-12-2026)
       const dt = last ? Math.min(0.1, (ms - last) / 1000) : 1 / 30
       last = ms
       const m = modeRef.current
