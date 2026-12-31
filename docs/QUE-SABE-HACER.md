@@ -90,11 +90,10 @@ Si uno falla, se prueba el siguiente. La pregunta de permiso los nombra a todos.
 | Bloquear el ordenador | 🟡 (no se prueba para no bloquear el PC) |
 
 ## Lo que todavía no hace
-Por seguridad:
-- borrar o mover archivos;
-- enviar mensajes;
-- pulsar botones de otros programas;
-- instalar programas.
+Sin acción propia (el piloto puede intentarlo dentro de un programa, siempre con permiso):
+- borrar, mover o copiar archivos;
+- enviar correos o WhatsApp;
+- instalar o desinstalar programas.
 
 Nunca:
 - comprar ni pagar.
