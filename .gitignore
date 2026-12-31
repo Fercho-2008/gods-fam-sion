@@ -1,0 +1,22 @@
+node_modules/
+out/
+release/
+*.log
+test-results/
+*.zip
+
+# datos del usuario, bases de datos y copias: nunca al repositorio (es público)
+*.db
+*.db-*
+backups/
+
+# claves (API, firma de actualizaciones): NUNCA en el repositorio
+*.pem
+*.key
+.env
+.env.*
+config/api_keys*.json
+
+# modelos de voz y descargas
+*.onnx
+*.gguf

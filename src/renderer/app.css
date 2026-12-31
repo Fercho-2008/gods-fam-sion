@@ -1,0 +1,15 @@
+:root { --a: 255, 48, 38; --g: 232, 180, 80; --dim: #9a8f8c; color-scheme: dark }
+* { box-sizing: border-box }
+html, body, #root { height: 100%; margin: 0 }
+body { background: #06080b radial-gradient(ellipse at 50% 45%, rgba(var(--a), .14), transparent 60%); color: #eee; font: 14px "Segoe UI", sans-serif; overflow: hidden }
+.app { display: grid; grid-template-rows: auto 1fr; height: 100% }
+.top { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid rgba(var(--a), .35) }
+.brand b { font: 600 22px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .2em; color: #fff }
+.brand .by { display: block; font: italic 11px "Segoe UI"; color: var(--dim) }
+.brand .by b { font: 600 11px "Segoe UI"; letter-spacing: .02em; color: rgb(var(--g)) }
+.ver { color: var(--dim); font-size: 12px }
+.center { display: grid; place-content: center; text-align: center }
+.name { font: 300 64px "Segoe UI Light", "Segoe UI", sans-serif; letter-spacing: .14em; color: #fff; text-shadow: 0 0 26px rgba(var(--a), .7) }
+.fam { font: 600 13px "Segoe UI Semibold", "Segoe UI"; letter-spacing: .55em; color: rgb(var(--g)) }
+.acro { margin-top: 28px; font-size: 12px; letter-spacing: .07em; text-transform: uppercase; color: var(--dim) }
+.acro b { color: rgb(var(--g)) }

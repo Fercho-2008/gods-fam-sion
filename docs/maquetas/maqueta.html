@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="es" data-tema="rojo">
+<head>
+<meta charset="utf-8">
+<title>GOD'S FAM SION — maqueta 3</title>
+<style>
+  /* Maqueta 3: estilo «centro de mando» de las referencias del usuario, en rojo+dorado (SION) o verde+dorado (EDÉN).
+     Los datos son de ejemplo; en la app todos serán reales (si algo no está conectado, se dice). */
+  :root[data-tema="rojo"]  { --a:255,48,38;  --a2:255,120,80; }
+  :root[data-tema="verde"] { --a:46,222,120; --a2:120,240,170; }
+  :root { --g:232,180,80; --bg:#06080b; --txt:#f1ece2; --dim:#a8a197; --ok:#7fe08a; }
+  * { box-sizing:border-box; margin:0; padding:0 }
+  html, body { height:100% }
+  body { color:var(--txt); font:12px/1.3 "Segoe UI", Arial, sans-serif; overflow:hidden;
+         background:
+           radial-gradient(ellipse at 42% 40%, rgba(var(--a),.16), transparent 55%),
+           linear-gradient(rgba(var(--a),.045) 1px, transparent 1px) 0 0/28px 28px,
+           linear-gradient(90deg, rgba(var(--a),.045) 1px, transparent 1px) 0 0/28px 28px,
+           var(--bg); }
+  .hud { font-family:Bahnschrift, "Segoe UI", sans-serif }
+  .app { display:grid; grid-template-rows:58px 1fr 50px; height:100vh; padding:6px; gap:6px }
+
+  /* paneles con esquinas de HUD */
+  .p { position:relative; background:linear-gradient(180deg, rgba(var(--a),.09), rgba(var(--a),.03) 40%, rgba(10,12,16,.75));
+       border:1px solid rgba(var(--a),.45); border-radius:4px; padding:9px 11px;
+       box-shadow:0 0 14px rgba(var(--a),.18), inset 0 0 18px rgba(var(--a),.07); }
+  .p::before, .p::after { content:""; position:absolute; width:12px; height:12px; border:2px solid rgba(var(--g),.85) }
+  .p::before { left:-1px; top:-1px; border-right:0; border-bottom:0; border-top-left-radius:4px }
+  .p::after { right:-1px; bottom:-1px; border-left:0; border-top:0; border-bottom-right-radius:4px }
+  .h { display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;
+       font:600 12.5px Bahnschrift; letter-spacing:.08em; text-transform:uppercase }
+  .h em { font-style:normal; font-size:11px; color:rgb(var(--g)); letter-spacing:.04em }
+  .ico { width:26px; height:26px; flex:none; border:1px solid rgba(var(--a),.55); border-radius:4px; display:grid; place-items:center; background:rgba(var(--a),.1) }
+  .ico svg { width:15px; height:15px; stroke:rgb(var(--a2)); fill:none; stroke-width:1.7 }
+  .ok { color:var(--ok) } .gold { color:rgb(var(--g)) } .dim { color:var(--dim) }
+  .bar { height:5px; background:rgba(255,255,255,.08); border-radius:3px; overflow:hidden }
+  .bar i { display:block; height:100%; background:linear-gradient(90deg, rgba(var(--a),.7), rgb(var(--g))); box-shadow:0 0 8px rgba(var(--g),.6) }
+
+  /* cabecera */
+  .top { display:flex; align-items:center; gap:16px; padding:0 14px }
+  .brand { display:flex; align-items:center; gap:11px }
+  .badge { width:42px; height:42px; border-radius:50%; position:relative; display:grid; place-items:center;
+           border:2px solid rgb(var(--g)); box-shadow:0 0 14px rgba(var(--a),.6), inset 0 0 12px rgba(var(--a),.5); background:radial-gradient(rgba(var(--a),.35), rgba(0,0,0,.6)) }
+  .badge::after { content:""; position:absolute; inset:-6px; border-radius:50%; border:1px dashed rgba(var(--g),.55) }
+  .hicon { width:30px; height:30px; filter:drop-shadow(0 0 5px rgba(var(--a),.8)) } .hicon.big { width:62px; height:62px }
+  .col { overflow:hidden }
+  .rows > div { padding:2px 0 !important } .list > div { padding:2.5px 0 !important }
+  .voice { height:124px !important; padding:6px 11px !important }
+  .vmid canvas { height:36px !important; margin:3px 0 !important } .vmid p { font-size:12px !important }
+  .states { gap:4px !important } .vorb { width:86px !important; height:86px !important }
+  .qa .btn { margin-top:4px !important; padding:6px 10px !important }
+  .stop { padding:9px !important } .mute { margin-top:5px !important; padding:7px !important }
+  .heart { width:26px; height:26px; background:rgb(var(--g)); -webkit-mask:url(sion-heart.png) center/contain no-repeat; filter:drop-shadow(0 0 4px rgba(var(--g),.8)) }
+  .brand b { display:block; font:600 22px Bahnschrift; letter-spacing:.28em; text-shadow:0 0 10px rgba(var(--a),.7) }
+  .brand span { font:11px Bahnschrift; letter-spacing:.18em; color:rgb(var(--g)) }
+  .clock { padding-left:16px; border-left:1px solid rgba(var(--a),.35) }
+  .clock small { display:block; font:10px Bahnschrift; letter-spacing:.1em; color:var(--dim); text-transform:uppercase }
+  .clock b { font:600 21px Bahnschrift; letter-spacing:.04em }
+  .tabs { display:flex; gap:6px; margin:0 auto }
+  .tabs a { padding:9px 20px; font:600 12px Bahnschrift; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);
+            clip-path:polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); background:rgba(var(--a),.12) }
+  .tabs a.on { color:#fff; background:linear-gradient(180deg, rgba(var(--a),.95), rgba(var(--a),.55)); text-shadow:0 0 6px rgba(0,0,0,.4) }
+  .sys { display:flex; align-items:center; gap:9px; padding:6px 12px; border:1px solid rgba(var(--a),.45); border-radius:4px }
+  .sys small { display:block; font:10px Bahnschrift; letter-spacing:.1em; color:var(--dim) }
+  .sys b { font:600 12px Bahnschrift; letter-spacing:.06em; color:var(--ok) }
+  .chk { width:22px; height:22px; border-radius:50%; border:2px solid var(--ok); display:grid; place-items:center; color:var(--ok); font-size:12px }
+  .who { text-align:right; font:11px Bahnschrift; letter-spacing:.08em; color:var(--dim) }
+  .who b { display:block; color:var(--txt); font-size:14px; letter-spacing:.04em }
+
+  /* cuerpo: 4 columnas */
+  .body { display:grid; grid-template-columns:250px 1fr 272px 250px; gap:6px; min-height:0 }
+  .col { display:flex; flex-direction:column; gap:6px; min-height:0 }
+  .rows > div { display:flex; justify-content:space-between; align-items:center; padding:3.5px 0 }
+  .rows b { font:600 12.5px Bahnschrift; color:rgb(var(--g)) }
+  .gauge { display:grid; grid-template-columns:1fr 92px; gap:8px; align-items:center }
+  .ring { width:92px; height:92px; border-radius:50%; display:grid; place-items:center; position:relative;
+          background:conic-gradient(rgb(var(--g)) 0 31%, rgba(255,255,255,.08) 0); box-shadow:0 0 12px rgba(var(--a),.4) }
+  .ring::before { content:""; position:absolute; inset:7px; border-radius:50%; background:#0b0d11; border:1px solid rgba(var(--a),.4) }
+  .ring span { position:relative; text-align:center; font:600 22px Bahnschrift; line-height:1 }
+  .ring span small { display:block; font:9px Bahnschrift; letter-spacing:.08em; color:var(--dim); margin-top:3px }
+  .list > div { display:flex; align-items:center; gap:8px; padding:4px 0; border-bottom:1px solid rgba(var(--a),.12) }
+  .list > div:last-child { border:0 }
+  .list .t { flex:1; min-width:0 } .list .t small { display:block; color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .st { font-size:11px } .led { width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 6px var(--ok) }
+  .led.w { background:#f0b240; box-shadow:0 0 6px #f0b240 } .led.o { background:#555; box-shadow:none }
+  .time { font:600 13px Bahnschrift; color:rgb(var(--g)); width:40px }
+
+  /* centro */
+  .core { flex:1; min-height:0; display:grid; grid-template-columns:170px 1fr; padding:12px 14px; overflow:hidden }
+  .core .title b { display:block; font:600 22px Bahnschrift; letter-spacing:.12em }
+  .core .title span { font:11px Bahnschrift; letter-spacing:.16em; color:rgb(var(--g)) }
+  .diag { margin-top:14px; display:grid; gap:9px }
+  .diag > div { display:grid; grid-template-columns:26px 1fr; gap:8px; align-items:center }
+  .diag b { display:block; font:600 11.5px Bahnschrift; letter-spacing:.06em; text-transform:uppercase }
+  .diag span { font-size:11px; color:rgb(var(--g)) }
+  .stage { position:relative; display:grid; place-items:center; min-height:0 }
+  .stage canvas { width:100%; height:100%; position:absolute; inset:0 }
+  .stage .name { position:relative; text-align:center; pointer-events:none }
+  .stage .name { padding:6px 18px; background:radial-gradient(ellipse, rgba(0,0,0,.55), transparent 70%) }
+  .stage .name b { font:300 50px "Segoe UI Light", "Segoe UI", sans-serif; letter-spacing:.14em; padding-left:.14em; color:#fff;
+                   -webkit-text-stroke:.6px rgba(0,0,0,.6);
+                   text-shadow:0 2px 3px #000, 0 0 8px rgba(0,0,0,.95), 0 0 22px rgba(0,0,0,.8), 0 0 26px rgba(var(--a),.7) }
+  .stage .name span { display:block; margin-top:2px; font:600 12px "Segoe UI Semibold", "Segoe UI", sans-serif; letter-spacing:.55em; padding-left:.55em; color:rgb(var(--g)); text-shadow:0 1px 2px #000, 0 0 6px #000, 0 0 12px rgba(0,0,0,.9) }
+  .brand .by b { display:inline; font:600 11px "Segoe UI"; letter-spacing:.02em; text-shadow:none }
+  .brand .by { display:block; margin-top:2px }
+  .by { font:italic 11px "Segoe UI"; color:var(--dim); letter-spacing:.04em } .by b { color:rgb(var(--g)); font-weight:600; font-style:normal }
+  .stage .acro { position:absolute; left:0; right:0; bottom:2px; text-align:center; font:11.5px "Segoe UI"; letter-spacing:.07em; white-space:nowrap; color:var(--dim); text-transform:uppercase; text-shadow:0 1px 3px #000 }
+  .stage .acro b { color:rgb(var(--g)); font-weight:700; font-size:13.5px }
+  .stage .online { position:absolute; left:0; top:0; font:11px Bahnschrift; letter-spacing:.1em; color:var(--dim) }
+  .voice { height:150px; display:grid; grid-template-columns:110px 1fr 150px; align-items:center; gap:12px }
+  .vorb { width:96px; height:96px; border-radius:50%; display:grid; place-items:center; border:2px solid rgba(var(--g),.8);
+          background:radial-gradient(rgba(var(--a),.5), rgba(0,0,0,.7) 70%); box-shadow:0 0 18px rgba(var(--a),.6) }
+  .vorb .heart { width:52px; height:52px }
+  .vmid { text-align:center } .vmid b { font:600 17px Bahnschrift; letter-spacing:.14em } .vmid .gold { font:12px Bahnschrift; letter-spacing:.2em }
+  .vmid canvas { width:100%; height:52px; display:block; margin:6px 0 }
+  .vmid p { font-size:13px }
+  .states { display:grid; gap:8px }
+  .states div { display:flex; align-items:center; gap:9px; font:600 11.5px Bahnschrift; letter-spacing:.1em; color:var(--dim) }
+  .states i { width:22px; height:22px; border-radius:50%; border:1.5px solid currentColor; display:grid; place-items:center; font-style:normal; font-size:10px }
+  .states .on { color:rgb(var(--g)); text-shadow:0 0 8px rgba(var(--g),.6) }
+
+  /* derecha */
+  .task { padding:4px 0 } .task .r { display:flex; justify-content:space-between; margin-bottom:4px } .task small { color:var(--dim) }
+  .task .r b { font:600 12px Bahnschrift; color:rgb(var(--g)) }
+  .confirm { border-color:rgba(var(--g),.8) }
+  .confirm q { display:block; margin:6px 0 8px; padding:6px 8px; border-left:2px solid rgb(var(--g)); background:rgba(0,0,0,.35); font-size:11.5px; quotes:none }
+  .btn { font:600 11.5px Bahnschrift; letter-spacing:.06em; padding:6px 12px; border-radius:3px; border:1px solid rgba(var(--a),.6); background:rgba(var(--a),.12); color:var(--txt); cursor:pointer }
+  .btn.y { background:linear-gradient(rgba(var(--g),1), rgba(var(--g),.75)); color:#1a1206; border-color:rgb(var(--g)) }
+  .qa .btn { display:flex; align-items:center; gap:10px; width:100%; margin-top:5px; padding:8px 10px; text-transform:uppercase; letter-spacing:.08em; text-align:left }
+  .qa .btn svg { width:16px; height:16px; stroke:rgb(var(--g)); fill:none; stroke-width:1.7 }
+  .emer { border-color:rgba(255,40,40,.7); box-shadow:0 0 16px rgba(255,30,30,.3), inset 0 0 18px rgba(255,30,30,.12) }
+  .emer .h { color:#ff6a5c }
+  .stop { width:100%; padding:12px; font:700 15px Bahnschrift; letter-spacing:.14em; color:#fff; border:1px solid #ff5a4a; border-radius:4px;
+          background:linear-gradient(#e11b1b, #a10c0c); box-shadow:0 0 16px rgba(255,30,30,.55) }
+  .mute { width:100%; margin-top:6px; padding:10px; font:700 14px Bahnschrift; letter-spacing:.14em; color:rgb(var(--g)); border:1px solid rgba(var(--g),.8); border-radius:4px; background:rgba(var(--g),.08) }
+
+  /* pie */
+  .foot { display:flex; align-items:center; gap:14px; padding:0 10px }
+  .gf { display:flex; align-items:center; gap:9px; padding-right:14px; border-right:1px solid rgba(var(--a),.35) }
+  .gf img { width:34px; height:34px; border-radius:8px }
+  .gf small { display:block; font:10px Bahnschrift; letter-spacing:.1em; color:var(--dim) } .gf b { font:600 12px Bahnschrift; letter-spacing:.08em }
+  .mini small { display:block; font:10px Bahnschrift; letter-spacing:.1em; color:var(--dim); text-transform:uppercase } .mini b { font:600 13px Bahnschrift }
+  .talk { flex:1; display:flex; align-items:center; gap:14px; height:38px; padding:0 18px; border:1px solid rgb(var(--g)); border-radius:20px;
+          background:linear-gradient(90deg, transparent, rgba(var(--a),.25), transparent); box-shadow:0 0 14px rgba(var(--a),.45), inset 0 0 12px rgba(var(--a),.3) }
+  .talk canvas { flex:1; height:26px }
+  .talk b { font:700 16px Bahnschrift; letter-spacing:.16em; color:rgb(var(--g)); text-shadow:0 0 8px rgba(var(--g),.6); white-space:nowrap }
+  .tog { display:flex; align-items:center; gap:7px; font:11px Bahnschrift; letter-spacing:.04em; color:var(--dim) }
+  .tog i { font-style:normal; padding:2px 7px; border-radius:9px; border:1px solid rgba(var(--g),.7); color:rgb(var(--g)); font-size:10px }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="app" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M3 8h18"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="brain" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M8 12h8M12 8v8"/></symbol>
+  <symbol id="mem" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3 3 7 3s7-1.3 7-3"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/></symbol>
+  <symbol id="win" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7"/><rect x="13" y="4" width="8" height="7"/><rect x="3" y="13" width="8" height="7"/><rect x="13" y="13" width="8" height="7"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M7 12h10"/></symbol>
+  <symbol id="church" viewBox="0 0 24 24"><path d="M12 2v5M10 4h4M6 21V11l6-4 6 4v10M10 21v-5h4v5"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="p top">
+    <div class="brand"><div class="badge"><img class="hicon" src="icono.png" alt=""></div><div><b>S.I.O.N.</b><span class="by">by <b>Feray Asanov</b></span></div></div>
+    <div class="clock"><small>Domingo, 3 de enero de 2027</small><b>10:15:27</b></div>
+    <nav class="tabs"><a class="on">Centro de mando</a><a>Núcleo IA</a><a>Voz</a><a>STUDY</a><a>Ajustes</a></nav>
+    <div class="sys"><div class="chk">✓</div><div><small>ESTADO DEL SISTEMA</small><b>TODO EN ORDEN</b></div></div>
+    <div class="who"><span>OPERADOR</span><b>Señor</b></div>
+  </header>
+
+  <main class="body">
+    <!-- columna 1 -->
+    <section class="col">
+      <div class="p">
+        <div class="h">Este ordenador <em>i7-6700HQ</em></div>
+        <div class="gauge">
+          <div class="rows">
+            <div><span>Procesador</span><b>24 %</b></div>
+            <div><span>Memoria</span><b>49 %</b></div>
+            <div><span>Gráfica 940M</span><b>18 %</b></div>
+            <div><span>Temperatura</span><b>54 °C</b></div>
+            <div><span>Red</span><b>Excelente</b></div>
+            <div><span>Encendido</span><b>3 h 12 m</b></div>
+          </div>
+          <div class="ring"><span>3,1<small>% SION<br>TOPE 10 %</small></span></div>
+        </div>
+      </div>
+      <div class="p">
+        <div class="h">Programas conectados <em>4 de 5</em></div>
+        <div class="list">
+          <div><div class="ico"><svg><use href="#church"/></svg></div><div class="t">GOD'S FAM<small>Servicio del domingo cargado</small></div><span class="led"></span></div>
+          <div><div class="ico"><svg><use href="#app"/></svg></div><div class="t">OBS Studio<small>Escena «Culto» · sin emitir</small></div><span class="led"></span></div>
+          <div><div class="ico"><svg><use href="#doc"/></svg></div><div class="t">Gmail<small>3 correos sin leer</small></div><span class="led"></span></div>
+          <div><div class="ico"><svg><use href="#mic"/></svg></div><div class="t">WhatsApp Desktop<small>Abierto, sin sesión</small></div><span class="led w"></span></div>
+          <div><div class="ico"><svg><use href="#app"/></svg></div><div class="t">Photoshop<small>Sin estudiar</small></div><span class="led o"></span></div>
+        </div>
+      </div>
+      <div class="p" style="flex:1">
+        <div class="h">Recordatorios de hoy <em>Ver todos</em></div>
+        <div class="list">
+          <div><span class="time">09:30</span><div class="t">Ensayo de alabanza<small>Sala principal</small></div></div>
+          <div><span class="time">11:00</span><div class="t">Culto del domingo<small>Proyección + grabación</small></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- columna 2: núcleo -->
+    <section class="col">
+      <div class="p core">
+        <div>
+          <div class="title"><b>NÚCLEO</b><span>DIAGNÓSTICO</span></div>
+          <div class="diag">
+            <div><div class="ico"><svg><use href="#brain"/></svg></div><div><b>Cerebro</b><span>NVIDIA · activo</span></div></div>
+            <div><div class="ico"><svg><use href="#cpu"/></svg></div><div><b>Proveedores</b><span>3 gratuitos listos</span></div></div>
+            <div><div class="ico"><svg><use href="#mic"/></svg></div><div><b>Voz</b><span>Álvaro · auriculares</span></div></div>
+            <div><div class="ico"><svg><use href="#app"/></svg></div><div><b>Programas</b><span>4 de 5 conectados</span></div></div>
+            <div><div class="ico"><svg><use href="#mem"/></svg></div><div><b>Memoria</b><span>128 recuerdos</span></div></div>
+            <div><div class="ico"><svg><use href="#clock"/></svg></div><div><b>Cuota de hoy</b><span>92 % disponible</span></div></div>
+          </div>
+        </div>
+        <div class="stage">
+          <canvas id="orb" width="600" height="600"></canvas>
+          <div class="name"><b>S.I.O.N.</b><span>GOD'S FAM</span></div>
+          <div class="acro"><b>S</b>ervicio <b>I</b>nteligente de <b>O</b>peraciones y <b>N</b>ecesidades</div>
+          <div class="online">ESTADO <span class="ok">EN LÍNEA</span></div>
+        </div>
+      </div>
+      <div class="p voice">
+        <div class="vorb"><img class="hicon big" src="icono.png" alt=""></div>
+        <div class="vmid"><b>SION</b><div class="gold">HABLANDO</div><canvas id="wave"></canvas><p>Diga «Oye SION» o mantenga Ctrl+Espacio</p></div>
+        <div class="states">
+          <div><i>◉</i>ESCUCHANDO</div><div><i>◎</i>PENSANDO</div><div><i>≡</i>PLANIFICANDO</div><div class="on"><i>▶</i>EJECUTANDO</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- columna 3 -->
+    <section class="col">
+      <div class="p">
+        <div class="h">Tareas activas <em>3 en curso</em></div>
+        <div class="task"><div class="r"><span>Preparar el culto<br><small>Comprobando cámaras en OBS</small></span><b>60 %</b></div><div class="bar"><i style="width:60%"></i></div></div>
+        <div class="task"><div class="r"><span>Ordenar Descargas<br><small>41 de 56 archivos</small></span><b>73 %</b></div><div class="bar"><i style="width:73%"></i></div></div>
+        <div class="task"><div class="r"><span>STUDY: OBS Studio<br><small>Probando escenas de prueba</small></span><b>35 %</b></div><div class="bar"><i style="width:35%"></i></div></div>
+      </div>
+      <div class="p confirm">
+        <div class="h">Necesita su confirmación <em class="gold">1</em></div>
+        <div>¿Envío este WhatsApp al <b>Pastor Daniel</b>?</div>
+        <q>Todo listo para el culto de las 11. La proyección y la cámara funcionan.</q>
+        <div style="display:flex;gap:6px"><button class="btn y">SÍ, ENVIAR</button><button class="btn">CAMBIAR</button><button class="btn">NO</button></div>
+      </div>
+      <div class="p" style="flex:1">
+        <div class="h">Ahora mismo</div>
+        <div class="list">
+          <div><div class="ico"><svg><use href="#church"/></svg></div><div class="t">Culto en 45 minutos<small>Todo preparado salvo la cámara 2</small></div></div>
+          <div><div class="ico"><svg><use href="#scan"/></svg></div><div class="t">Disco C al 87 %<small>Puedo liberar 12 GB de temporales</small></div></div>
+          <div><div class="ico"><svg><use href="#doc"/></svg></div><div class="t">3 correos nuevos<small>Uno del Pastor Daniel</small></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- columna 4 -->
+    <section class="col">
+      <div class="p qa">
+        <div class="h">Acciones rápidas</div>
+        <button class="btn"><svg><use href="#church"/></svg>Preparar el culto</button>
+        <button class="btn"><svg><use href="#win"/></svg>Entorno de trabajo</button>
+        <button class="btn"><svg><use href="#scan"/></svg>Revisar el sistema</button>
+      </div>
+      <div class="p">
+        <div class="h">Cerebros gratuitos <em>0 €</em></div>
+        <div class="list">
+          <div><div class="ico"><svg><use href="#brain"/></svg></div><div class="t">NVIDIA build<small>En uso · 92 % de cuota</small></div><span class="led"></span></div>
+          <div><div class="ico"><svg><use href="#brain"/></svg></div><div class="t">Gemini<small>Listo · 210 de 250 hoy</small></div><span class="led"></span></div>
+          <div><div class="ico"><svg><use href="#mic"/></svg></div><div class="t">Groq · oído<small>Listo · 96 % de cuota</small></div><span class="led"></span></div>
+        </div>
+      </div>
+      <div class="p" style="flex:1">
+        <div class="h">Últimas órdenes <em>Hoy</em></div>
+        <div class="list">
+          <div><span class="time">10:14</span><div class="t">Prepara todo para el culto</div></div>
+          <div><span class="time">10:02</span><div class="t">¿Qué tiempo hará hoy?</div></div>
+          <div><span class="time">09:48</span><div class="t">Ordena las descargas</div></div>
+        </div>
+      </div>
+      <div class="p emer">
+        <div class="h">Emergencia</div>
+        <button class="stop">PARAR TODO</button>
+        <button class="mute">SILENCIAR</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="p foot">
+    <div class="gf"><img src="logo-godsfam.png" alt="GOD'S FAM"><div><small>PARTE DE</small><b>GOD'S FAM</b></div></div>
+    <div class="mini"><small>Tiempo</small><b>9 °C · nublado</b></div>
+    <div class="mini"><small>Red</small><b>Excelente</b></div>
+    <div class="talk"><canvas id="wave2"></canvas><b>HABLAR CON SION</b><canvas id="wave3"></canvas></div>
+    <div class="tog">Autonomía <i>APRENDIDA</i></div>
+    <div class="tog">Respuestas en voz <i>SÍ</i></div>
+  </footer>
+</div>
+
+<script>
+/* Esfera: copia fiel de orb3d.ts del SION de GOD'S FAM («Reactor + Holograma»), pasada a JS, + base holográfica. */
+const ORB_W = 600, C = ORB_W / 2, F = 700
+function rot(p, yaw, pitch, roll = 0) { let [x, y, z] = p; let c = Math.cos(yaw), s = Math.sin(yaw); [x, z] = [x * c + z * s, -x * s + z * c]; c = Math.cos(pitch); s = Math.sin(pitch); [y, z] = [y * c - z * s, y * s + z * c]; if (roll) { c = Math.cos(roll); s = Math.sin(roll); [x, y] = [x * c - y * s, x * s + y * c] } return [x, y, z] }
+function proj(p) { const k = F / (F + p[2]); return [C + p[0] * k, C + p[1] * k, k, p[2]] }
+const FIB = Array.from({ length: 460 }, (_, i) => { const y = 1 - ((i + .5) / 460) * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996; return [Math.cos(a) * r, y, Math.sin(a) * r, Math.random()] })
+const ICO = (() => {
+  const p = (1 + Math.sqrt(5)) / 2, norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l] }
+  const v = [[-1, p, 0], [1, p, 0], [-1, -p, 0], [1, -p, 0], [0, -1, p], [0, 1, p], [0, -1, -p], [0, 1, -p], [p, 0, -1], [p, 0, 1], [-p, 0, -1], [-p, 0, 1]].map(norm)
+  const f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]]
+  const cache = new Map(), mid = (a, b) => { const k = a < b ? a + '_' + b : b + '_' + a; if (!cache.has(k)) { v.push(norm([(v[a][0] + v[b][0]) / 2, (v[a][1] + v[b][1]) / 2, (v[a][2] + v[b][2]) / 2])); cache.set(k, v.length - 1) } return cache.get(k) }
+  const edges = new Set()
+  for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); for (const [x, y, z] of [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]) for (const [i, j] of [[x, y], [y, z], [z, x]]) edges.add(i < j ? i + '_' + j : j + '_' + i) }
+  return { v: v.map(q => [...q, Math.random()]), e: [...edges].map(s => s.split('_').map(Number)) }
+})()
+class OrbAnim {
+  yaw = 0; inner = 0; o1 = 0; o2 = 0; scan = 0; t = 0; slow = 0; waves = []; cooldown = 0
+  draw(x, dt, lvl, col, sp = 1) {
+    const { main, second, core } = col, rgb = (c, o) => `rgba(${c[0]},${c[1]},${c[2]},${o})`
+    this.t += dt; const boost = sp * (1 + lvl * 2.2)
+    this.yaw += dt * .35 * boost; this.inner -= dt * .5 * boost; this.o1 += dt * .8 * boost; this.o2 -= dt * .55 * boost; this.scan += dt * 1.3 * (1 + lvl)
+    const t = this.t
+    this.cooldown -= dt
+    if (lvl - this.slow > .16 && this.cooldown <= 0) { this.waves.push({ r: 175, a: Math.min(1, .5 + lvl) }); this.cooldown = .22 }
+    this.slow += (lvl - this.slow) * Math.min(1, dt * 4)
+    x.clearRect(0, 0, ORB_W, ORB_W)
+    const hg = x.createRadialGradient(C, C, 50, C, C, 296); hg.addColorStop(0, rgb(main, .16 + lvl * .3)); hg.addColorStop(.55, rgb(main, .05 + lvl * .08)); hg.addColorStop(1, rgb(main, 0)); x.fillStyle = hg; x.fillRect(0, 0, ORB_W, ORB_W)
+    x.globalCompositeOperation = 'lighter'
+    const Ri = 104 * (1 + lvl * .38)
+    for (const [px, py, pz, n] of FIB) { const R = Ri + Math.sin(t * 3 + n * 12) * 5 * (1 + lvl * 6), p = proj(rot([px * R, py * R, pz * R], this.inner, .4)), d = (Ri - p[3]) / (2 * Ri); x.fillStyle = rgb(n > .85 ? second : main, .1 + d * (.7 + lvl * .3)); const s = (1 + d * 2.8) * p[2] * (1 + lvl * .5); x.fillRect(p[0] - s / 2, p[1] - s / 2, s, s) }
+    const cr = 30 + lvl * 44, cg = x.createRadialGradient(C, C, 0, C, C, cr * 2.2); cg.addColorStop(0, rgb(core, 1)); cg.addColorStop(.25, rgb(second, .9)); cg.addColorStop(.6, rgb(main, .35 + lvl * .3)); cg.addColorStop(1, rgb(main, 0)); x.fillStyle = cg; x.beginPath(); x.arc(C, C, cr * 2.2, 0, 6.2832); x.fill()
+    const pitch = .3 + Math.sin(t * .3) * .12, scanY = Math.sin(this.scan) * 175, Rm = 166 * (1 + lvl * .1)
+    const P = ICO.v.map(([a, b, c, n]) => { const R = Rm * (1 + Math.sin(t * 6 + n * 20) * (.02 + lvl * .26) * (.4 + n)); return proj(rot([a * R, b * R, c * R], this.yaw, pitch)) })
+    for (const [i, j] of ICO.e) { const p = P[i], q = P[j], d = (Rm - (p[3] + q[3]) / 2) / (2 * Rm), near = Math.max(0, 1 - Math.abs((p[1] + q[1]) / 2 - C - scanY) / 40); x.strokeStyle = rgb(near > .1 ? second : main, .05 + d * (.45 + lvl * .35) + near * .5); x.lineWidth = (.5 + d * 1.3 + lvl * .8) * p[2]; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke() }
+    for (const p of P) { if (p[3] > 0) continue; const s = (2.4 + lvl * 2.5) * p[2]; x.fillStyle = rgb(core, .85); x.fillRect(p[0] - s / 2, p[1] - s / 2, s, s) }
+    const g = x.createLinearGradient(0, C + scanY - 30, 0, C + scanY + 30); g.addColorStop(0, rgb(second, 0)); g.addColorStop(.5, rgb(second, .09)); g.addColorStop(1, rgb(second, 0)); x.fillStyle = g; x.beginPath(); x.arc(C, C, Rm + 6, 0, 6.2832); x.fill()
+    const r1 = this.ring(x, 222 * (1 + lvl * .08), this.o1, 1.15, .35, 2.4 + lvl * 2, main, null, 1)
+    const r2 = this.ring(x, 252 * (1 + lvl * .06), this.o2, 1.42, -.6, 1.5 + lvl, second, [6, 4], .8)
+    for (const [r, ph, c] of [[r1, this.o1 * 1.6, core], [r2, -this.o2 * 1.6, second]]) { const k = ((Math.floor((ph / 6.2832) * 96) % 96) + 96) % 96, p = r[k], front = p[3] < 0, s = (front ? 7 : 4) * p[2] * (1 + lvl * .6), gg = x.createRadialGradient(p[0], p[1], 0, p[0], p[1], s * 3); gg.addColorStop(0, rgb(c, front ? 1 : .4)); gg.addColorStop(1, rgb(c, 0)); x.fillStyle = gg; x.beginPath(); x.arc(p[0], p[1], s * 3, 0, 6.2832); x.fill() }
+    for (const w of this.waves) { w.r += dt * 260; w.a -= dt * 1.6; if (w.a <= 0) continue; x.strokeStyle = rgb(second, w.a * .7); x.lineWidth = 2.5; x.beginPath(); x.arc(C, C, w.r, 0, 6.2832); x.stroke() }
+    this.waves = this.waves.filter(w => w.a > 0 && w.r < 300)
+    x.globalCompositeOperation = 'source-over'
+  }
+  ring(x, R, yaw, pitch, roll, width, color, dash, alpha) {
+    const N = 96, pts = []
+    for (let i = 0; i <= N; i++) { const a = (i / N) * 6.2832; pts.push(proj(rot([Math.cos(a) * R, 0, Math.sin(a) * R], yaw, pitch, roll))) }
+    for (let i = 0; i < N; i++) { if (dash && i % dash[0] >= dash[1]) continue; const p = pts[i], q = pts[i + 1], front = (p[3] + q[3]) / 2 < 0; x.strokeStyle = `rgba(${color[0]},${color[1]},${color[2]},${(front ? .95 : .22) * alpha})`; x.lineWidth = width * p[2] * (front ? 1 : .7); x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke() }
+    return pts
+  }
+}
+const COLORS = { rojo: { main: [255, 45, 35], second: [255, 190, 70], core: [255, 245, 225] }, verde: { main: [45, 220, 115], second: [248, 195, 75], core: [235, 255, 240] } }
+const tema = new URLSearchParams(location.search).get('tema') || 'rojo'
+document.documentElement.dataset.tema = tema
+// prueba de tipografías para el nombre de la esfera (?fuente=1..6)
+const FUENTES = { 1: ['600 50px Bahnschrift', '.32em'], 2: ['900 46px "Segoe UI Black", "Segoe UI"', '.24em'], 3: ['400 52px "Franklin Gothic Medium"', '.28em'], 4: ['700 50px "Palatino Linotype"', '.26em'], 5: ['600 52px "Sitka Banner", "Sitka Text"', '.26em'], 6: ['400 44px "Arial Black"', '.22em'] }
+const fq = new URLSearchParams(location.search).get('fuente')
+if (FUENTES[fq]) { const b = document.querySelector('.stage .name b'); b.style.font = FUENTES[fq][0]; b.style.letterSpacing = FUENTES[fq][1]; b.style.paddingLeft = FUENTES[fq][1] }
+const col = COLORS[tema], rgb = (c, o) => `rgba(${c[0]},${c[1]},${c[2]},${o})`
+const stage = document.getElementById('orb'), sx = stage.getContext('2d')
+const off = document.createElement('canvas'); off.width = off.height = ORB_W; const ox = off.getContext('2d'), anim = new OrbAnim()
+const waves = ['wave', 'wave2', 'wave3'].map(id => document.getElementById(id))
+let last = 0, smooth = 0, t = 0
+function frame(ms) {
+  requestAnimationFrame(frame)
+  const dt = last ? Math.min(.1, (ms - last) / 1000) : 1 / 60; last = ms; t += dt
+  const target = Math.max(0, Math.sin(t * 2.3) * Math.sin(t * 6.1)) * .9 + .08 // volumen simulado de la voz
+  smooth += (target - smooth) * (1 - Math.pow(target > smooth ? .4 : .82, dt * 30))
+  anim.draw(ox, dt, smooth, col, 1)
+  // escenario: base holográfica + esfera
+  const W = stage.width = stage.clientWidth, H = stage.height = stage.clientHeight, size = Math.min(W, H * 1.02), cx = W / 2, cy = H * .44
+  const by = cy + size * .4
+  sx.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < 5; i++) { sx.strokeStyle = rgb(i % 2 ? col.second : col.main, .5 - i * .08); sx.lineWidth = i ? 1 : 2; sx.beginPath(); sx.ellipse(cx, by, size * (.2 + i * .09), size * (.035 + i * .016), 0, 0, 6.2832); sx.stroke() }
+  const beam = sx.createLinearGradient(0, by, 0, cy); beam.addColorStop(0, rgb(col.main, .28)); beam.addColorStop(1, rgb(col.main, 0))
+  sx.fillStyle = beam; sx.beginPath(); sx.moveTo(cx - size * .2, by); sx.lineTo(cx + size * .2, by); sx.lineTo(cx + size * .08, cy); sx.lineTo(cx - size * .08, cy); sx.fill()
+  sx.globalCompositeOperation = 'source-over'
+  sx.drawImage(off, cx - size * .5, cy - size * .5, size, size)
+  for (const cv of waves) {
+    const wx = cv.getContext('2d'), ww = cv.width = cv.clientWidth, wh = cv.height = cv.clientHeight, n = Math.max(24, Math.floor(ww / 5))
+    wx.fillStyle = rgb(col.second, 1); wx.shadowColor = rgb(col.main, 1); wx.shadowBlur = 6
+    for (let i = 0; i < n; i++) { const v = Math.abs(Math.sin(i * .45 + t * 7) * Math.sin(i * .11 - t * 3)) * smooth * (1 - Math.abs(i / n - .5) * 1.2), h = 2 + v * (wh - 2); wx.globalAlpha = .4 + v * .6; wx.fillRect(i * ww / n, (wh - h) / 2, Math.max(1, ww / n - 2), h) }
+  }
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

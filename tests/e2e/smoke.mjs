@@ -1,0 +1,28 @@
+// Prueba real: abre la app compilada (npm run build) con datos temporales, comprueba la ventana y guarda una captura.
+// Uso: node tests/e2e/smoke.mjs   (SION_SHOT=ruta.png para guardar la captura)
+import { _electron as electron } from 'playwright-core'
+import { mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const data = mkdtempSync(join(tmpdir(), 'sion-e2e-'))
+const app = await electron.launch({ args: ['.', `--user-data-dir=${join(data, 'ud')}`], env: { ...process.env, GODSFAMSION_DATA_DIR: data } })
+let fails = 0
+const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) fails++ }
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.name', { timeout: 15000 })
+  check((await page.title()) === "GOD'S FAM SION", 'título de la ventana')
+  check((await page.textContent('.name')) === 'S.I.O.N.', 'nombre S.I.O.N.')
+  check((await page.textContent('.by')).includes('Feray Asanov'), 'firma by Feray Asanov')
+  await page.waitForFunction(() => /\d+\.\d+\.\d+/.test(document.querySelector('.ver')?.textContent ?? ''))
+  check(true, 'versión recibida del proceso principal')
+  check(existsSync(join(data, 'sion.db')), 'base de datos creada en la carpeta de datos')
+  if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT })
+} catch (e) {
+  check(false, String(e))
+} finally {
+  await app.close()
+  rmSync(data, { recursive: true, force: true })
+}
+process.exit(fails ? 1 : 0)
