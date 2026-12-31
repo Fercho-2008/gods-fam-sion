@@ -24,7 +24,8 @@ import { SecretStore } from './secrets'
 import { VERSION } from './version'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
-if (!app.requestSingleInstanceLock()) app.quit()
+// ya hay un S.I.O.N. abierto: este se cierra AL MOMENTO (app.quit() dejaba seguir el arranque y fallaba)
+if (!app.requestSingleInstanceLock()) app.exit(0)
 
 let win: BrowserWindow | null = null
 let log: ActionLog | null = null
@@ -85,7 +86,7 @@ function createWindow(): void {
   win.once('ready-to-show', () => {
     const wait = splash ? Math.max(0, SPLASH_MIN_MS - (Date.now() - t0)) : 0
     setTimeout(() => {
-      win?.show()
+      if (win && !win.isDestroyed()) win.show()
       if (splash && !splash.isDestroyed()) splash.close()
     }, wait)
   })
@@ -102,7 +103,8 @@ function createWindow(): void {
 }
 
 app.on('second-instance', () => {
-  if (win) {
+  if (!win || win.isDestroyed()) return createWindow()
+  {
     if (win.isMinimized()) win.restore()
     win.focus()
   }
