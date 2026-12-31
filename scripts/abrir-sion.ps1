@@ -1,4 +1,4 @@
-# Abre S.I.O.N. en modo desarrollo desde la carpeta del proyecto, siempre con la última versión subida a GitHub.
+﻿# Abre S.I.O.N. en modo desarrollo desde la carpeta del proyecto, siempre con la última versión subida a GitHub.
 #  1. Si hay Internet y no hay cambios locales sin guardar, trae lo último de GitHub (git pull).
 #  2. Si cambiaron las dependencias, las instala.  3. Si cambió el código, recompila.  4. Abre la app.
 # Sin Internet abre la última versión que ya haya en el ordenador. Los datos (%APPDATA%\GodsFamSion) no se tocan nunca.
