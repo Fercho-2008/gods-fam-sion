@@ -15,6 +15,8 @@ export interface OverlayState {
   show: boolean
   tint: number
   size: number
+  showText: boolean
+  textSize: number
 }
 
 export const MODE_LABEL: Record<Mode, string> = {

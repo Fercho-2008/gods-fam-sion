@@ -23,7 +23,10 @@ export const SettingsSchema = z.object({
     .object({
       show: z.boolean().default(true),
       tint: z.number().min(0.3).max(1.6).default(1),
-      size: z.number().int().min(160).max(400).default(280)
+      size: z.number().int().min(160).max(400).default(280),
+      /** mostrar lo que dice junto a la esfera (si no, solo «Escuchando…», «Pensando…»…) y tamaño de esa letra */
+      showText: z.boolean().default(true),
+      textSize: z.number().int().min(11).max(26).default(15)
     })
     .prefault({}),
   /** Peticiones gastadas hoy por proveedor: { día: 'AAAA-MM-DD', n: { nvidia: 3 } } */

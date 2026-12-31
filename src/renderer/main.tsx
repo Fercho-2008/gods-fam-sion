@@ -9,6 +9,8 @@ import { WakeListener } from './wake'
 import { stripWake } from '../shared/wake'
 
 const levelNow = () => level.v
+/** Lo que S.I.O.N. está diciendo (se enseña junto a la esfera si el ajuste lo permite). */
+const said = { text: '' }
 
 /** Ajustes de la esfera emergente y el tinte. */
 function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSettings) => void }) {
@@ -32,28 +34,26 @@ function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSetti
           </label>
         </div>
       </div>
-      <div className="vrow">
-        <div>
-          <b>Intensidad del tinte y tamaño de la esfera</b>
-        </div>
-        <div className="vact">
-          <label className="chk">
-            Tinte
-            <select value={orb.tint} disabled={!orb.show} onChange={(e) => set({ tint: Number(e.target.value) })}>
-              <option value={0.5}>Suave</option>
-              <option value={1}>Normal</option>
-              <option value={1.5}>Fuerte</option>
-            </select>
-          </label>
-          <label className="chk">
-            Esfera
-            <select value={orb.size} disabled={!orb.show} onChange={(e) => set({ size: Number(e.target.value) })}>
-              <option value={200}>Pequeña</option>
-              <option value={280}>Normal</option>
-              <option value={360}>Grande</option>
-            </select>
-          </label>
-        </div>
+      <div className="orbgrid">
+        <label>
+          Tinte de pantalla
+          <input type="range" min={0.3} max={1.6} step={0.1} value={orb.tint} disabled={!orb.show} onChange={(e) => set({ tint: Math.round(Number(e.target.value) * 10) / 10 })} />
+          <span>{orb.tint < 0.75 ? 'Suave' : orb.tint > 1.25 ? 'Fuerte' : 'Normal'}</span>
+        </label>
+        <label>
+          Tamaño de la esfera
+          <input type="range" min={160} max={400} step={10} value={orb.size} disabled={!orb.show} onChange={(e) => set({ size: Number(e.target.value) })} />
+          <span>{orb.size} px</span>
+        </label>
+        <label>
+          Tamaño de la letra
+          <input type="range" min={11} max={26} step={1} value={orb.textSize} disabled={!orb.show} onChange={(e) => set({ textSize: Number(e.target.value) })} />
+          <span style={{ fontSize: Math.min(orb.textSize, 18) }}>{orb.textSize} px</span>
+        </label>
+        <label className="chk wide">
+          <input type="checkbox" checked={orb.showText} disabled={!orb.show} onChange={(e) => set({ showText: e.target.checked })} />
+          Mostrar lo que dice junto a la esfera (si no, solo «Escuchando…», «Pensando…», «Respondiendo…»)
+        </label>
       </div>
     </section>
   )
@@ -125,10 +125,14 @@ function Stage({ mode }: { mode: Mode }) {
   useEffect(() => {
     let t = 0
     // reposo: respiración suave; pensando: pulsos; hablando/escuchando: el volumen real
-    return startOrb(ref.current!, () => {
-      t += 1 / 30
-      return 0.06 + level.v * 0.9 + (thinking ? Math.max(0, Math.sin(t * 5)) * 0.35 : Math.sin(t) * 0.02)
-    })
+    return startOrb(
+      ref.current!,
+      () => {
+        t += 1 / 30
+        return 0.06 + level.v * 0.9 + (thinking ? Math.max(0, Math.sin(t * 5)) * 0.35 : Math.sin(t) * 0.02)
+      },
+      () => thinking
+    )
   }, [thinking])
   return (
     <section className="p stage">
@@ -168,6 +172,7 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     if (r.ok) {
       setMsgs([...history, { role: 'assistant', content: r.text, meta: `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` }])
       if (voice?.ready && voice.speak) {
+        said.text = r.text.replace(/\s+/g, ' ').slice(0, 600)
         setMode('speaking')
         await speakText(r.text, (e) => setMsgs((m) => [...m, { role: 'assistant', content: e, error: true }]))
       }
@@ -569,6 +574,7 @@ function App() {
   const [voice, setVoice] = useState<VoiceInfo | null>(null)
   const [orb, setOrb] = useState<OrbSettings | null>(null)
   const [focused, setFocused] = useState(document.hasFocus())
+  const [orbLabel, setOrbLabel] = useState('')
   const [wakeSt, setWakeSt] = useState<{ enabled: boolean; model: boolean } | null>(null)
   useEffect(() => {
     void window.sion.orbSettings().then(setOrb)
@@ -586,7 +592,9 @@ function App() {
   const modeRef = useRef(mode)
   modeRef.current = mode
   useEffect(() => {
-    const label = { idle: '', listening: 'Escuchando…', transcribing: 'Entendiendo…', thinking: 'Pensando…', speaking: 'Respondiendo…' }[mode]
+    const label = mode === 'speaking' && said.text ? said.text : { idle: '', listening: 'Escuchando…', transcribing: 'Entendiendo…', thinking: 'Pensando…', speaking: 'Respondiendo…' }[mode]
+    if (mode !== 'speaking') said.text = ''
+    setOrbLabel(label)
     window.sion.overlay({ mode, text: label, level: 0 })
     if (!isActive(mode)) return
     const t = setInterval(() => window.sion.overlay({ mode: modeRef.current, text: label, level: Math.min(1, level.v) }), 66)
@@ -605,7 +613,7 @@ function App() {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <img src="./icon.png" alt="" />
+          <img src="./logo-sion.png" alt="" />
           <div>
             <b>S.I.O.N.</b>
             <span className="by">
@@ -637,7 +645,7 @@ function App() {
       </main>
       {tab === 'ajustes' && <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} wake={wakeSt} onWake={setWakeSt} />}
       {/* con la ventana delante, la esfera sale aquí; si no, la saca la ventana flotante encima de todo */}
-      {orb?.show && focused && <Overlay mode={mode} text="" tint={orb.tint} size={orb.size} level={levelNow} />}
+      {orb?.show && focused && <Overlay mode={mode} text={orb.showText ? orbLabel : ''} textSize={orb.textSize} tint={orb.tint} size={orb.size} level={levelNow} noOrb={tab === 'centro'} />}
       <footer className="foot">
         <img src="./logo-godsfam.png" alt="" />
         <div>

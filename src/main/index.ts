@@ -3,6 +3,7 @@ import { EDGE_TTS_PIN } from '@shared/voice'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
 import { FloatHost } from './floatHost'
+import { createSplash, SPLASH_MIN_MS } from './splash'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -60,7 +61,16 @@ function createWindow(): void {
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
-  win.once('ready-to-show', () => win?.show())
+  // pantalla de inicio (como GOD'S FAM): se ve al menos SPLASH_MIN_MS; SION_NO_SPLASH=1 la quita (pruebas)
+  const splash = process.env.SION_NO_SPLASH ? null : createSplash(join(__dirname, '../../resources'), join(__dirname, '../renderer'))
+  const t0 = Date.now()
+  win.once('ready-to-show', () => {
+    const wait = splash ? Math.max(0, SPLASH_MIN_MS - (Date.now() - t0)) : 0
+    setTimeout(() => {
+      win?.show()
+      if (splash && !splash.isDestroyed()) splash.close()
+    }, wait)
+  })
   // la interfaz no navega fuera: los enlaces https se abren en el navegador del sistema
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
@@ -180,7 +190,7 @@ app.whenReady().then(() => {
 
   // ---- esfera emergente y tinte ----
   const float = new FloatHost(() => win)
-  const OrbZ = z.object({ show: z.boolean(), tint: z.number().min(0.3).max(1.6), size: z.number().int().min(160).max(400) })
+  const OrbZ = z.object({ show: z.boolean(), tint: z.number().min(0.3).max(1.6), size: z.number().int().min(160).max(400), showText: z.boolean(), textSize: z.number().int().min(11).max(26) })
   ipcMain.handle('orb:get', () => settings.orb)
   ipcMain.handle('orb:set', (_e, raw: unknown) => {
     settings.orb = OrbZ.parse(raw)

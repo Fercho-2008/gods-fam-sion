@@ -10,12 +10,12 @@ declare global {
   }
 }
 
-let state: OverlayState = { mode: 'idle', text: '', level: 0, show: true, tint: 1, size: 280 }
+let state: OverlayState = { mode: 'idle', text: '', level: 0, show: true, tint: 1, size: 280, showText: true, textSize: 15 }
 let lvl = 0
 const subs = new Set<() => void>()
 window.sionFloat.onState((s) => {
   lvl = s.level
-  const changed = s.mode !== state.mode || s.text !== state.text || s.tint !== state.tint || s.size !== state.size
+  const changed = s.mode !== state.mode || s.text !== state.text || s.tint !== state.tint || s.size !== state.size || s.showText !== state.showText || s.textSize !== state.textSize
   state = s
   if (changed) subs.forEach((f) => f())
 })
@@ -26,7 +26,7 @@ function Float() {
     (f) => (subs.add(f), () => void subs.delete(f)),
     () => state
   )
-  return <Overlay mode={s.mode} text={s.text} tint={s.tint} size={s.size} level={level} />
+  return <Overlay mode={s.mode} text={s.showText ? s.text : ''} textSize={s.textSize} tint={s.tint} size={s.size} level={level} />
 }
 
 createRoot(document.getElementById('root')!).render(<Float />)

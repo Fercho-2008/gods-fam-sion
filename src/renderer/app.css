@@ -40,6 +40,11 @@ button { font: inherit; cursor: pointer }
 /* centro de mando */
 .centro { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 8px; min-height: 0 }
 .centro[hidden] { display: none }
+.orbgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 24px; padding: 12px 0 4px }
+.orbgrid label { min-width: 0; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; color: var(--dim); font-size: 13px }
+.orbgrid label input[type=range] { grid-column: 1 / -1; accent-color: rgb(var(--a)); width: 100% }
+.orbgrid label span { grid-row: 1; grid-column: 2; color: rgb(var(--g)) }
+.orbgrid .chk.wide { grid-column: 1 / -1; display: flex; gap: 8px; color: var(--txt) }
 .stage { overflow: hidden; min-height: 0 }
 .vact select { padding: 4px 6px; background: rgba(0, 0, 0, .45); color: var(--txt); border: 1px solid rgba(var(--a), .35); font: inherit }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100% }

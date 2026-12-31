@@ -31,6 +31,8 @@ export interface OrbSettings {
   show: boolean
   tint: number
   size: number
+  showText: boolean
+  textSize: number
 }
 export interface Turn {
   role: 'user' | 'assistant'

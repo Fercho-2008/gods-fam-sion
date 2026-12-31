@@ -116,7 +116,15 @@ export class OrbAnim {
 }
 
 /** Arranca la esfera en un canvas. `level()` da el volumen 0–1 (voz de S.I.O.N. o del usuario). Devuelve la función para pararla. */
-export function startOrb(stage: HTMLCanvasElement, level: () => number, col: OrbColors = RED): () => void {
+/** Mientras piensa, la esfera pasa a dorado (como en GOD'S FAM: color de «procesando» [255,196,40]). */
+export const GOLD: OrbColors = { main: [255, 196, 40], second: [255, 232, 150], core: [255, 250, 232] }
+const mixC = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t].map(Math.round) as RGB
+export const mixColors = (t: number): OrbColors => (t <= 0 ? RED : t >= 1 ? GOLD : { main: mixC(RED.main, GOLD.main, t), second: mixC(RED.second, GOLD.second, t), core: mixC(RED.core, GOLD.core, t) })
+/** Acerca suavemente `cur` a `target` (0 rojo … 1 dorado) en ~0,4 s. */
+export const easeGold = (cur: number, target: number, dt: number) => cur + (target - cur) * Math.min(1, dt * 6)
+
+export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: () => boolean = () => false): () => void {
+  let g = 0
   const sx = stage.getContext('2d')!
   const off = document.createElement('canvas')
   off.width = off.height = ORB_W
@@ -130,6 +138,8 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, col: Orb
     last = ms
     const target = level()
     smooth += (target - smooth) * (1 - Math.pow(target > smooth ? 0.4 : 0.82, dt * 30))
+    g = easeGold(g, gold() ? 1 : 0, dt)
+    const col = mixColors(g)
     anim.draw(ox, dt, smooth, col)
     const W = (stage.width = stage.clientWidth), H = (stage.height = stage.clientHeight)
     const size = Math.min(W, H * 1.02), cx = W / 2, cy = H * 0.44, by = cy + size * 0.4

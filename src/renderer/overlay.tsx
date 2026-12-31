@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { MODE_LABEL, isActive, isWake, type Mode } from '../shared/overlay'
-import { OrbAnim, ORB_W, RED } from './orb'
+import { easeGold, mixColors, OrbAnim, ORB_W, RED } from './orb'
 import './overlay.css'
 
 const EASE = 'cubic-bezier(0.3, 0.1, 0.2, 1)'
@@ -43,7 +43,7 @@ function Aura({ mode, tint, flash }: { mode: Mode; tint: number; flash: number }
   )
 }
 
-function PopOrb({ mode, text, size, level }: { mode: Mode; text: string; size: number; level: () => number }) {
+function PopOrb({ mode, text, size, textSize, level }: { mode: Mode; text: string; size: number; textSize: number; level: () => number }) {
   const show = isActive(mode)
   const [mounted, setMounted] = useState(show)
   const ref = useRef<HTMLCanvasElement>(null)
@@ -65,7 +65,7 @@ function PopOrb({ mode, text, size, level }: { mode: Mode; text: string; size: n
     const k = px / ORB_W
     const anim = new OrbAnim()
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let raf = 0, last = 0, smooth = 0, lastScale = 1
+    let raf = 0, last = 0, smooth = 0, lastScale = 1, gold = 0
     const frame = (ms: number) => {
       raf = requestAnimationFrame(frame)
       if (last && ms - last < 1000 / 30) return // máx. 30 fps (tope de recursos)
@@ -75,7 +75,9 @@ function PopOrb({ mode, text, size, level }: { mode: Mode; text: string; size: n
       const target = m === 'listening' || m === 'speaking' ? Math.min(1, level() * 1.6) : m === 'thinking' || m === 'transcribing' ? 0.25 : 0.08
       smooth += (target - smooth) * (1 - Math.pow(target > smooth ? 0.4 : 0.82, dt * 30))
       x.setTransform(k, 0, 0, k, 0, 0)
-      anim.draw(x, reduced ? dt * 0.25 : dt, reduced ? smooth * 0.4 : smooth, RED)
+      gold = easeGold(gold, m === 'thinking' || m === 'transcribing' ? 1 : 0, dt)
+      const col = mixColors(gold)
+      anim.draw(x, reduced ? dt * 0.25 : dt, reduced ? smooth * 0.4 : smooth, col)
       const scale = reduced ? 1 : 1 + Math.min(1, smooth) * 0.22
       if (Math.abs(scale - lastScale) > 0.004) {
         lastScale = scale
@@ -85,7 +87,7 @@ function PopOrb({ mode, text, size, level }: { mode: Mode; text: string; size: n
       x.textAlign = 'center'
       x.fillStyle = 'rgba(6,6,8,.85)'
       x.fillText('S.I.O.N.', ORB_W / 2 + 2, ORB_W - 50)
-      x.fillStyle = `rgb(${RED.second.join(',')})`
+      x.fillStyle = `rgb(${col.second.join(',')})`
       x.fillText('S.I.O.N.', ORB_W / 2, ORB_W - 52)
     }
     raf = requestAnimationFrame(frame)
@@ -95,13 +97,13 @@ function PopOrb({ mode, text, size, level }: { mode: Mode; text: string; size: n
   return (
     <div className={'sion-orb pos-bc' + (show ? ' in' : mounted ? ' out' : ' asleep')} style={{ width: size }} aria-hidden={!mounted}>
       <canvas ref={ref} style={{ width: size, height: size }} />
-      {mounted && label && <div className="sion-orb-text">{label}</div>}
+      {mounted && label && <div className="sion-orb-text" style={{ fontSize: textSize }}>{label}</div>}
     </div>
   )
 }
 
 /** Capa completa: tinte + bordes + esfera. `flash` cambia al despertar para repetir el destello. */
-export function Overlay({ mode, text, tint, size, level }: { mode: Mode; text: string; tint: number; size: number; level: () => number }) {
+export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb }: { mode: Mode; text: string; tint: number; size: number; textSize?: number; level: () => number; /** solo tinte (la esfera ya se ve en el programa) */ noOrb?: boolean }) {
   const [flash, setFlash] = useState(0)
   const prev = useRef<Mode>('idle')
   useEffect(() => {
@@ -111,7 +113,7 @@ export function Overlay({ mode, text, tint, size, level }: { mode: Mode; text: s
   return (
     <>
       <Aura mode={mode} tint={tint} flash={flash} />
-      <PopOrb mode={mode} text={text} size={size} level={level} />
+      {!noOrb && <PopOrb mode={mode} text={text} size={size} textSize={textSize} level={level} />}
     </>
   )
 }
