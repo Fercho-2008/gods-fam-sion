@@ -13,7 +13,7 @@ export const HUMOR_LEVELS = ['nada', 'poco', 'normal', 'mucho'] as const
 export type HumorLevel = (typeof HUMOR_LEVELS)[number]
 export const HUMOR_CHANCE: Record<HumorLevel, number> = { nada: 0, poco: 0.25, normal: 0.5, mucho: 0.8 }
 /** Nivel en uso (lo fija el proceso principal al leer los ajustes). Por defecto «mucho»: casi siempre. */
-export const humorCfg: { level: HumorLevel } = { level: 'mucho' }
+export const humorCfg: { level: HumorLevel; godsfam: boolean } = { level: 'mucho', godsfam: true }
 
 /** Frases por tipo de orden. {x} = lo que pidió (canción, programa, búsqueda…). */
 export const QUIPS: Record<string, Pool> = {
@@ -130,6 +130,9 @@ export function quipGroup(cmd: Command): string | null {
       return 'type'
     case 'find':
       return 'find'
+    case 'gf':
+      // GOD'S FAM: opcional en Ajustes > Humor; con versículos y citas nunca (respeto a la fe)
+      return humorCfg.godsfam && !cmd.soft && cmd.op !== 'status' && !/\b(proyecta|versiculo|capitulo|salmo|biblia)/i.test(cmd.text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 'generic' : null
     default:
       return 'generic'
   }

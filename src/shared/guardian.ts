@@ -28,6 +28,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'files.search': { id: 'files.search', level: 'free', label: 'Buscar archivos' },
   'files.open': { id: 'files.open', level: 'free', label: 'Abrir un archivo o una carpeta' },
   'media.control': { id: 'media.control', level: 'free', label: 'Controlar lo que suena en el navegador (volumen, pausa, siguiente)' },
+  'godsfam.control': { id: 'godsfam.control', level: 'free', label: 'Manejar GOD\'S FAM en este ordenador (proyectar, diapositivas, servicio)' },
   'web.open': { id: 'web.open', level: 'free', label: 'Abrir una página o poner un vídeo en el navegador' },
   // leer o mirar envía el contenido al cerebro online: la primera vez se pregunta
   'files.read': { id: 'files.read', level: 'learned', label: 'Leer un archivo (se envía su texto al cerebro)' },

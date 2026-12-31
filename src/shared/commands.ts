@@ -29,6 +29,8 @@ export type Command =
   | { kind: 'lock' }
   | { kind: 'web'; op: WebOp; query?: string; site?: string; browser?: BrowserId }
   | { kind: 'media'; op: MediaOp; value?: number; auto?: boolean }
+  /** Orden para GOD'S FAM (versículos, canciones, diapositivas…). status = contar qué hay. soft = si no está instalado, que conteste el cerebro. */
+  | { kind: 'gf'; text: string; op?: 'status'; soft?: boolean }
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
 export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
@@ -76,6 +78,7 @@ export const ACTION_CATALOG = [
   'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
   'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra; úsalo para CUALQUIER petición de poner música o canciones (de un artista, un estilo…), nunca search (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página. Si dice con qué navegador («en Brave», «con Chrome»), añade "browser":"brave|chrome|edge|firefox|opera".',
   'Lo que suena en el navegador (YouTube): {"kind":"media","op":"up|down|set|mute|unmute|pause|play|next|prev","value":0-100 (con set)} sube/baja el volumen del vídeo, lo silencia, lo pausa, lo reanuda o pasa al siguiente. Si el usuario nombra un vídeo, una canción, un título, la música o YouTube, usa SIEMPRE media, NUNCA volume (volume es el de todo Windows y solo para «el volumen del PC/general»). «Sube/baja» sin número = op up/down, nunca set al máximo.',
+  'GOD\'S FAM (el programa de proyección de la iglesia, en este PC): {"kind":"gf","text":"la orden en español, tal cual"} lo hace el asistente de GOD\'S FAM: proyectar versículos («proyecta Juan 3:16»), poner canciones de su biblioteca, pasar diapositivas, negro/blanco/logo, preparar el servicio, fondos, alertas, temporizadores, escenas de OBS… · {"kind":"gf","op":"status","text":"…"} contar qué hay en directo y en el servicio. Si habla de proyectar, la pantalla de la iglesia, diapositivas, el servicio o el culto, usa gf (no web ni media).',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
 
@@ -103,7 +106,8 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
   z.object({ kind: z.literal('lock') }),
   z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional(), browser: z.enum(BROWSER_IDS).optional() }),
-  z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional(), auto: z.boolean().optional() })
+  z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional(), auto: z.boolean().optional() }),
+  z.object({ kind: z.literal('gf'), text: S.max(300), op: z.literal('status').optional(), soft: z.boolean().optional() })
 ])
 
 /**
@@ -215,6 +219,8 @@ const NOTE_RE = /^\s*(?:(?:oye|hey|hola)\s+)?(?:s\.?\s?i\.?\s?o\.?\s?n\.?|si[oó
 const BROWSER_TAIL = /\s+(?:en|con|desde|usando|por)\s+(?:el\s+)?(?:navegador\s+)?(brave|google chrome|chrome|microsoft edge|edge|firefox|opera)\s*[.!?]*$/i
 
 export function parseCommand(text: string): Command | null {
+  const g = parseGf(text)
+  if (g) return g
   const m = text.match(BROWSER_TAIL)
   if (m) {
     const c = parseCore(text.slice(0, m.index))
@@ -391,4 +397,38 @@ export const BUILTIN_APPS: Record<string, { label: string; exe: string; proc?: s
   'panel de control': { label: 'Panel de control', exe: 'control.exe' },
   configuracion: { label: 'Configuración de Windows', exe: 'ms-settings:' },
   ajustes: { label: 'Configuración de Windows', exe: 'ms-settings:' }
+}
+
+/** Libros de la Biblia (sin acentos) para reconocer citas: «Juan 3:16», «primera de Corintios 13», «salmo 23». */
+const BOOKS = 'genesis|exodo|levitico|numeros|deuteronomio|josue|jueces|rut|samuel|reyes|cronicas|esdras|nehemias|ester|job|salmos?|proverbios|eclesiastes|cantares|cantar de los cantares|isaias|jeremias|lamentaciones|ezequiel|daniel|oseas|joel|amos|abdias|jonas|miqueas|nahum|habacuc|sofonias|hageo|zacarias|malaquias|mateo|marcos|lucas|juan|hechos|romanos|corintios|galatas|efesios|filipenses|colosenses|tesalonicenses|timoteo|tito|filemon|hebreos|santiago|pedro|judas|apocalipsis'
+const GNUM = '(?:\\d{1,3}|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete|dieciocho|diecinueve|veinte|veintiuno|treinta|cuarenta|cincuenta|cien|ciento)'
+const BIBLE_RE = new RegExp(`^(?:(?:pon|ponme|proyecta|proyectame|busca|buscame|abre|abreme|muestra|muestrame|lee|leeme|saca|vamos a|vete a|ve a)(?: el| la| los)?(?: versiculo| versiculos| capitulo| pasaje| texto| cita)?(?: de)? )?(?:(?:primera|segunda|tercera|1|2|3|i|ii|iii) (?:de )?)?(?:${BOOKS}) ${GNUM}(?:(?: versiculos?| verso| y| al| a| del)? ${GNUM}){0,3}$`)
+const GF_WORD = /\b(?:god['’]?s? ?fam|godsfam|god s fam|got s fam|gods fan)\b/
+
+/**
+ * Órdenes para GOD'S FAM: las que lo nombran («en GOD'S FAM pon negro»), las de proyectar («proyecta…»),
+ * las de diapositivas o la pantalla de la iglesia y las citas bíblicas. Se pasa la frase tal cual (sin «Oye Sion» ni
+ * «en GOD'S FAM»): la entiende el asistente de GOD'S FAM, que sabe hacerlo todo con su propio motor.
+ */
+export function parseGf(text: string): Command | null {
+  const raw = text.replace(/^\s*(?:oye|hey|ey|hola)?[\s,]*(?:s\.?\s?i\.?\s?o\.?\s?n\.?|sion|zion)\b[\s,.:]*/i, '').trim()
+  const t = normalize(raw)
+  if (!t) return null
+  const named = GF_WORD.test(t)
+  // abrir, cerrar o colocar la ventana de GOD'S FAM lo hace S.I.O.N. (open/close/place), no es una orden para él
+  if (named && /^(abre|abreme|h?abre|inicia|arranca|lanza|ejecuta|cierra|cierrame|minimiza|maximiza|coloca|mueve|trae|pon|ponme)\b/.test(t) && !/\b(cancion|canciones|versiculos?|capitulo|biblia|servicio|fondo|alerta|presentacion|video|imagen|diapositiva|negro|blanco|logo|letra|temporizador|cuenta atras|reloj|escena)\b/.test(t) && !BIBLE_RE.test(t.replace(GF_WORD, '').replace(/\b(en|de|el|la|programa)\b/g, ' ').replace(/\s+/g, ' ').trim())) return null
+  const clean = raw
+    .replace(/\s*\b(?:en|con|desde|a|al|de) (?:el )?(?:programa )?(?:god['’]?s ?fam|godsfam|gods fan)\b\s*/gi, ' ')
+    .replace(/^\s*(?:god['’]?s ?fam|godsfam)[\s,:]+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.]+$/, '')
+  if (!clean) return null
+  const c = normalize(clean)
+  if (/^(que (hay|tengo|tenemos|se ve|esta|sale) (en directo|en pantalla|proyectado|en la pantalla|en el servicio|preparado)|que (estoy|estamos|esta) proyectando|que (sigue|viene) (en el servicio|ahora|despues)|que hay en el servicio|como (va|esta) (el servicio|la proyeccion))$/.test(c)) return { kind: 'gf', op: 'status', text: clean }
+  if (named) return { kind: 'gf', text: clean }
+  if (/^(proyecta|proyectame|proyectar|muestra en (la )?pantalla|pon en (la )?pantalla|saca en (la )?pantalla|pasa a la pantalla)\b/.test(c)) return { kind: 'gf', text: clean }
+  if (/^((pasa (a )?la |pon la |la )?(siguiente|proxima) (diapositiva|estrofa|diapo)|(diapositiva|estrofa|diapo) (siguiente|anterior)|(vuelve a |pon )?la (diapositiva|estrofa|diapo) anterior|pon (la pantalla en )?(negro|blanco)|pantalla (en )?(negro|blanco)|quita el (negro|blanco|logo)|pon el logo( de la iglesia)?|limpia (la )?pantalla|quita la letra( de la pantalla)?|envialo a directo|ponlo en directo|prepara (el )?siguiente( elemento)?( del servicio)?)$/.test(c)) return { kind: 'gf', text: clean }
+  if (BIBLE_RE.test(c)) return { kind: 'gf', text: clean, soft: true }
+  return null
 }

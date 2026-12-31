@@ -98,6 +98,7 @@ const api = {
   tuneVoice: (v: { rate: number; pitch: number }): Promise<{ rate: number; pitch: number }> => ipcRenderer.invoke('voice:tune', v),
   humor: (): Promise<string> => ipcRenderer.invoke('humor:get'),
   setHumor: (l: string): Promise<string> => ipcRenderer.invoke('humor:set', l),
+  humorGf: (on?: boolean): Promise<boolean> => ipcRenderer.invoke('humor:gf', on),
   updateState: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:get'),
   checkUpdate: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:check'),
   onUpdate: (cb: (s: UpdateInfo) => void): (() => void) => {

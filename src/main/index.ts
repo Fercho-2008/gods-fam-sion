@@ -24,6 +24,7 @@ import { dataDir, resDir } from './paths'
 import { Updater } from './updater'
 import { SecretStore } from './secrets'
 import { VERSION } from './version'
+import { GodsFam } from './godsfam'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
 // ya hay un S.I.O.N. abierto: este se cierra AL MOMENTO (app.quit() dejaba seguir el arranque y fallaba)
@@ -303,6 +304,7 @@ app.whenReady().then(() => {
   voiceCfg.rate = settings.voice.rate
   voiceCfg.pitch = settings.voice.pitch
   humorCfg.level = settings.humor.level
+  humorCfg.godsfam = settings.humor.godsfam
   ipcMain.handle('voice:tune', (_e, v: unknown) => {
     const t = z.object({ rate: z.number().int().min(-30).max(40), pitch: z.number().int().min(-40).max(20) }).parse(v)
     settings.voice.rate = voiceCfg.rate = t.rate
@@ -312,6 +314,13 @@ app.whenReady().then(() => {
     return t
   })
   ipcMain.handle('humor:get', () => settings.humor.level)
+  ipcMain.handle('humor:gf', (_e, on: unknown) => {
+    if (typeof on === 'boolean') {
+      settings.humor.godsfam = humorCfg.godsfam = on
+      saveSettings()
+    }
+    return settings.humor.godsfam
+  })
   ipcMain.handle('humor:set', (_e, l: unknown) => {
     settings.humor.level = humorCfg.level = z.enum(HUMOR_LEVELS).parse(l)
     saveSettings()
@@ -418,6 +427,7 @@ app.whenReady().then(() => {
     }
   })
   const commands = makeCommands({
+    gf: new GodsFam(),
     extra: actions,
     notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,

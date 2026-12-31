@@ -11,6 +11,7 @@ import { decide } from '@shared/guardian'
 import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
+import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
@@ -32,6 +33,8 @@ interface Deps {
   ownPids: () => number[]
   /** panel «Tarea activa»: cada orden ejecutada aparece como paso real */
   tasks?: TaskBoard
+  /** GOD'S FAM en este ordenador (por su control remoto) */
+  gf?: GodsFam
 }
 
 const pending = new Map<string, { run: () => Promise<{ ok: boolean; say: string }>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[]; task?: { id: string; i: number } }>()
@@ -149,6 +152,69 @@ export function makeCommands(d: Deps) {
         record('system.status', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', '')
         const say = { up: 'Subo el volumen.', down: 'Bajo el volumen.', mute: 'Sonido silenciado.', unmute: 'Sonido activado.', set: `Volumen al ${cmd.value} %.` }[cmd.op]
         return { handled: true, ok: true, say }
+      }
+      case 'gf': {
+        const gf = d.gf
+        if (!gf || !gf.installed()) return cmd.soft ? { handled: false } : { handled: true, ok: false, say: GF_PROBLEM.notInstalled }
+        const v = decide({ action: 'godsfam.control' }, { approved: new Set(d.approved()) })
+        if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+        const fail = (e: unknown): CmdReply => {
+          const say = e instanceof GfError ? e.message : GF_PROBLEM.error
+          record('godsfam.control', cmd.text, 'allow', 'error', say)
+          return { handled: true, ok: false, say }
+        }
+        const done = (say: string): CmdReply => {
+          record('godsfam.control', cmd.text, 'allow', 'ok', say.slice(0, 200))
+          return { handled: true, ok: true, say }
+        }
+        const attempt = async (): Promise<CmdReply> => {
+          if (cmd.op === 'status') return done(describeGf(await gf.state()))
+          const basic = basicAction(cmd.text)
+          if (basic) {
+            if (basic.type === 'mode') {
+              // en GOD'S FAM el botón cambia (pon/quita): se mira antes cómo está para hacer lo que se pide
+              const s = await gf.state()
+              const off = /\bquita\b/i.test(cmd.text)
+              const name = { black: 'el negro', white: 'el blanco', logo: 'el logo', clear: 'la pantalla limpia' }[basic.mode]
+              if (off && s.mode !== basic.mode) return done(`No estaba puesto ${name}.`)
+              if (!off && s.mode === basic.mode) return done(`Ya está puesto ${name}.`)
+              await gf.action(basic)
+              return done(off ? `Quito ${name}.` : { black: 'Pantalla en negro.', white: 'Pantalla en blanco.', logo: 'Pongo el logo.', clear: 'Quito la letra de la pantalla.' }[basic.mode])
+            }
+            await gf.action(basic)
+            return done({ next: 'Siguiente.', prev: 'Anterior.', goLive: 'Enviado a directo.', prepareNext: 'Preparo lo siguiente del servicio.', videoPlayPause: 'Hecho.', timerPlayPause: 'Hecho.', selectItem: 'Preparado.' }[basic.type])
+          }
+          const reply = await gf.ask(cmd.text)
+          if (!reply) {
+            record('godsfam.control', cmd.text, 'allow', 'error', 'no entendida')
+            return { handled: true, ok: false, say: 'GOD\'S FAM no ha entendido «' + cmd.text + '». Dígamelo de otra forma, por ejemplo «proyecta Juan 3:16» o «pon la canción…».' }
+          }
+          return done(reply)
+        }
+        try {
+          return await attempt()
+        } catch (e) {
+          if (!(e instanceof GfError && e.problem === 'notRunning')) return fail(e)
+          // GOD'S FAM cerrado: se abre y se espera a que su control remoto conteste (máx. ~40 s, arranca despacio)
+          const o = await run({ kind: 'open', app: "god's fam" })
+          if (o.handled && 'confirm' in o) return o
+          if (!o.handled || !o.ok) return o.handled ? o : fail(e)
+          for (let i = 0; i < 40; i++) {
+            await sleep(1000)
+            try {
+              await gf.state(1500)
+              break
+            } catch (x) {
+              if (!(x instanceof GfError && x.problem === 'notRunning')) break
+            }
+          }
+          try {
+            const r = await attempt()
+            return r.handled && 'say' in r && r.ok ? { ...r, say: 'Abro GOD\'S FAM. ' + r.say } : r
+          } catch (e2) {
+            return fail(e2)
+          }
+        }
       }
       case 'media': {
         // lo que suena en el navegador: volumen del navegador en el mezclador de Windows (no toca el resto del PC)
@@ -346,4 +412,25 @@ export function makeCommands(d: Deps) {
     return { handled: true, ...r }
   }
   return { run, runMany, answer }
+}
+
+/** Lo que hay en GOD'S FAM contado en una o dos frases. */
+export function describeGf(s: GfState): string {
+  const parts: string[] = []
+  if (s.mode === 'black') parts.push('La pantalla está en negro.')
+  else if (s.mode === 'white') parts.push('La pantalla está en blanco.')
+  else if (s.mode === 'logo') parts.push('Está puesto el logo.')
+  if (s.live) {
+    const n = s.live.slides.length
+    parts.push(`En directo: «${s.live.title}»${n > 1 ? `, diapositiva ${s.live.index + 1} de ${n}` : ''}.`)
+  } else parts.push('No hay nada en directo.')
+  if (s.preview && s.preview.title !== s.live?.title) parts.push(`Preparado: «${s.preview.title}».`)
+  const items = s.service?.items ?? []
+  if (items.length) {
+    const at = items.findIndex((i) => i.id === (s.liveItemId ?? s.previewItemId))
+    const next = items[at + 1]
+    parts.push(`El servicio tiene ${items.length} ${items.length === 1 ? 'elemento' : 'elementos'}${next ? `; lo siguiente es «${next.title}»` : ''}.`)
+  } else parts.push('El servicio está vacío.')
+  if (!s.projectionOpen) parts.push('La proyección está cerrada.')
+  return parts.join(' ')
 }

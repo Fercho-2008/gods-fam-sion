@@ -131,7 +131,9 @@ const HUMOR_LABEL: Record<string, string> = { nada: 'Sin humor (serio)', poco: '
 function HumorPanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
   const [level, setLevel] = useState<string | null>(null)
   const [err, setErr] = useState('')
+  const [gf, setGf] = useState(true)
   useEffect(() => void window.sion.humor().then(setLevel), [])
+  useEffect(() => void window.sion.humorGf().then(setGf), [])
   if (!level) return null
   const rate = voice?.rate ?? 5
   const pitch = voice?.pitch ?? -10
@@ -154,6 +156,18 @@ function HumorPanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: 
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Humor con GOD'S FAM</b>
+          <p>Bromear también al manejar GOD'S FAM (diapositivas, negro, logo…). Con versículos y citas nunca bromea.</p>
+        </div>
+        <div className="vact">
+          <label className="chk">
+            <input type="checkbox" checked={gf} onChange={(e) => void window.sion.humorGf(e.target.checked).then(setGf)} />
+            Bromear con GOD'S FAM
+          </label>
         </div>
       </div>
       <div className="vrow">

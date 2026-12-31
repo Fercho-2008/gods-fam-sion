@@ -35,6 +35,7 @@ export function stepLabel(c: Command): string {
     case 'date': return 'Decir la fecha'
     case 'note': return 'Apuntar una nota'
     case 'notes': return c.op === 'read' ? 'Leer las notas' : 'Abrir las notas'
+    case 'gf': return c.op === 'status' ? "Mirar GOD'S FAM" : `GOD'S FAM: ${c.text}`
     case 'type': return `Escribir en ${cap(c.app)}`
     case 'find': return `Buscar ${c.type && c.type !== 'cualquiera' ? c.type : 'archivos'}${c.name ? ' ' + q(c.name) : ''}`
     case 'openFile': return `Abrir el archivo ${q(c.name) || 'más reciente'}`.trim()
