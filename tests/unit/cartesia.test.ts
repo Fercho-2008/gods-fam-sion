@@ -25,7 +25,7 @@ function fakeApi(balance: Record<string, number>, seen: { key: string; body: Ret
 describe('voz de Cartesia', () => {
   it('gasta las claves por orden y pasa a la siguiente sin saldo; sin ninguna, avisa (habla Álvaro)', async () => {
     const seen: Parameters<typeof fakeApi>[1] = []
-    const keys = ['sk_car_uno', 'sk_car_dos', null, 'sk_car_cuatro']
+    const keys: (string | null)[] = ['sk_car_uno', 'sk_car_dos', null, 'sk_car_cuatro', null, null, null, null, null, null]
     const bal = { sk_car_uno: 30, sk_car_dos: 30, sk_car_cuatro: 30 }
     const c = new Cartesia({ key: (i) => keys[i], voiceId: () => 'voz-1', rate: () => 5, file: file(), fetch: fakeApi(bal, seen) })
     const t = 'Hola, señor, a su servicio.' // 27 letras
@@ -33,7 +33,8 @@ describe('voz de Cartesia', () => {
     expect(seen.at(-1)!.key).toBe('sk_car_uno')
     expect((await c.speak(t, true)).ok).toBe(true) // la 1 sin saldo → la 2
     expect(seen.at(-1)!.key).toBe('sk_car_dos')
-    expect(c.slots()).toEqual(['agotada', 'lista', 'vacía', 'lista'])
+    expect(c.slots().slice(0, 4)).toEqual(['agotada', 'lista', 'vacía', 'lista'])
+    expect(c.slots()).toHaveLength(10)
     expect((await c.speak(t, true)).ok).toBe(true) // la 2 sin saldo → la 4 (la 3 está vacía)
     expect(seen.at(-1)!.key).toBe('sk_car_cuatro')
     const r = await c.speak(t, true)

@@ -1505,10 +1505,10 @@ function AudioPanel() {
 
 const SLOT_LABEL: Record<string, string> = { vacía: 'Sin clave', lista: 'Con saldo', agotada: 'Sin saldo este mes', rechazada: 'Clave rechazada' }
 
-/** Voz de Cartesia: hasta 4 claves (se gastan por orden), ID de la voz, «Usar Álvaro» y muestras con ironía. */
+/** Voz de Cartesia: hasta 10 claves (salen las puestas y una libre) (se gastan por orden), ID de la voz, «Usar Álvaro» y muestras con ironía. */
 function CartesiaPanel() {
   const [info, setInfo] = useState<CartesiaInfo | null>(null)
-  const [keys, setKeys] = useState(['', '', '', ''])
+  const [keys, setKeys] = useState<string[]>(Array(10).fill(''))
   const [vid, setVid] = useState('')
   const [err, setErr] = useState('')
   const [playing, setPlaying] = useState(-1)
@@ -1564,7 +1564,7 @@ function CartesiaPanel() {
           </button>
         </div>
       </div>
-      {info.slots.map((s, i) => (
+      {info.slots.map((s, i) => (s !== 'vacía' || i === info.slots.indexOf('vacía')) && (
         <div className="vrow" key={i}>
           <div>
             <b>Clave {i + 1}{info.hints[i] ? ` (${info.hints[i]})` : ''}</b>

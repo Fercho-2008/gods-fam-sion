@@ -33,6 +33,7 @@ try {
   check(await page.isVisible('.obsp >> text=Desactivado'), 'Ajustes: OBS apagado por defecto')
   check(await page.isVisible('.gmailp >> text=Sin configurar'), 'Ajustes: Gmail sin configurar')
   check(await page.isVisible('.cartesiap >> text=Sin claves: habla Álvaro'), 'Ajustes: Cartesia sin claves → Álvaro')
+check((await page.locator('.cartesiap .ca-key').count()) === 1, 'Ajustes: Cartesia enseña solo un hueco libre (caben 10)')
 await page.fill('.cartesiap .ca-key >> nth=0', 'no-es-una-clave')
 await page.click('.cartesiap .vrow:has(.ca-key) >> nth=0 >> button')
 check(await page.locator('.cartesiap .note.err').waitFor({ timeout: 3000 }).then(() => true, () => false), 'Ajustes: Cartesia rechaza una clave mal copiada')

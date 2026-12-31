@@ -1,5 +1,5 @@
 /**
- * Voz de Cartesia (api.cartesia.ai, modelo Sonic). El usuario tiene hasta 4 claves (decisión del 31-12-2026):
+ * Voz de Cartesia (api.cartesia.ai, modelo Sonic). Hasta 10 claves (el usuario tiene 4 y pidió sitio para más):
  * se usa la primera con saldo; cuando una se queda sin créditos se pasa a la siguiente y, sin ninguna, a Álvaro.
  * Las claves agotadas se recuerdan hasta el mes siguiente (el saldo gratis se renueva cada mes).
  * Solo se envía el texto a decir; las claves van cifradas (secrets) y nunca a la interfaz.
@@ -7,7 +7,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { cartesiaSpeech } from '@shared/voice'
 
-export const CARTESIA_SLOTS = 4
+/** huecos para claves (el usuario pidió más de 4 «por si acaso»); en Ajustes solo salen las puestas + una libre */
+export const CARTESIA_SLOTS = 10
 export const CARTESIA_URL = 'https://api.cartesia.ai/tts/bytes'
 export const CARTESIA_VERSION = '2026-08-14'
 
