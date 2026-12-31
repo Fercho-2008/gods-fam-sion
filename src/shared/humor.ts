@@ -150,7 +150,22 @@ function subject(cmd: Command): string {
 
 export interface QuipMemory {
   recent: string[]
+  /** se avisa al cambiar, para guardarla en disco (así no se repiten bromas de un día para otro) */
+  onChange?: () => void
 }
+/** Memoria de bromas COMPARTIDA (frases fijas y las que inventa la IA). Se guarda en disco desde el proceso principal. */
+export const jokeMemory: QuipMemory = { recent: [] }
+const MAX_JOKES = 300
+/** Apunta una broma ya dicha (también las que inventa la IA). */
+export function noteJoke(text: string, mem: QuipMemory = jokeMemory): void {
+  const t = text.trim()
+  if (!t || mem.recent.includes(t)) return
+  mem.recent.push(t)
+  while (mem.recent.length > MAX_JOKES) mem.recent.shift()
+  mem.onChange?.()
+}
+/** Las últimas bromas, para decirle a la IA que no las repita. */
+export const recentJokes = (n = 25, mem: QuipMemory = jokeMemory): string[] => mem.recent.slice(-n)
 
 /**
  * Frase graciosa para añadir tras una orden hecha (o '' si toca seriedad o no sale esta vez).
@@ -161,12 +176,16 @@ export function quipFor(cmd: Command, asked: string, mem: QuipMemory, chance = H
   const g = quipGroup(cmd)
   if (!g || rnd() >= chance) return ''
   const x = subject(cmd)
-  const pool = QUIPS[g].filter((q) => (x || !q.includes('{x}')) && !mem.recent.includes(q))
-  const options = pool.length ? pool : QUIPS.generic.filter((q) => !mem.recent.includes(q))
-  if (!options.length) return ''
-  const q = options[Math.floor(rnd() * options.length)]
-  mem.recent.push(q)
-  // recuerda casi todas: no se repite una frase hasta haber dicho muchas otras
-  if (mem.recent.length > 40) mem.recent.shift()
+  const fits = (q: string) => x || !q.includes('{x}')
+  let pool = QUIPS[g].filter((q) => fits(q) && !mem.recent.includes(q))
+  if (!pool.length) {
+    // ya ha dicho todas las de este tipo: se olvidan SOLO esas y se vuelve a empezar (nunca la última dicha)
+    const last = [...mem.recent].reverse().find((q) => QUIPS[g].includes(q))
+    mem.recent = mem.recent.filter((q) => !QUIPS[g].includes(q))
+    pool = QUIPS[g].filter((q) => fits(q) && q !== last)
+  }
+  if (!pool.length) return ''
+  const q = pool[Math.floor(rnd() * pool.length)]
+  noteJoke(q, mem)
   return q.replace('{x}', x.charAt(0).toUpperCase() + x.slice(1))
 }

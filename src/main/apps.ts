@@ -116,6 +116,17 @@ switch ($a.op) {
   'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
   'appvolume' { [SionWin]::AppVolume([string]$a.procs, [string]$a.vop, [int]$a.value) }
   'mediakey' { [SionWin]::MediaKey([string]$a.key) }
+  'uimedia' {
+    $yt = [long]$a.yt; $op = [string]$a.vop
+    $b = if ($yt) { [SionUia]::YtVolume($yt) } else { -1 }
+    $r = [SionWin]::MediaVolume([string]$a.procs, $yt, $op, [int]$a.value, $b)
+    $af = $b
+    if ($yt -and $b -ge 0 -and $op -ne 'down' -and $op -ne 'mute') {
+      Start-Sleep -Milliseconds 300; $af = [SionUia]::YtVolume($yt)
+      if ($af -eq 0) { [void][SionWin]::KeysTo($yt, '{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}'); Start-Sleep -Milliseconds 300; $af = [SionUia]::YtVolume($yt) }
+    }
+    $r.Substring(0, $r.Length - 1) + ',"ytBefore":' + $b + ',"ytAfter":' + $af + '}'
+  }
   'keys' { [SionWin]::Keys([long]$a.h, [string]$a.keys) }
   'type' { [SionWin]::Type([long]$a.h, [string]$a.text) }
   'startapps' { Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress }
@@ -151,6 +162,8 @@ export const typeInto = (h: number, text: string) => helper({ op: 'type', h, tex
 export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, value })
 /** volumen de un programa en el mezclador de Windows (los navegadores: lo que suena en YouTube) */
 export const setAppVolume = async (procs: string[], vop: string, value = 0): Promise<{ found: number; level: number; muted: boolean }> => JSON.parse(await helper({ op: 'appvolume', procs: procs.join(','), vop, value }))
+/** Volumen de lo que suena en el navegador + quitar el silencio / subir la barra de YouTube (yt = ventana de YouTube o 0). */
+export const mediaVolume = async (procs: string[], yt: number, vop: string, value = 0): Promise<{ found: number; level?: number; muted?: boolean; ytUnmuted?: boolean; ytUp?: boolean; silent?: boolean; ytBefore?: number; ytAfter?: number }> => JSON.parse(await helper({ op: 'uimedia', procs: procs.join(','), yt, vop, value }))
 export const mediaKey = (key: 'pause' | 'play' | 'next' | 'prev') => helper({ op: 'mediakey', key })
 export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, keys })
 

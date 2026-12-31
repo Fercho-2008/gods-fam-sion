@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
-import { quipFor, type QuipMemory } from '@shared/humor'
+import { jokeMemory, noteJoke, quipFor } from '@shared/humor'
 import { ACTIONS, decide } from '@shared/guardian'
 import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
@@ -16,10 +16,10 @@ import type { Pilot } from './pilot'
 import type { Obs } from './obs'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, mediaVolume, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
-const quipMem: QuipMemory = { recent: [] }
+const quipMem = jokeMemory
 
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
@@ -43,6 +43,8 @@ interface Deps {
   pilot?: Pilot
   /** OBS por su WebSocket (apagado salvo que el usuario lo active en Ajustes). */
   obs?: Obs
+  /** La IA inventa una broma corta para lo que se acaba de hacer (null = no hay IA). */
+  joke?: (asked: string, done: string) => Promise<string | null>
   /** Gmail (API oficial) y quien resume los correos (el cerebro, con los correos marcados como «no fiables»). */
   mail?: { gmail: Gmail; summarize(mails: string): Promise<string | null> }
   /** WhatsApp Web: contactos de este ordenador y el envío (solo tras la doble confirmación). */
@@ -414,20 +416,35 @@ export function makeCommands(d: Deps) {
           record('media.control', cmd.op, 'allow', 'ok', '')
           return { handled: true, ok: true, say: { pause: 'Pausado.', play: 'Sigo.', next: 'Paso al siguiente.', prev: 'Vuelvo al anterior.' }[cmd.op as 'pause'] }
         }
-        const before = await setAppVolume(BROWSERS, 'get')
-        if (!before.found && cmd.auto && (cmd.op === 'up' || cmd.op === 'down')) return run({ kind: 'volume', op: cmd.op }) // no suena ningún vídeo: el volumen de Windows
-        if (!before.found) return { handled: true, ok: false, say: 'No veo ningún navegador con sonido. ¿Está sonando el vídeo?' }
-        let say = ''
-        if (cmd.op === 'up' && before.level >= 100 && !before.muted) {
-          // el navegador ya está al máximo: lo que queda es el volumen de Windows
-          await setVolume('up')
-          say = 'El navegador ya estaba al máximo: subo el volumen general.'
-        } else {
-          const r = await setAppVolume(BROWSERS, cmd.op, cmd.value ?? 0)
-          say = cmd.op === 'mute' ? 'Vídeo silenciado.' : cmd.op === 'unmute' ? 'Le devuelvo el sonido al vídeo.' : `Volumen del vídeo al ${r.level} %.`
+        // la ventana de YouTube (si la hay): para quitarle el silencio o subir su barra si el navegador ya está al máximo
+        const yt = (await listWindows().catch(() => [] as WinInfo[])).find((w) => /youtube/i.test(w.title) && BROWSERS.includes(w.proc.toLowerCase()))
+        const r = await mediaVolume(BROWSERS, yt?.h ?? 0, cmd.op, cmd.value ?? 0)
+        if (!r.found && cmd.auto && (cmd.op === 'up' || cmd.op === 'down')) return run({ kind: 'volume', op: cmd.op }) // no suena ningún vídeo: el volumen de Windows
+        if (!r.found) return { handled: true, ok: false, say: 'No veo ningún navegador con sonido. ¿Está sonando el vídeo?' }
+        let say: string
+        if (cmd.op === 'mute') say = 'Vídeo silenciado.'
+        else if (cmd.op === 'down') say = `Bajo el vídeo al ${r.level} %.`
+        else {
+          const parts: string[] = []
+          const a = r.ytAfter ?? -1, b = r.ytBefore ?? -1
+          if (b === 0 && a > 0) parts.push(`YouTube estaba silenciado: le he quitado el silencio (${a} %).`)
+          else if (b === 0 && a === 0) parts.push('YouTube sigue silenciado: no he podido quitarle el silencio.')
+          else if (r.ytUnmuted) parts.push('YouTube estaba silenciado: le he quitado el silencio.')
+          if (b > 0 && a > b) parts.push(`Subo YouTube del ${b} al ${a} %.`)
+          else if (r.ytUp && b > 0 && a <= b && a >= 0) {
+            await setVolume('up') // su barra no se ha movido (ya al máximo o no deja): lo que queda es el volumen de Windows
+            parts.push(a >= 100 ? 'YouTube y el navegador ya están al máximo: subo el volumen general.' : `YouTube no me deja subir su barra (está al ${a} %): subo el volumen general.`)
+          }
+          else if (r.ytUp) parts.push('Subo el volumen de YouTube.')
+          if (r.ytUp || a > b) { /* ya dicho */ }
+          else if ((cmd.op === 'up' || cmd.op === 'set') && r.level !== undefined) parts.push(`Volumen del vídeo al ${r.level} %.`)
+          else if (!r.ytUnmuted) parts.push('Le devuelvo el sonido al vídeo.')
+          if (r.silent) parts.push(yt ? 'Aun así no sale sonido: ¿está el vídeo en pausa?' : 'No sale sonido del navegador: ¿está el vídeo en pausa?')
+          say = parts.join(' ')
         }
-        record('media.control', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', say)
-        return { handled: true, ok: true, say }
+        const ok = !(r.ytBefore === 0 && r.ytAfter === 0) && !r.silent
+        record('media.control', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', ok ? 'ok' : 'error', say)
+        return { handled: true, ok, say }
       }
       case 'open': {
         const v = decide({ action: 'apps.open' }, { approved: new Set(d.approved()) })
@@ -576,7 +593,12 @@ export function makeCommands(d: Deps) {
     // humor (casi siempre), solo si todo fue bien: nunca en errores ni permisos
     if (allOk && lastOk) {
       const q = quipFor(lastOk, title || said.join(' '), quipMem)
-      if (q) said.push(q)
+      if (q) {
+        // la broma la inventa la IA para ESTA situación (sin repetir); la lista fija solo si no hay IA o tarda
+        const ai = d.joke ? await Promise.race([d.joke(title || '', said.join(' ')).catch(() => null), sleep(2500).then(() => null)]) : null
+        if (ai) noteJoke(ai)
+        said.push(ai || q)
+      }
     }
     return { handled: true, ok: allOk, say: said.join(' ') }
   }

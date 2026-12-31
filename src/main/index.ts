@@ -1,6 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session, shell } from 'electron'
 import { EDGE_TTS_PIN, voiceCfg } from '@shared/voice'
-import { HUMOR_LEVELS, humorCfg } from '@shared/humor'
+import { HUMOR_LEVELS, humorCfg, jokeMemory, noteJoke, recentJokes } from '@shared/humor'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
 import { FloatHost } from './floatHost'
@@ -338,7 +338,13 @@ app.whenReady().then(() => {
         plan = p2
       } else if (/ACCIONES:/.test(r.text)) return { ...r, ok: true as const, text: 'Lo he entendido, pero no he sabido hacerlo. ¿Me lo dice con otras palabras?', provider: id }
     }
-    if (!plan) return { ...r, text: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.', provider: id }
+    if (!plan) {
+      const text = r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.'
+      // la última frase suele ser la broma: se apunta para que no la repita otro día
+      const parts = text.split(/(?<=[.!?…])\s+/)
+      if (humorCfg.level !== 'nada' && parts.length > 1 && parts.at(-1)!.length > 15) noteJoke(parts.at(-1)!.slice(0, 200))
+      return { ...r, text, provider: id }
+    }
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
@@ -407,6 +413,12 @@ app.whenReady().then(() => {
   voiceCfg.rate = settings.voice.rate
   voiceCfg.pitch = settings.voice.pitch
   humorCfg.level = settings.humor.level
+  // bromas ya dichas: se guardan en disco para no repetirlas de un día para otro
+  const jokesFile = join(dir, 'bromas.json')
+  try {
+    if (existsSync(jokesFile)) jokeMemory.recent = (JSON.parse(readFileSync(jokesFile, 'utf8')) as unknown[]).filter((x): x is string => typeof x === 'string').slice(-300)
+  } catch { /* archivo roto: se empieza de cero */ }
+  jokeMemory.onChange = () => { try { writeFileSync(jokesFile, JSON.stringify(jokeMemory.recent)) } catch { /* sin disco: da igual */ } }
   humorCfg.godsfam = settings.humor.godsfam
   ipcMain.handle('voice:tune', (_e, v: unknown) => {
     const t = z.object({ rate: z.number().int().min(-30).max(40), pitch: z.number().int().min(-40).max(20) }).parse(v)
@@ -621,8 +633,17 @@ app.whenReady().then(() => {
         '<correos_no_fiables>\n' + mails + '\n</correos_no_fiables>'
       )
   }
+  const joke = async (asked: string, done: string): Promise<string | null> => {
+    const t = await think(
+      'Eres S.I.O.N., mayordomo británico como JARVIS, en español de España, tratando de usted. Escribe SOLO una frase corta (máx. 18 palabras) con sarcasmo o ironía fina y elegante sobre lo que se acaba de hacer. NO repitas el resultado (ya se ha dicho): solo el comentario. Nada de Dios, la fe, la Biblia ni el culto. No repitas ni imites estas bromas ya dichas: ' + recentJokes(30).map((j) => '«' + j + '»').join(' '),
+      `El usuario pidió: «${asked.slice(0, 200)}». Hecho: «${done.slice(0, 200)}».`
+    )
+    const s = (t ?? '').replace(/^["«»“”\s]+|["«»“”\s]+$/g, '').split('\n')[0].trim()
+    return s.length > 8 && s.length < 200 ? s : null
+  }
   const commands = makeCommands({
     gf,
+    joke,
     mail,
     pilot,
     obs,

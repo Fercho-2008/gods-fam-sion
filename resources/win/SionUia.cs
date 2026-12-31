@@ -278,6 +278,31 @@ public static class SionUia {
     return null;
   }
 
+  /**
+   * La barra «Volumen» del reproductor de YouTube (o de otro reproductor web): 0-100, o -1 si no se ve.
+   * Chrome/Brave/Edge solo enseñan el interior de la página cuando alguien lo pide: la primera vez puede tardar un poco.
+   */
+  public static int YtVolume(long hv) {
+    var cond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider);
+    var sw = Stopwatch.StartNew();
+    do {
+      try {
+        var w = AutomationElement.FromHandle(new IntPtr(hv));
+        foreach (AutomationElement s in w.FindAll(TreeScope.Descendants, cond)) {
+          var n = (s.Current.Name ?? "").ToLowerInvariant();
+          object o;
+          if ((n.StartsWith("volum") || n.StartsWith("volume")) && s.TryGetCurrentPattern(RangeValuePattern.Pattern, out o)) {
+            var r = (RangeValuePattern)o;
+            var max = r.Current.Maximum > 0 ? r.Current.Maximum : 100;
+            return (int)Math.Round(r.Current.Value * 100 / max);
+          }
+        }
+      } catch { }
+      System.Threading.Thread.Sleep(250);
+    } while (sw.ElapsedMilliseconds < 1500);
+    return -1;
+  }
+
   /** ¿Hay en la ventana algún elemento con uno de esos nombres? Devuelve el nombre encontrado o "" (espera hasta ms). */
   public static string Wait(long hv, string names, string type, int ms) {
     string f;

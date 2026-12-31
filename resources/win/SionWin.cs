@@ -190,6 +190,107 @@ public static class SionWin {
     return "ok";
   }
 
+  [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioMeterInformation { [PreserveSig] int GetPeakValue(out float peak); }
+
+  /** Sesiones de sonido de esos programas (el mezclador de Windows). */
+  static List<IAudioSessionControl2> Sessions(string procs) {
+    var names = new HashSet<string>(procs.ToLowerInvariant().Split(','));
+    var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+    IMMDevice dev; en.GetDefaultAudioEndpoint(0, 1, out dev);
+    var iid = typeof(IAudioSessionManager2).GUID; object o; dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+    IAudioSessionEnumerator se; ((IAudioSessionManager2)o).GetSessionEnumerator(out se);
+    int n; se.GetCount(out n);
+    var list = new List<IAudioSessionControl2>();
+    for (int i = 0; i < n; i++) {
+      IAudioSessionControl2 s; se.GetSession(i, out s);
+      uint pid; s.GetProcessId(out pid);
+      try { if (names.Contains(Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant())) list.Add(s); } catch { }
+    }
+    return list;
+  }
+  /** ¿Sale sonido de verdad? El pico más alto en ms milisegundos (0 = silencio: vídeo silenciado o en pausa). */
+  static float Peak(List<IAudioSessionControl2> ss, int ms) {
+    float max = 0;
+    var sw = Stopwatch.StartNew();
+    while (sw.ElapsedMilliseconds < ms) {
+      foreach (var s in ss) { try { float p; ((IAudioMeterInformation)s).GetPeakValue(out p); if (p > max) max = p; } catch { } }
+      if (max > 0.002f) break;
+      System.Threading.Thread.Sleep(40);
+    }
+    return max;
+  }
+  /** Pulsa teclas en una ventana y devuelve el foco a la que estaba delante (el usuario sigue con lo suyo). */
+  static void KeysBack(IntPtr h, string keys) {
+    var prev = GetForegroundWindow();
+    if (Focus(h.ToInt64()) != "ok") return;
+    SendKeys.SendWait(keys);
+    System.Threading.Thread.Sleep(60);
+    if (prev != IntPtr.Zero && prev != h) Focus(prev.ToInt64());
+  }
+
+  /**
+   * Volumen de lo que suena en el navegador (YouTube), todo en un solo paso:
+   * - mezclador de Windows del navegador (up/down/set/mute/unmute);
+   * - si debería sonar y NO sale sonido (vídeo silenciado en YouTube, p. ej. al abrirse solo), pulsa «m» en la ventana de
+   *   YouTube (yt) y lo comprueba; si sigue sin sonar, lo deja como estaba (estará en pausa);
+   * - si el navegador ya está al 100 % y se pide más, sube la barra de YouTube (flecha arriba = +5 % cada una).
+   * Devuelve JSON: found, level, muted, ytUnmuted, ytUp, silent.
+   */
+  public static string MediaVolume(string procs, long yt, string op, int value, int ytVol) {
+    var ss = Sessions(procs);
+    var h0 = new IntPtr(yt);
+    bool early = false;
+    if (ss.Count == 0) {
+      // YouTube silenciado: el navegador ni abre el sonido. Se le quita el silencio y se mira si aparece.
+      if (yt == 0 || !(op == "up" || op == "unmute" || op == "set")) return "{\"found\":0}";
+      if (ytVol >= 0) return "{\"found\":1," + YtByBar(h0, op, ytVol, true).Substring(1);
+      KeysBack(h0, "m");
+      var sw0 = Stopwatch.StartNew();
+      while (sw0.ElapsedMilliseconds < 2500 && (ss = Sessions(procs)).Count == 0) System.Threading.Thread.Sleep(150);
+      if (ss.Count == 0 || Peak(ss, 1200) < 0.002f) { KeysBack(h0, "m"); return "{\"found\":1,\"level\":0,\"muted\":false,\"ytUnmuted\":false,\"ytUp\":false,\"silent\":true}"; }
+      early = true;
+    }
+    var g = Guid.Empty;
+    float level = 0; bool muted = false, wantUp = false;
+    foreach (var s in ss) {
+      var vol = (ISimpleAudioVolume)s;
+      float v; vol.GetMasterVolume(out v);
+      if (op == "up") { if (early) v = Math.Max(v, 0.6f); else if (v >= 0.995f) wantUp = true; else v = Math.Min(1f, v + 0.2f); }
+      else if (op == "down") v = Math.Max(0f, v - 0.15f);
+      else if (op == "set") v = Math.Max(0, Math.Min(100, value)) / 100f;
+      vol.SetMasterVolume(v, ref g);
+      vol.SetMute(op == "mute", ref g);
+      vol.GetMasterVolume(out level); vol.GetMute(out muted);
+    }
+    bool ytUnmuted = early, ytUp = false, silent = false;
+    var h = new IntPtr(yt);
+    if (yt != 0 && ytVol >= 0 && (op == "up" || op == "unmute" || op == "set")) {
+      var j = YtByBar(h0, op, ytVol, wantUp);
+      return "{\"found\":" + ss.Count + ",\"level\":" + (int)Math.Round(level * 100) + "," + j.Substring(1);
+    }
+    if (yt != 0 && (op == "up" || op == "unmute" || op == "set")) {
+      if (!early && Peak(ss, 700) < 0.002f) {
+        KeysBack(h, "m");
+        if (Peak(ss, 1200) >= 0.002f) ytUnmuted = true;
+        else { KeysBack(h, "m"); silent = true; } // no era eso (estará en pausa): se deja como estaba
+      }
+      if (wantUp && !silent) { KeysBack(h, "{UP}{UP}{UP}{UP}"); ytUp = true; }
+    }
+    return "{\"found\":" + ss.Count + ",\"level\":" + (int)Math.Round(level * 100) + ",\"muted\":" + (muted ? "true" : "false") +
+      ",\"ytUnmuted\":" + (ytUnmuted ? "true" : "false") + ",\"ytUp\":" + (ytUp ? "true" : "false") + ",\"silent\":" + (silent ? "true" : "false") + "}";
+  }
+
+  /** Con la barra de YouTube a la vista: a 0 = silenciado → «m»; y si se pide más con el navegador al máximo, flecha arriba. */
+  static string YtByBar(IntPtr h, string op, int ytVol, bool more) {
+    bool un = false, up = false;
+    if (ytVol == 0) { KeysBack(h, "m"); un = true; }
+    else if (op == "up" && more) { KeysBack(h, "{UP}{UP}{UP}{UP}"); up = true; }
+    return "{\"ytUnmuted\":" + (un ? "true" : "false") + ",\"ytUp\":" + (up ? "true" : "false") + ",\"silent\":false}";
+  }
+  /** Pulsar teclas en una ventana y devolver el foco (para el ayudante). */
+  public static string KeysTo(long hv, string keys) { KeysBack(new IntPtr(hv), keys); return "ok"; }
+
   /** Teclas multimedia (pausa/reproducir = 0xB3, siguiente = 0xB0, anterior = 0xB1): Chrome y Edge las pasan a YouTube. */
   public static string MediaKey(string op) {
     if (op == "pause" || op == "play") Key(0xB3, 1);
