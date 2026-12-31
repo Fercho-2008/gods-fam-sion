@@ -17,6 +17,55 @@ export type Command =
   | { kind: 'note'; text: string }
   | { kind: 'notes'; op: 'read' | 'open' }
   | { kind: 'type'; app: string; text: string }
+  | { kind: 'find'; name?: string; type?: FileType; where?: Where; recent?: boolean }
+  | { kind: 'openFile'; name?: string; type?: FileType; where?: Where; recent?: boolean }
+  | { kind: 'openFolder'; where: Where }
+  | { kind: 'read'; name?: string; type?: FileType; where?: Where; question?: string; recent?: boolean }
+  | { kind: 'look'; target: 'screen' | 'file'; name?: string; where?: Where; question?: string }
+  | { kind: 'setting'; name: SettingName; value: 'on' | 'off' | number }
+  | { kind: 'settingsPage'; page: SettingsPage }
+  | { kind: 'info'; what: InfoWhat }
+  | { kind: 'newFolder'; name: string; where?: Where }
+  | { kind: 'lock' }
+
+export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
+export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
+export const SETTINGS = ['modoOscuro', 'luzNocturna', 'brillo', 'wifi', 'bluetooth', 'noMolestar'] as const
+export const SETTINGS_PAGES = ['pantalla', 'sonido', 'wifi', 'bluetooth', 'actualizaciones', 'bateria', 'aplicaciones', 'almacenamiento', 'impresoras', 'fondo', 'red', 'privacidad', 'raton', 'teclado', 'hora'] as const
+export const INFO = ['bateria', 'disco', 'memoria', 'procesador', 'ip', 'encendido', 'wifi'] as const
+export type FileType = (typeof FILE_TYPES)[number]
+export type Where = (typeof WHERES)[number]
+export type SettingName = (typeof SETTINGS)[number]
+export type SettingsPage = (typeof SETTINGS_PAGES)[number]
+export type InfoWhat = (typeof INFO)[number]
+
+/** Palabras de la gente → página de Configuración de Windows. */
+const PAGE_WORDS: [RegExp, SettingsPage][] = [
+  [/^(sonido|audio|altavoces)$/, 'sonido'],
+  [/^(pantalla|monitor|pantallas|resolucion)$/, 'pantalla'],
+  [/^(wifi|wi fi|red inalambrica)$/, 'wifi'],
+  [/^bluetooth$/, 'bluetooth'],
+  [/^(actualizaciones|windows update|actualizacion)$/, 'actualizaciones'],
+  [/^bateria$/, 'bateria'],
+  [/^(aplicaciones|programas|apps)$/, 'aplicaciones'],
+  [/^(almacenamiento|disco)$/, 'almacenamiento'],
+  [/^(impresoras?)$/, 'impresoras'],
+  [/^(fondo|fondo de pantalla|fondo de escritorio)$/, 'fondo'],
+  [/^(red|internet|redes)$/, 'red'],
+  [/^privacidad$/, 'privacidad'],
+  [/^(raton|mouse|panel tactil)$/, 'raton'],
+  [/^teclado$/, 'teclado'],
+  [/^(hora|fecha|fecha y hora)$/, 'hora']
+]
+
+/** Catálogo que se le enseña al cerebro (cerrado: lo que no esté aquí, no se hace). */
+export const ACTION_CATALOG = [
+  'Programas: {"kind":"open","app":"<programa>","place":"left|right|max|min|other-screen"(opcional)} · {"kind":"close","app":"…"} · {"kind":"place","app":"…","place":"left|right|max|min|restore|other-screen"} · {"kind":"type","app":"…","text":"…"} (escribe en ese programa, ya abierto o abierto antes en el plan).',
+  'Archivos (solo en las carpetas del usuario): {"kind":"find","name":"palabras del nombre"(opcional),"type":"pdf|imagen|documento|hoja|presentacion|video|audio|texto|cualquiera"(opcional),"where":"documentos|escritorio|descargas|imagenes|musica|videos|todo"(opcional),"recent":true(opcional, los últimos)} buscar y decir cuáles hay · {"kind":"openFile","name":"…","type":…,"where":…} abrir el que mejor encaje · {"kind":"openFolder","where":"…"} abrir la carpeta · {"kind":"read","name":"…","type":…,"where":…,"question":"qué quiere saber"(opcional)} leer un PDF/Word/texto y contestar o resumir · {"kind":"newFolder","name":"…","where":"…"} crear carpeta. openFile y read buscan SOLOS (sin name y con "recent":true, el último): para «léeme», «resume» o «abre el último…» usa SOLO openFile o read, nunca find antes.',
+  'Ver: {"kind":"look","target":"screen|file","name":"…"(si es archivo),"where":…,"question":"…"(opcional)} mirar la pantalla o una imagen y decir qué hay.',
+  'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
+  'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
+].join('\n')
 
 /** Lo mismo como esquema: así se comprueba lo que propone el cerebro antes de hacer nada. */
 const PLACES = ['left', 'right', 'max', 'min', 'restore', 'other-screen'] as const
@@ -30,7 +79,17 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('date') }),
   z.object({ kind: z.literal('note'), text: S.max(2000) }),
   z.object({ kind: z.literal('notes'), op: z.enum(['read', 'open']) }),
-  z.object({ kind: z.literal('type'), app: S.max(80), text: S.max(4000) })
+  z.object({ kind: z.literal('type'), app: S.max(80), text: S.max(4000) }),
+  z.object({ kind: z.literal('find'), name: S.max(120).optional(), type: z.enum(FILE_TYPES).optional(), where: z.enum(WHERES).optional(), recent: z.boolean().optional() }),
+  z.object({ kind: z.literal('openFile'), name: S.max(120).optional(), type: z.enum(FILE_TYPES).optional(), where: z.enum(WHERES).optional(), recent: z.boolean().optional() }),
+  z.object({ kind: z.literal('openFolder'), where: z.enum(WHERES) }),
+  z.object({ kind: z.literal('read'), name: S.max(120).optional(), type: z.enum(FILE_TYPES).optional(), where: z.enum(WHERES).optional(), question: S.max(500).optional(), recent: z.boolean().optional() }),
+  z.object({ kind: z.literal('look'), target: z.enum(['screen', 'file']), name: S.max(120).optional(), where: z.enum(WHERES).optional(), question: S.max(500).optional() }),
+  z.object({ kind: z.literal('setting'), name: z.enum(SETTINGS), value: z.union([z.enum(['on', 'off']), z.number().int().min(0).max(100)]) }),
+  z.object({ kind: z.literal('settingsPage'), page: z.enum(SETTINGS_PAGES) }),
+  z.object({ kind: z.literal('info'), what: z.enum(INFO) }),
+  z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
+  z.object({ kind: z.literal('lock') })
 ])
 
 /**
@@ -146,6 +205,15 @@ export function parseCommand(text: string): Command | null {
   // escribir dentro de un programa: «escribe hola en el bloc de notas» (el programa, de 1 a 3 palabras)
   const wm = text.match(/^\s*(?:(?:oye|hey)\s+)?(?:si[oó]n[\s,]+)?(?:escribe|escr[ií]beme|teclea)\s*(?:que\s+|:\s*)?(.+?)\s+en\s+(?:el|la|mi)?\s*([^\s.,]+(?:\s+[^\s.,]+){0,2})[.\s]*$/i)
   if (wm && cleanApp(normalize(wm[2]))) return { kind: 'type', app: cleanApp(normalize(wm[2])), text: wm[1].replace(/^[«"“]|[»"”]$/g, '') }
+  // ---- ver la pantalla: siempre en el PC, para que ningún cerebro se invente lo que «ve» ----
+  const sc = t.match(/^(?:que (?:hay|ves|sale|tengo|aparece) (?:ahora )?en (?:mi |la )?pantalla|(?:mira|describe|lee|leeme) (?:mi |la )?pantalla)(?: ahora(?: mismo)?)?(?: y (.+))?$/)
+  if (sc) return { kind: 'look', target: 'screen', ...(sc[1] ? { question: sc[1] } : {}) }
+  const im = t.match(/^(?:mira|describe|lee|leeme|analiza|que (?:hay|pone|sale) en) (?:la |mi |esta |una )?(?:imagen|foto|fotografia|captura)\s+(?:de la |del |de |llamada )?(.+?)(?: (?:que tengo |que esta |guardada )?en (?:el |mi |mis |la carpeta de )?(escritorio|descargas|documentos|imagenes|fotos))?(?: y (.+))?$/)
+  if (im) {
+    const where = im[2] === 'fotos' ? 'imagenes' : (im[2] as Where | undefined)
+    return { kind: 'look', target: 'file', name: im[1], ...(where ? { where } : {}), ...(im[3] ? { question: im[3] } : {}) }
+  }
+
   if (!t || t.split(' ').length > 9) return null
 
   if (/^(que hora es|me dices la hora|dime la hora|la hora)$/.test(t)) return { kind: 'time' }
@@ -162,8 +230,31 @@ export function parseCommand(text: string): Command | null {
     if (n !== undefined && n >= 0 && n <= 100) return { kind: 'volume', op: 'set', value: n }
   }
 
+  // ---- Windows sin gastar peticiones ----
+  let m = t.match(/^(?:abre|abreme|h?abre|ensename|muestrame|ve a|llevame a)?\s*(?:la )?configuracion (?:de |del )?(?:la |el |los |las )?(.+)$/)
+  if (m) {
+    const page = PAGE_WORDS.find(([r]) => r.test(m![1]))?.[1]
+    if (page) return { kind: 'settingsPage', page }
+  }
+  if (/^(cuanta bateria (me )?queda|que bateria (me queda|tengo|hay)|nivel de bateria|como (va|esta) la bateria|cuanta bateria tengo)$/.test(t)) return { kind: 'info', what: 'bateria' }
+  if (/^(cuanto espacio (libre )?(tengo|me queda|queda|hay)( libre)?( en el disco( duro)?)?|espacio (libre )?en (el )?disco|cuanto disco (me )?queda)$/.test(t)) return { kind: 'info', what: 'disco' }
+  if (/^(cuanta memoria (ram )?(libre )?(tengo|me queda|queda|hay)( libre)?|memoria libre)$/.test(t)) return { kind: 'info', what: 'memoria' }
+  if (/^(cual es mi (direccion )?ip|que ip tengo|dime mi ip)$/.test(t)) return { kind: 'info', what: 'ip' }
+  if (/^(cuanto( tiempo)? lleva encendido( el (ordenador|pc|equipo))?)$/.test(t)) return { kind: 'info', what: 'encendido' }
+  if (/^(a que (wifi|red) estoy conectado|que wifi tengo|a que wifi estoy|que red wifi tengo)$/.test(t)) return { kind: 'info', what: 'wifi' }
+  if (/^(pon|activa|ponme) (el )?modo oscuro$/.test(t)) return { kind: 'setting', name: 'modoOscuro', value: 'on' }
+  if (/^((quita|desactiva) (el )?modo oscuro|(pon|activa|ponme) (el )?modo claro)$/.test(t)) return { kind: 'setting', name: 'modoOscuro', value: 'off' }
+  m = t.match(/^(activa|enciende|pon|conecta|desactiva|apaga|quita|desconecta) (el )?(wifi|wi fi|bluetooth)$/)
+  if (m) return { kind: 'setting', name: /blue/.test(m[3]) ? 'bluetooth' : 'wifi', value: /^(activa|enciende|pon|conecta)$/.test(m[1]) ? 'on' : 'off' }
+  m = t.match(/^(pon|sube|baja|cambia) el brillo (al|a|en) (\d{1,3})( por ciento| %)?$/)
+  if (m && Number(m[3]) <= 100) return { kind: 'setting', name: 'brillo', value: Number(m[3]) }
+  if (/^(activa|pon|enciende|quita|desactiva|apaga) (la )?luz nocturna$/.test(t)) return { kind: 'setting', name: 'luzNocturna', value: /^(activa|pon|enciende)/.test(t) ? 'on' : 'off' }
+  if (/^bloquea (el (ordenador|pc|equipo)|la pantalla|la sesion)$/.test(t)) return { kind: 'lock' }
+  m = t.match(/^(?:abre|abreme|h?abre|ensename|muestrame) (?:la carpeta (?:de )?|mis |la )?(descargas|documentos|escritorio|imagenes|fotos|musica|videos)$/)
+  if (m) return { kind: 'openFolder', where: (m[1] === 'fotos' ? 'imagenes' : m[1]) as Where }
+
   // abrir
-  let m = t.match(/^(h?abre|h?abreme|h?abrir|h?abrime|h?abra|h?abrame|abrime|lanza|inicia|arranca|ejecuta|enciende|pon en marcha) (.+)$/)
+  m = t.match(/^(h?abre|h?abreme|h?abrir|h?abrime|h?abra|h?abrame|abrime|lanza|inicia|arranca|ejecuta|enciende|pon en marcha) (.+)$/)
   if (m) {
     const r = placeOf(m[2])
     // «abre X y haz otra cosa» no es un nombre de programa: lo resuelve parseCompound o el cerebro

@@ -11,10 +11,14 @@ import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
+export type Guarded = (action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key?: string) => Promise<CmdReply>
 export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 
 interface Deps {
   notes: Notes
+  /** acciones de archivos, ver y Windows (src/main/actions.ts) */
+  extra?: (cmd: Command, guarded: Guarded) => Promise<CmdReply>
+
   log: () => ActionLog | null
   approved: () => string[]
   remember: (key: string) => void
@@ -59,6 +63,23 @@ async function waitWindow(query: string, proc: string | null, own: number[], ski
 export function makeCommands(d: Deps) {
   function record(action: string, detail: string, verdict: LoggedAction['verdict'], result: LoggedAction['result'], message: string) {
     d.log()?.add({ action, detail, verdict, approvedBy: verdict === 'allow' ? 'auto' : 'user', result, message })
+  }
+
+  /**
+   * Hace `doIt` si el guardián lo permite; si pide permiso, deja la pregunta pendiente (se hace al contestar «sí»).
+   * `key` = procedimiento concreto para «no volver a preguntar» (p. ej. 'files.read'), por defecto la acción.
+   */
+  async function guarded(action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key = action): Promise<CmdReply> {
+    const v = decide({ action }, { approved: new Set(d.approved()), procedure: key })
+    if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+    if (v.kind === 'allow') {
+      const r = await doIt()
+      record(action, detail, 'allow', r.ok ? 'ok' : 'error', r.ok ? '' : r.say.slice(0, 200))
+      return { handled: true, ...r }
+    }
+    const id = randomUUID()
+    pending.set(id, { run: doIt, key, action, detail, at: Date.now() })
+    return { handled: true, confirm: { id, question } }
   }
 
   /** Programas abiertos hace poco: su ventana puede tardar unos segundos en salir (las de la Tienda, más). */
@@ -210,6 +231,8 @@ export function makeCommands(d: Deps) {
         pending.set(id, { run: doIt, key, action: 'apps.type', detail: `${name}: ${cmd.text.slice(0, 80)}`, at: Date.now() })
         return { handled: true, confirm: { id, question: `¿Escribo «${cmd.text.slice(0, 120)}» en ${name}? Es la primera vez que me pide escribir ahí.` } }
       }
+      default:
+        return d.extra ? d.extra(cmd, guarded) : { handled: true, ok: false, say: 'Eso todavía no sé hacerlo en este ordenador.' }
     }
   }
 

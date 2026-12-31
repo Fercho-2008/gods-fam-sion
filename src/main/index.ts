@@ -1,21 +1,22 @@
-import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session, shell } from 'electron'
 import { EDGE_TTS_PIN } from '@shared/voice'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
 import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
-import { initApps, loadStoreApps } from './apps'
+import { findApp, initApps, loadStoreApps } from './apps'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
+import { makeActions } from './actions'
 import { SionMonitor } from './monitor'
 import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { PROVIDERS, nextProvider, type ProviderId } from '@shared/brains'
+import { DEFAULT_ORDER, PROVIDERS, nextProvider, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
-import { chat, checkKey, type Quota } from './brain'
+import { chat, checkKey, vision, VISION_MODELS, type Quota } from './brain'
 import { dataDir } from './paths'
 import { SecretStore } from './secrets'
 import { VERSION } from './version'
@@ -116,6 +117,12 @@ app.whenReady().then(() => {
     settings.brain.models.nvidia = 'nvidia/nemotron-3-ultra-550b-a55b'
     saveSettings()
   }
+  // orden elegido por el usuario el 31-12-2026: NVIDIA → Groq → Gemini (antes NVIDIA → Gemini → Groq)
+  if (settings.brain.order.join() === 'nvidia,gemini,groq') {
+    settings.brain.order = [...DEFAULT_ORDER]
+    settings.brain.active = DEFAULT_ORDER[0]
+    saveSettings()
+  }
 
   ipcMain.handle('app:info', () => ({ version: VERSION, dataDir: dir, userName: settings.userName }))
 
@@ -181,8 +188,15 @@ app.whenReady().then(() => {
       // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
       const plan = extractPlan(r.text)
       if (plan) {
+        // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo
+        // ANTES de saberlo y podría inventarlo («empieza a las 19:30»). Se dice solo el resultado real.
+        const results = plan.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes'].includes(a.kind))
+        const intro = results ? '' : plan.say
+        // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
+        const uses = plan.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
+        const actions = uses ? plan.actions.filter((a) => a.kind !== 'find') : plan.actions
         try {
-          const cmd = await commands.runMany(plan.actions, plan.say ? [plan.say] : [])
+          const cmd = await commands.runMany(actions, intro ? [intro] : [])
           return { ...r, text: plan.say, provider: id, cmd }
         } catch (e) {
           return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
@@ -226,7 +240,81 @@ app.whenReady().then(() => {
   // ---- órdenes simples sin IA (abrir, cerrar, colocar, volumen, hora) ----
   initApps(dir, join(app.getAppPath(), 'resources'))
   setTimeout(() => void loadStoreApps(), 8000) // en segundo plano, cuando ya ha arrancado
+  // ---- archivos, ver y Windows ----
+  const userDirs = {
+    documentos: app.getPath('documents'),
+    escritorio: app.getPath('desktop'),
+    descargas: app.getPath('downloads'),
+    imagenes: app.getPath('pictures'),
+    musica: app.getPath('music'),
+    videos: app.getPath('videos')
+  }
+  if (process.env.SION_TEST_DIRS) Object.assign(userDirs, JSON.parse(process.env.SION_TEST_DIRS)) // solo pruebas
+  /** el cerebro en uso, para contestar sobre un documento */
+  async function askBrain(prompt: string): Promise<{ ok: boolean; text: string }> {
+    const id = settings.brain.active
+    const key = secrets.get(id)
+    const model = settings.brain.models[id]
+    if (!key || !model) return { ok: false, text: `No hay clave de ${PROVIDERS[id].name}. Póngala en Ajustes.` }
+    settings = countRequest(settings, id)
+    saveSettings()
+    const r = await chat(id, key, model, [{ role: 'user', content: prompt }])
+    if (r.quota) quotas[id] = r.quota
+    return r.ok ? { ok: true, text: r.text } : { ok: false, text: r.error }
+  }
+  /** quienes ven imágenes, en orden: Gemini; si no (o si falla), Llama 4 en Groq o NVIDIA */
+  function visionBrains(): { id: ProviderId; key: string; model: string }[] {
+    const out: { id: ProviderId; key: string; model: string }[] = []
+    // en el mismo orden que el usuario eligió para los cerebros
+    for (const id of settings.brain.order) {
+      const key = secrets.get(id)
+      const model = id === 'gemini' ? settings.brain.models.gemini : VISION_MODELS[id]
+      if (key && model) out.push({ id, key, model })
+    }
+    return out
+  }
+  const actions = makeActions({
+    dirs: userDirs,
+    toolsScript: join(app.getAppPath(), 'resources', 'win', 'sion-tools.ps1'),
+    ask: askBrain,
+    askName: () => PROVIDERS[settings.brain.active].name,
+    // la pregunta de permiso nombra a todos los que podrían recibir la imagen
+    seeName: () => {
+      const names = visionBrains().map((v) => PROVIDERS[v.id].name)
+      if (!names.length) return PROVIDERS[settings.brain.active].name
+      return names.length === 1 ? names[0] : `${names[0]} (o ${names.slice(1).join(' o ')} si no responde)`
+    },
+    see: async (question, dataUrl) => {
+      const all = visionBrains()
+      if (!all.length) return { ok: false, text: 'Para ver imágenes necesito la clave de Gemini (o de Groq). Póngala en Ajustes.' }
+      // si uno falla (cuota del minuto, caída), se prueba el siguiente: aquí no hace falta preguntar,
+      // porque el usuario ya aceptó enviar la imagen y todos son gratuitos
+      let last = ''
+      for (const v of all) {
+        settings = countRequest(settings, v.id)
+        saveSettings()
+        const r = await vision(v.id, v.key, v.model, 'Eres S.I.O.N., asistente de escritorio. Hablas español de España y tratas de usted.', question, dataUrl)
+        if (r.ok) return { ok: true, text: r.text }
+        last = r.error
+      }
+      return { ok: false, text: last }
+    },
+    screenshot: async () => {
+      // la ventana de S.I.O.N. se hace transparente un instante para que no salga en la captura
+      const mine = BrowserWindow.getAllWindows().filter((w) => w.isVisible() && !w.isDestroyed())
+      mine.forEach((w) => w.setOpacity(0))
+      await new Promise((r) => setTimeout(r, 250))
+      try {
+        const { width, height } = screen.getPrimaryDisplay().size
+        const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.min(1920, width), height: Math.min(1080, height) } })
+        return src[0].thumbnail
+      } finally {
+        mine.forEach((w) => !w.isDestroyed() && w.setOpacity(1))
+      }
+    }
+  })
   const commands = makeCommands({
+    extra: actions,
     notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,
     approved: () => settings.approved,
@@ -241,6 +329,8 @@ app.whenReady().then(() => {
     const many = parseCompound(text)
     const cmd = many ? null : parseCommand(text)
     if (!many && !cmd) return { handled: false }
+    // «abre X» con un X que no es ningún programa: mejor que lo entienda el cerebro (p. ej. «abre notas y…»)
+    if ([...(many ?? []), ...(cmd ? [cmd] : [])].some((c) => c.kind === 'open' && !findApp(c.app))) return { handled: false }
     try {
       return many ? await commands.runMany(many) : await commands.run(cmd!)
     } catch (e) {

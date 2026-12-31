@@ -71,3 +71,50 @@ export async function chat(id: ProviderId, key: string, model: string, history: 
     return { ok: false, error: brainError(0, p.name), status: 0, detail }
   }
 }
+
+/**
+ * Modelos que pueden VER imágenes (gratis), por proveedor. Se prueba en este orden y se usa el primero con clave.
+ * Probado de verdad el 31-12-2026 con una imagen con texto: Gemini Flash ✅; en Groq, Qwen 3.8 ✅ (0,8 s; Llama 4 ya
+ * no existe allí); en NVIDIA, Nemotron 3.5 VL responde a veces «filtro de contenido no disponible» (por eso va el último).
+ */
+export const VISION_MODELS: Record<ProviderId, string> = {
+  gemini: '',
+  groq: 'qwen/qwen3.8-27b',
+  nvidia: 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+}
+/** Opciones para que no gasten la respuesta «pensando» (como Nemotron en el chat). */
+const VISION_EXTRA: Partial<Record<string, object>> = {
+  'qwen/qwen3.8-27b': { reasoning_effort: 'none' },
+  'nvidia/nemotron-3.5-super-vl-120b-a12b': { chat_template_kwargs: { enable_thinking: false } }
+}
+
+/** Pregunta sobre una imagen (data URL JPEG/PNG). system = personalidad corta; nunca lanza. */
+export async function vision(id: ProviderId, key: string, model: string, system: string, question: string, dataUrl: string, f: Fetch = fetch): Promise<BrainResult> {
+  const p = PROVIDERS[id]
+  const t0 = Date.now()
+  try {
+    const body = {
+      model,
+      temperature: 0.4,
+      max_tokens: 700,
+      ...VISION_EXTRA[model],
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: [{ type: 'text', text: question }, { type: 'image_url', image_url: { url: dataUrl } }] }
+      ]
+    }
+    const r = await call(`${p.base}/chat/completions`, key, { method: 'POST', body: JSON.stringify(body) }, f)
+    const quota = readQuota(r.headers)
+    if (!r.ok) {
+      const detail = (await r.text().catch(() => '')).slice(0, 300)
+      console.warn(`[vista] ${p.name} ${model}: HTTP ${r.status} ${detail}`)
+      return { ok: false, error: brainError(r.status, p.name), status: r.status, quota, detail }
+    }
+    const j = (await r.json()) as { choices?: { message?: { content?: string | null } }[] }
+    const text = (j.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+    if (!text) return { ok: false, error: `${p.name} devolvió una respuesta vacía.`, status: 200 }
+    return { ok: true, text, model, ms: Date.now() - t0, quota }
+  } catch (e) {
+    return { ok: false, error: brainError(0, p.name), status: 0, detail: e instanceof Error ? e.message : String(e) }
+  }
+}
