@@ -1,4 +1,4 @@
-﻿// Prueba real: abre la app compilada (npm run build) con datos temporales, comprueba la ventana y guarda una captura.
+// Prueba real: abre la app compilada (npm run build) con datos temporales, comprueba la ventana y guarda una captura.
 // Uso: node tests/e2e/smoke.mjs   (SION_SHOT=ruta.png para guardar la captura)
 import { _electron as electron } from 'playwright-core'
 import { mkdtempSync, rmSync, existsSync } from 'node:fs'
@@ -8,32 +8,32 @@ import { join } from 'node:path'
 const data = mkdtempSync(join(tmpdir(), 'sion-e2e-'))
 const app = await electron.launch({ args: ['.', `--user-data-dir=${join(data, 'ud')}`], env: { ...process.env, GODSFAMSION_DATA_DIR: data, SION_NO_SPLASH: '1' } })
 let fails = 0
-const check = (ok, msg) => { console.log(`${ok ? 'âœ“' : 'âœ—'} ${msg}`); if (!ok) fails++ }
+const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) fails++ }
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.name', { timeout: 15000 })
-  check((await page.title()) === "GOD'S FAM SION", 'tÃ­tulo de la ventana')
+  check((await page.title()) === "GOD'S FAM SION", 'título de la ventana')
   check((await page.textContent('.stage .name b')) === 'S.I.O.N.', 'nombre S.I.O.N.')
   check((await page.textContent('.by')).includes('Feray Asanov'), 'firma by Feray Asanov')
   await page.waitForFunction(() => /\d+\.\d+\.\d+/.test(document.querySelector('.ver')?.textContent ?? ''))
-  check(true, 'versiÃ³n recibida del proceso principal')
+  check(true, 'versión recibida del proceso principal')
   check(existsSync(join(data, 'sion.db')), 'base de datos creada en la carpeta de datos')
   check(await page.isVisible('text=Ponga una clave en Ajustes'), 'sin clave: avisa de que hace falta un cerebro')
-  check(await page.evaluate(() => document.querySelector('.stage canvas').width > 0), 'esfera dibujÃ¡ndose')
+  check(await page.evaluate(() => document.querySelector('.stage canvas').width > 0), 'esfera dibujándose')
   if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT })
   await page.click('text=Ponga una clave en Ajustes')
   await page.waitForSelector('.prov')
   check((await page.$$('.prov')).length === 3, 'Ajustes: NVIDIA, Gemini y Groq')
-  check(await page.isDisabled('.prov >> nth=0 >> button:has-text("Comprobar y guardar")'), 'no deja guardar una clave vacÃ­a')
+  check(await page.isDisabled('.prov >> nth=0 >> button:has-text("Comprobar y guardar")'), 'no deja guardar una clave vacía')
   check((await page.getAttribute('.prov >> nth=0 >> input', 'type')) === 'password', 'la clave se escribe oculta')
   await page.waitForSelector('.voicep .vrow')
-  check(await page.isVisible('.voicep >> text=Voz de S.I.O.N.'), 'Ajustes: apartado de voz y oÃ­do')
-  check(await page.isVisible('.voicep >> text=Necesita la clave de Groq'), 'sin clave de Groq el oÃ­do avisa')
+  check(await page.isVisible('.voicep >> text=Voz de S.I.O.N.'), 'Ajustes: apartado de voz y oído')
+  check(await page.isVisible('.voicep >> text=Necesita la clave de Groq'), 'sin clave de Groq el oído avisa')
   check(await page.isChecked('.voicep >> text=Mostrar esfera y tinte >> input'), 'esfera y tinte activados por defecto')
   if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT.replace(/\.png$/, '-ajustes.png'), fullPage: true })
   await page.click('.tabs >> text=Centro de mando')
   await page.waitForSelector('button.hold')
-  check(await page.isVisible('button.hold'), 'botÃ³n Â«Mantener para hablarÂ»')
+  check(await page.isVisible('button.hold'), 'botón «Mantener para hablar»')
 } catch (e) {
   check(false, String(e))
 } finally {
@@ -41,4 +41,3 @@ try {
   rmSync(data, { recursive: true, force: true })
 }
 process.exit(fails ? 1 : 0)
-
