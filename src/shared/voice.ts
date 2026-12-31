@@ -32,6 +32,22 @@ export function cartesiaSpeech(text: string, voiceId: string, rate: number) {
   }
 }
 
+/**
+ * Petición a Inworld (inworld-tts-2). Inworld SÍ entona en español: con reasoning el modelo elige el tono leyendo la
+ * frase (ironía incluida). «…» se deja tal cual (Inworld hace la pausa). Velocidad 0,5–1,5.
+ */
+export function inworldSpeech(text: string, voiceId: string, rate: number, reasoning = true) {
+  const speakingRate = Math.min(1.5, Math.max(0.5, Math.round((1 + rate / 100) * 100) / 100))
+  return {
+    text: text.replace(/\[|\]/g, ' ').replace(/\s+/g, ' ').trim(), // nada de instrucciones que no sean nuestras
+    voiceId,
+    modelId: 'inworld-tts-2',
+    language: 'es-ES',
+    audioConfig: { audioEncoding: 'MP3', speakingRate },
+    ...(reasoning ? { synthesisContext: { reasoning: 'REASONING_ON' } } : {})
+  }
+}
+
 /** Muestras con ironía para elegir cómo suena (las pausas «…» y « — » marcan el remate). */
 export const IRONY_SAMPLES = [
   'Por supuesto, señor. Cerrar el programa que acaba de abrir hace diez segundos… una estrategia brillante.',

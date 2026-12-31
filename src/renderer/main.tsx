@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
 import { PushToTalk, level, playMp3, speakText, stopSpeaking } from './voice'
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
@@ -1537,21 +1537,28 @@ function AudioPanel() {
 
 const SLOT_LABEL: Record<string, string> = { vacía: 'Sin clave', lista: 'Con saldo', agotada: 'Sin saldo este mes', rechazada: 'Clave rechazada' }
 
-/** Voz de Cartesia: hasta 10 claves (salen las puestas y una libre) (se gastan por orden), ID de la voz, «Usar Álvaro» y muestras con ironía. */
-function CartesiaPanel() {
+const PAID: Record<PaidVoice, { title: string; order: string; voiceHelp: string; keyHelp: string; irony: string }> = {
+  inworld: { title: 'Voz de Inworld (1.ª)', order: 'Va primero. Cuando todas sus claves se quedan sin saldo, sigue Cartesia y luego Álvaro.', voiceHelp: 'El ID de la voz en Inworld (en el portal de Inworld, en su lista de voces).', keyHelp: 'clave del portal de Inworld', irony: 'Inworld entona en español: decide él solo el tono leyendo la frase (la ironía suena irónica).' },
+  cartesia: { title: 'Voz de Cartesia (2.ª)', order: 'Va después de Inworld. Sin saldo en ninguna, habla Álvaro.', voiceHelp: 'El ID de la voz en Cartesia (en su biblioteca de voces, «Copy ID»).', keyHelp: 'sk_car_…', irony: 'En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo.' }
+}
+
+/** Una voz de pago: hasta 10 claves (salen las puestas y una libre; se gastan por orden), ID de la voz, «Usar Álvaro» y muestras con ironía. */
+function PaidVoicePanel({ p }: { p: PaidVoice }) {
+  const T = PAID[p]
   const [info, setInfo] = useState<CartesiaInfo | null>(null)
   const [keys, setKeys] = useState<string[]>(Array(10).fill(''))
   const [vid, setVid] = useState('')
   const [err, setErr] = useState('')
   const [playing, setPlaying] = useState(-1)
-  useEffect(() => void window.sion.cartesia().then((i) => { setInfo(i); setVid(i.voiceId) }), [])
+  useEffect(() => void window.sion.paidVoice(p).then((i) => { setInfo(i); setVid(i.voiceId) }), [p])
   if (!info) return null
   const usable = info.slots.some((s) => s === 'lista')
-  const state = info.engine === 'alvaro' ? 'Usando Álvaro (no gasta)' : info.slots.every((s) => s === 'vacía') ? 'Sin claves: habla Álvaro' : !usable ? 'Sin saldo: habla Álvaro' : !info.voiceId ? 'Falta el ID de la voz: habla Álvaro' : 'Activa'
+  const next = p === 'inworld' ? 'pasa a Cartesia' : 'habla Álvaro'
+  const state = info.engine === 'alvaro' ? 'Usando Álvaro (no gasta)' : info.slots.every((s) => s === 'vacía') ? `Sin claves: ${next}` : !usable ? `Sin saldo: ${next}` : !info.voiceId ? `Falta el ID de la voz: ${next}` : 'Activa'
   const saveKey = async (i: number) => {
     setErr('')
     try {
-      setInfo(await window.sion.cartesiaKey(i, keys[i]))
+      setInfo(await window.sion.paidKey(p, i, keys[i]))
       setKeys((k) => k.map((x, j) => (j === i ? '' : x)))
     } catch (e) {
       setErr(e instanceof Error ? e.message.replace(/^.*Error: /, '') : String(e))
@@ -1560,26 +1567,26 @@ function CartesiaPanel() {
   const sample = async (i: number) => {
     setErr('')
     setPlaying(i)
-    const r = await window.sion.cartesiaSample(i)
+    const r = await window.sion.paidSample(p, i)
     if (r.ok) await playMp3(r.mp3).catch((e) => setErr(String(e)))
     else setErr(r.error)
     setPlaying(-1)
-    void window.sion.cartesia().then(setInfo)
+    void window.sion.paidVoice(p).then(setInfo)
   }
   return (
-    <section className="p voicep cartesiap">
+    <section className={`p voicep ${p}p`}>
       <header className="ph">
-        <h2>Voz de Cartesia</h2>
+        <h2>{T.title}</h2>
         <span className={info.engine === 'cartesia' && usable && info.voiceId ? 'ok' : 'dim'}>{state}</span>
       </header>
       <div className="vrow">
         <div>
           <b>Qué voz usa</b>
-          <p>Cartesia mientras haya saldo; cuando se acaba (o sin Internet), sigue Álvaro solo. «Usar Álvaro» no gasta nada.</p>
+          <p>{T.order} «Usar Álvaro» no gasta nada (vale para las dos).</p>
         </div>
         <div className="vact">
-          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.cartesiaSet({ engine: e.target.value as 'cartesia' | 'alvaro' }).then(setInfo)}>
-            <option value="cartesia">Cartesia (luego Álvaro)</option>
+          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.paidSet(p, { engine: e.target.value as 'cartesia' | 'alvaro' }).then(setInfo)}>
+            <option value="cartesia">Voces de pago (luego Álvaro)</option>
             <option value="alvaro">Usar Álvaro para no gastar</option>
           </select>
         </div>
@@ -1587,11 +1594,11 @@ function CartesiaPanel() {
       <div className="vrow">
         <div>
           <b>ID de la voz</b>
-          <p>El identificador de la voz en Cartesia (en su biblioteca de voces, «Copy ID»). {info.voiceId === '9aea78cb-ba89-4a82-aa15-31b55a89b75d' ? 'Ahora: Octavio.' : ''}</p>
+          <p>{T.voiceHelp} {info.voiceId === '9aea78cb-ba89-4a82-aa15-31b55a89b75d' ? 'Ahora: Octavio.' : ''}</p>
         </div>
         <div className="vact">
           <input className="ca-voice" value={vid} placeholder="p. ej. a0e99841-438c-…" onChange={(e) => setVid(e.target.value.trim())} />
-          <button disabled={vid === info.voiceId} onClick={() => void window.sion.cartesiaSet({ voiceId: vid }).then(setInfo).catch(() => setErr('Ese ID no es válido: solo letras, números y guiones.'))}>
+          <button disabled={vid === info.voiceId} onClick={() => void window.sion.paidSet(p, { voiceId: vid }).then(setInfo).catch(() => setErr('Ese ID no es válido: solo letras, números y guiones.'))}>
             Guardar
           </button>
         </div>
@@ -1603,7 +1610,7 @@ function CartesiaPanel() {
             <p className={s === 'rechazada' ? 'bad' : ''}>{SLOT_LABEL[s]}{i === 0 ? ' · se gastan por orden: primero la 1, luego la 2…' : ''}</p>
           </div>
           <div className="vact">
-            <input className="ca-key" type="password" autoComplete="off" value={keys[i]} placeholder={info.hints[i] ? 'Nueva clave (vacío = quitar)' : 'sk_car_…'} onChange={(e) => setKeys((k) => k.map((x, j) => (j === i ? e.target.value : x)))} />
+            <input className="ca-key" type="password" autoComplete="off" value={keys[i]} placeholder={info.hints[i] ? 'Nueva clave (vacío = quitar)' : T.keyHelp} onChange={(e) => setKeys((k) => k.map((x, j) => (j === i ? e.target.value : x)))} />
             <button disabled={!keys[i] && !info.hints[i]} onClick={() => void saveKey(i)}>{keys[i] ? 'Guardar' : 'Quitar'}</button>
           </div>
         </div>
@@ -1611,7 +1618,7 @@ function CartesiaPanel() {
       <div className="vrow">
         <div>
           <b>Muestras con ironía</b>
-          <p>En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo. Cada muestra gasta unos 100 créditos.</p>
+          <p>{T.irony} Cada muestra gasta unas 100 letras de saldo.</p>
         </div>
         <div className="vact ca-samples">
           {[0, 1, 2, 3, 4].map((i) => (
@@ -1737,7 +1744,8 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <QuickEditor quick={quick} onSave={onQuick} />
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
-      <CartesiaPanel />
+      <PaidVoicePanel p="inworld" />
+      <PaidVoicePanel p="cartesia" />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
       <ObsPanel />

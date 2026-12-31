@@ -3,7 +3,9 @@ import { EDGE_TTS_PIN, IRONY_SAMPLES, speakable, voiceCfg } from '@shared/voice'
 import { HUMOR_LEVELS, humorCfg, jokeMemory, noteJoke, recentJokes } from '@shared/humor'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
-import { Cartesia, CARTESIA_SLOTS } from './voice/cartesia'
+import { Cartesia } from './voice/cartesia'
+import { Inworld } from './voice/inworld'
+import { VOICE_SLOTS } from './voice/ring'
 import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
 import { findApp, initApps, loadStoreApps } from './apps'
@@ -461,54 +463,64 @@ app.whenReady().then(() => {
   ipcMain.on('voice:warm', () => {
     if (settings.voice.speak) tts.warm()
   })
-  // Cartesia mientras haya saldo (hasta 4 claves); sin saldo, sin Internet o con «Usar Álvaro», habla Álvaro
-  const cartesia = new Cartesia({
-    key: (i) => secrets.get(`cartesia.${i}`),
-    voiceId: () => settings.voice.cartesiaVoice,
-    rate: () => settings.voice.rate,
-    file: join(dir, 'cartesia.json')
-  })
-  let cartesiaNote = ''
+  // voces de pago, en orden (decisión del usuario, 1-1-2027): Inworld → Cartesia → Álvaro. Cada una con hasta 10 claves;
+  // sin saldo, sin Internet o con «Usar Álvaro para no gastar», habla Álvaro
+  const paid = {
+    inworld: new Inworld({ key: (i) => secrets.get(`inworld.${i}`), voiceId: () => settings.voice.inworldVoice, rate: () => settings.voice.rate, file: join(dir, 'inworld.json') }),
+    cartesia: new Cartesia({ key: (i) => secrets.get(`cartesia.${i}`), voiceId: () => settings.voice.cartesiaVoice, rate: () => settings.voice.rate, file: join(dir, 'cartesia.json') })
+  }
+  const cartesia = paid.cartesia
+  const paidNote: Record<string, string> = { inworld: '', cartesia: '' }
   ipcMain.handle('voice:speak', async (_e, textRaw: unknown) => {
     const text = z.string().min(1).max(1000).parse(textRaw)
-    if (settings.voice.engine === 'cartesia' && cartesia.ready()) {
-      const c = await cartesia.speak(text)
-      if (c.ok) return { ok: true, mp3: new Uint8Array(c.mp3) }
-      if (cartesiaNote !== c.error) {
-        cartesiaNote = c.error
-        log?.add({ action: 'voice.cartesia', detail: 'paso a Álvaro', verdict: 'allow', approvedBy: 'auto', result: 'error', message: c.error })
+    if (settings.voice.engine === 'cartesia') {
+      for (const p of ['inworld', 'cartesia'] as const) {
+        if (!paid[p].ready()) continue
+        const c = await paid[p].speak(text)
+        if (c.ok) return { ok: true, mp3: new Uint8Array(c.mp3) }
+        if (paidNote[p] !== c.error) {
+          paidNote[p] = c.error
+          log?.add({ action: 'voice.' + p, detail: 'paso a la siguiente voz', verdict: 'allow', approvedBy: 'auto', result: 'error', message: c.error })
+        }
       }
     }
     const r = await tts.speak(text)
     return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3) } : r
   })
-  const cartesiaInfo = () => ({ engine: settings.voice.engine, voiceId: settings.voice.cartesiaVoice, slots: cartesia.slots(), hints: Array.from({ length: CARTESIA_SLOTS }, (_, i) => secrets.hint(`cartesia.${i}`)), note: cartesiaNote })
-  ipcMain.handle('cartesia:get', () => cartesiaInfo())
-  ipcMain.handle('cartesia:key', (_e, slotRaw: unknown, keyRaw: unknown) => {
-    const slot = z.number().int().min(0).max(CARTESIA_SLOTS - 1).parse(slotRaw)
-    const key = z.string().max(200).parse(keyRaw).trim()
-    if (key && !/^sk_car_[A-Za-z0-9_-]{10,}$/.test(key)) throw new Error('Eso no parece una clave de Cartesia (empiezan por sk_car_).')
-    if (key) secrets.set(`cartesia.${slot}`, key)
-    else secrets.remove(`cartesia.${slot}`)
-    cartesia.reset(slot)
-    cartesiaNote = ''
-    return cartesiaInfo()
+  const Paid = z.enum(['inworld', 'cartesia'])
+  const voiceOf = (p: 'inworld' | 'cartesia') => (p === 'inworld' ? settings.voice.inworldVoice : settings.voice.cartesiaVoice)
+  const paidInfo = (p: 'inworld' | 'cartesia') => ({ engine: settings.voice.engine, voiceId: voiceOf(p), slots: paid[p].slots(), hints: Array.from({ length: VOICE_SLOTS }, (_, i) => secrets.hint(`${p}.${i}`)), note: paidNote[p] })
+  ipcMain.handle('paid:get', (_e, pRaw: unknown) => paidInfo(Paid.parse(pRaw)))
+  ipcMain.handle('paid:key', (_e, pRaw: unknown, slotRaw: unknown, keyRaw: unknown) => {
+    const p = Paid.parse(pRaw)
+    const slot = z.number().int().min(0).max(VOICE_SLOTS - 1).parse(slotRaw)
+    const key = z.string().max(400).parse(keyRaw).trim()
+    if (key && p === 'cartesia' && !/^sk_car_[A-Za-z0-9_-]{10,}$/.test(key)) throw new Error('Eso no parece una clave de Cartesia (empiezan por sk_car_).')
+    if (key && p === 'inworld' && !/^[A-Za-z0-9+/=:_-]{20,}$/.test(key)) throw new Error('Eso no parece una clave de Inworld (copie la clave «Basic» del portal de Inworld, sin la palabra Basic).')
+    if (key) secrets.set(`${p}.${slot}`, key.replace(/^Basic\s+/i, ''))
+    else secrets.remove(`${p}.${slot}`)
+    paid[p].reset(slot)
+    paidNote[p] = ''
+    return paidInfo(p)
   })
-  ipcMain.handle('cartesia:set', (_e, v: unknown) => {
-    const t = z.object({ engine: z.enum(['cartesia', 'alvaro']).optional(), voiceId: z.string().max(100).regex(/^[A-Za-z0-9-]*$/).optional() }).parse(v)
+  ipcMain.handle('paid:set', (_e, pRaw: unknown, v: unknown) => {
+    const p = Paid.parse(pRaw)
+    const t = z.object({ engine: z.enum(['cartesia', 'alvaro']).optional(), voiceId: z.string().max(200).regex(/^[A-Za-z0-9_.:-]*$/).optional() }).parse(v)
     if (t.engine) settings.voice.engine = t.engine
-    if (t.voiceId !== undefined && t.voiceId.trim() !== settings.voice.cartesiaVoice) {
-      settings.voice.cartesiaVoice = t.voiceId.trim()
-      cartesia.clearCache()
+    if (t.voiceId !== undefined && t.voiceId.trim() !== voiceOf(p)) {
+      if (p === 'inworld') settings.voice.inworldVoice = t.voiceId.trim()
+      else settings.voice.cartesiaVoice = t.voiceId.trim()
+      paid[p].clearCache()
     }
-    cartesiaNote = ''
+    paidNote[p] = ''
     saveSettings()
-    return cartesiaInfo()
+    return paidInfo(p)
   })
-  // muestra con ironía: SOLO Cartesia (para oír esa voz; si falla, se dice por qué, sin pasar a Álvaro)
-  ipcMain.handle('cartesia:sample', async (_e, iRaw: unknown) => {
+  // muestra con ironía de UNA voz (para oírla y comparar; si falla, se dice por qué, sin pasar a otra)
+  ipcMain.handle('paid:sample', async (_e, pRaw: unknown, iRaw: unknown) => {
+    const p = Paid.parse(pRaw)
     const i = z.number().int().min(0).max(IRONY_SAMPLES.length - 1).parse(iRaw)
-    const c = await cartesia.speak(speakable(IRONY_SAMPLES[i]))
+    const c = await paid[p].speak(speakable(IRONY_SAMPLES[i]))
     return c.ok ? { ok: true, mp3: new Uint8Array(c.mp3), text: IRONY_SAMPLES[i] } : { ok: false, error: c.error }
   })
   ipcMain.handle('ears:transcribe', async (_e, audioRaw: unknown, mimeRaw: unknown) => {
