@@ -492,7 +492,9 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       return say(c.say)
     }
     // las respuestas de órdenes que fallaron SÍ cuentan (si no, el cerebro ve peticiones sin contestar y las repite)
-    const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })))
+    // si la vía rápida lo intentó y no salió, el cerebro recibe qué pasó y razona otra forma
+    const tried = 'tried' in c ? c.tried : undefined
+    const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })), tried)
     if (r.ok) onBrain({ provider: r.provider, ok: true })
     else if (status) onBrain({ provider: status.active, ok: false })
     const brainName = r.ok ? `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` : ''
@@ -524,7 +526,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       return
     } else {
       onError()
-      setMsgs([...history, { role: 'assistant', content: r.error, error: true, suggest: r.suggest }])
+      setMsgs([...history, { role: 'assistant', content: tried ? ` ()` : r.error, error: true, suggest: r.suggest }])
     }
     setMode('idle')
     void window.sion.brainStatus().then(onStatus)

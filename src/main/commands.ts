@@ -20,7 +20,7 @@ const quipMem: QuipMemory = { recent: [] }
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
 export type Guarded = (action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key?: string) => Promise<CmdReply>
-export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
+export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 
 interface Deps {
   notes: Notes
@@ -168,7 +168,7 @@ export function makeCommands(d: Deps) {
           return { handled: true, ok: true, say }
         }
         const attempt = async (): Promise<CmdReply> => {
-          if (cmd.op === 'status') return done(describeGf(await gf.state()))
+          if (cmd.op === 'status') return done((/conectad|enlazad|vinculad|funciona|listo|abierto|puedes|puede/i.test(cmd.text) ? 'Sí, estoy conectado con GOD\'S FAM. ' : '') + describeGf(await gf.state()))
           const basic = basicAction(cmd.text)
           if (basic) {
             if (basic.type === 'mode') {
@@ -188,6 +188,12 @@ export function makeCommands(d: Deps) {
           if (!reply) {
             record('godsfam.control', cmd.text, 'allow', 'error', 'no entendida')
             return { handled: true, ok: false, say: 'GOD\'S FAM no ha entendido «' + cmd.text + '». Dígamelo de otra forma, por ejemplo «proyecta Juan 3:16» o «pon la canción…».' }
+          }
+          // GOD'S FAM contesta, pero diciendo que no lo ha encontrado o no puede: eso NO está hecho (el cerebro lo
+          // razona después: «el versículo que dice que Dios es amor» → 1 Juan 4:8)
+          if (/^(no he (encontrado|entendido|podido)|no (hay|tengo|encuentro|existe|puedo|s[eé])\b|no está|lo siento|perdone)/i.test(reply.trim())) {
+            record('godsfam.control', cmd.text, 'allow', 'error', reply.slice(0, 200))
+            return { handled: true, ok: false, say: reply }
           }
           return done(reply)
         }
@@ -253,7 +259,10 @@ export function makeCommands(d: Deps) {
         const open = findWindow(await listWindows(), cmd.app, proc, own)
         if (open && !entry.builtin) {
           if (cmd.place) await placeWindow(open.h, cmd.place)
-          else await focusWindow(open.h)
+          else if ((await focusWindow(open.h)) !== 'ok') {
+            record('apps.open', entry.name, 'allow', 'error', 'no se pudo traer al frente')
+            return { handled: true, ok: false, say: `${entry.name} está abierto, pero Windows no me deja ponerlo delante. Púlselo en la barra de tareas.` }
+          }
           record('apps.open', entry.name, 'allow', 'ok', 'ya estaba abierto')
           return { handled: true, ok: true, say: `${entry.name} ya estaba abierto: se lo traigo${cmd.place ? ' ' + PLACE_TEXT[cmd.place] : ''}.` }
         }

@@ -48,7 +48,7 @@ export interface VoiceInfo {
   rate?: number
   pitch?: number
 }
-export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
+export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 export interface OrbSettings {
   show: boolean
   tint: number
@@ -100,7 +100,7 @@ const api = {
     ipcRenderer.invoke('brain:setKey', id, key),
   removeKey: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:removeKey', id),
   setActive: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id),
-  chat: (history: Turn[]): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history),
+  chat: (history: Turn[], note?: string): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history, note),
   voiceStatus: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:status'),
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
   tuneVoice: (v: { rate: number; pitch: number }): Promise<{ rate: number; pitch: number }> => ipcRenderer.invoke('voice:tune', v),

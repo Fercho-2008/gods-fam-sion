@@ -16,7 +16,7 @@ import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimsAction, nextProvider, type ProviderId } from '@shared/brains'
+import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimsAction, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
 import { chat, checkKey, vision, VISION_MODELS, type Quota } from './brain'
@@ -25,6 +25,7 @@ import { Updater } from './updater'
 import { SecretStore } from './secrets'
 import { VERSION } from './version'
 import { GodsFam } from './godsfam'
+import { forgetContext, pcContext } from './context'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
 // ya hay un S.I.O.N. abierto: este se cierra AL MOMENTO (app.quit() dejaba seguir el arranque y fallaba)
@@ -230,8 +231,11 @@ app.whenReady().then(() => {
     return brainStatus()
   })
 
-  ipcMain.handle('brain:chat', async (_e, histRaw: unknown) => {
-    const history = HistoryZ.parse(histRaw)
+  const gf = new GodsFam()
+  ipcMain.handle('brain:chat', async (_e, histRaw: unknown, noteRaw: unknown) => {
+    const asked = HistoryZ.parse(histRaw)
+    // la orden se intentó sin IA y no salió: el cerebro lo sabe y razona otra forma
+    const note = z.string().max(600).optional().parse(noteRaw ?? undefined)
     if (settings.voice.speak) tts.warm() // la voz arranca mientras el cerebro piensa
     const id = settings.brain.active
     const key = secrets.get(id)
@@ -240,49 +244,76 @@ app.whenReady().then(() => {
       const alt = nextProvider(settings.brain.order, id, (p) => secrets.has(p))
       return { ok: false, error: `No hay clave de ${PROVIDERS[id].name}. Póngala en Ajustes.`, suggest: alt }
     }
-    settings = countRequest(settings, id)
-    saveSettings()
-    let r = await chat(id, key, model, history)
-    if (r.quota) quotas[id] = r.quota
-    if (r.ok) {
-      // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
-      let plan = extractPlan(r.text)
-      // dice que lo hace («Abro…», «Reproduzco…») o trae ACCIONES mal escritas: no se ha hecho nada.
-      // Se le pide UNA vez que lo repita bien (antes se quedaba en la frase y el usuario esperaba en vano).
-      if (!plan && claimsAction(r.text)) {
-        log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
-        settings = countRequest(settings, id)
-        saveSettings()
-        const again = await chat(id, key, model, [...history, { role: 'assistant', content: r.text }, { role: 'user', content: FIX_PLAN }])
-        const p2 = again.ok ? extractPlan(again.text) : null
-        if (p2 && again.ok) {
-          r = { ...r, ms: r.ms + again.ms, text: again.text }
-          plan = p2
-        } else if (/ACCIONES:/.test(r.text)) return { ...r, ok: true as const, text: 'Lo he entendido, pero no he sabido hacerlo. ¿Me lo dice con otras palabras?', provider: id }
-      }
-      if (plan) {
-        // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo
-        // ANTES de saberlo y podría inventarlo («empieza a las 19:30»). Se dice solo el resultado real.
-        const results = plan.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web'].includes(a.kind))
-        const intro = results ? '' : plan.say
-        // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
-        const uses = plan.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
-        const actions = uses ? plan.actions.filter((a) => a.kind !== 'find') : plan.actions
-        try {
-          const asked = [...history].reverse().find((m) => m.role === 'user')?.content ?? ''
-          const cmd = await commands.runMany(actions, intro ? [intro] : [], asked)
-          return { ...r, text: plan.say, provider: id, cmd }
-        } catch (e) {
-          return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
+    // lo que pasa ahora en el PC (ventanas, sonido del navegador, GOD'S FAM): razona con datos, no adivina
+    const ctx = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
+    const history: ChatMessage[] = [
+      ...(ctx ? [{ role: 'system' as const, content: ctx }] : []),
+      ...asked,
+      ...(note ? [{ role: 'user' as const, content: `(Aviso del programa, no del usuario) Lo intenté sin IA y salió esto: «${note}». Razona qué quería de verdad el usuario con el estado del ordenador y hazlo con el catálogo, o explica claro qué pasa.` }] : [])
+    ]
+    const ask = async (h: ChatMessage[]) => {
+      settings = countRequest(settings, id)
+      saveSettings()
+      const res = await chat(id, key, model, h)
+      if (res.quota) quotas[id] = res.quota
+      return res
+    }
+    let r = await ask(history)
+    if (!r.ok) return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) } // se PROPONE otro, no se cambia solo
+    // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
+    let plan = extractPlan(r.text)
+    // dice que lo hace («Abro…») o trae ACCIONES mal escritas: no se ha hecho nada; se le pide UNA vez que lo repita bien
+    if (!plan && claimsAction(r.text)) {
+      log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
+      const again = await ask([...history, { role: 'assistant', content: r.text }, { role: 'user', content: FIX_PLAN }])
+      const p2 = again.ok ? extractPlan(again.text) : null
+      if (p2 && again.ok) {
+        r = { ...r, ms: r.ms + again.ms, text: again.text }
+        plan = p2
+      } else if (/ACCIONES:/.test(r.text)) return { ...r, ok: true as const, text: 'Lo he entendido, pero no he sabido hacerlo. ¿Me lo dice con otras palabras?', provider: id }
+    }
+    if (!plan) return { ...r, text: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.', provider: id }
+    const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
+    const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
+      // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf'].includes(a.kind))
+      const intro = results ? '' : p.say
+      // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
+      const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
+      const actions = uses ? p.actions.filter((a) => a.kind !== 'find') : p.actions
+      const out = await commands.runMany(actions, intro ? [intro] : [], lastAsk)
+      forgetContext()
+      return out
+    }
+    try {
+      let cmd = await runPlan(plan)
+      // no salió: se le cuenta el resultado y razona OTRA forma (una sola vez, para no gastar ni dar vueltas)
+      if (cmd.handled && !('confirm' in cmd) && !cmd.ok) {
+        const fresh = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
+        const retry = await ask([
+          ...(fresh ? [{ role: 'system' as const, content: fresh }] : []),
+          ...asked,
+          { role: 'assistant', content: r.text },
+          { role: 'user', content: `(Resultado del programa, no del usuario) No ha salido: «${cmd.say}». Razona por qué con el estado del ordenador. Si hay otra forma de conseguir lo que pidió, responde con ACCIONES distintas; si no la hay, explícaselo en una o dos frases (sin ACCIONES).` }
+        ])
+        if (retry.ok) {
+          const p2 = extractPlan(retry.text)
+          log?.add({ action: 'brain.retry', detail: cmd.say.slice(0, 200), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: p2 ? 'otra forma' : 'explica' })
+          if (p2) {
+            const sameAgain = JSON.stringify(p2.actions) === JSON.stringify(plan.actions)
+            if (!sameAgain) cmd = await runPlan(p2)
+          } else {
+            const why = retry.text.replace(/^DECIR:\s*/m, '').trim()
+            if (why) cmd = { handled: true, ok: false, say: why }
+          }
+          r = { ...r, ms: r.ms + retry.ms }
         }
       }
-      // si se le escapó el formato a medias, no se enseña el JSON
-      return { ...r, text: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.', provider: id }
+      return { ...r, text: plan.say, provider: id, cmd }
+    } catch (e) {
+      return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
     }
-    // no se cambia de proveedor solo: se PROPONE otro y el usuario decide
-    return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) }
   })
-
   // ---- voz y oído ----
   const tts = new Tts(join(dir, 'voz'), join(resDir(), 'voz', 'sion_voz.py'), join(resDir(), 'python'))
   app.on('before-quit', () => tts.stop())
@@ -441,7 +472,7 @@ app.whenReady().then(() => {
     }
   })
   const commands = makeCommands({
-    gf: new GodsFam(),
+    gf,
     extra: actions,
     notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,
@@ -461,11 +492,16 @@ app.whenReady().then(() => {
     if (!many && !cmd) return { handled: false }
     // «abre X» con un X que no es ningún programa: mejor que lo entienda el cerebro (p. ej. «abre notas y…»)
     if ([...(many ?? []), ...(cmd ? [cmd] : [])].some((c) => c.kind === 'open' && !findApp(c.app))) return { handled: false }
+    let out: Awaited<ReturnType<typeof commands.runMany>>
     try {
-      return await commands.runMany(many ?? [cmd!], [], title ?? text)
+      out = await commands.runMany(many ?? [cmd!], [], title ?? text)
     } catch (e) {
-      return { handled: true, ok: false, say: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200) }
+      out = { handled: true, ok: false, say: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200) }
     }
+    forgetContext()
+    // la vía rápida no lo ha conseguido: en vez de contestar con el fallo, lo razona el cerebro (sabe lo que se intentó)
+    if (out.handled && !('confirm' in out) && !out.ok && secrets.has(settings.brain.active)) return { handled: false, tried: out.say }
+    return out
   })
   ipcMain.handle('cmd:answer', (_e, id: unknown, yes: unknown, remember: unknown) => commands.answer(z.string().parse(id), z.boolean().parse(yes), z.boolean().parse(remember)))
 

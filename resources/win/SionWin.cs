@@ -78,7 +78,26 @@ public static class SionWin {
   }
 
   public static string Close(long hv) { PostMessage(new IntPtr(hv), 0x0010, IntPtr.Zero, IntPtr.Zero); return "ok"; }
-  public static string Focus(long hv) { var h = new IntPtr(hv); if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); return "ok"; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  /** Trae la ventana al frente. Windows bloquea SetForegroundWindow desde segundo plano: se suelta con una pulsación
+   *  de Alt y uniendo la entrada al hilo de la ventana de delante. Devuelve "ok" solo si de verdad quedó delante. */
+  public static string Focus(long hv) {
+    var h = new IntPtr(hv);
+    if (IsIconic(h)) ShowWindow(h, 9); else ShowWindow(h, 5);
+    for (int i = 0; i < 3 && GetForegroundWindow() != h; i++) {
+      uint pid; var fg = GetForegroundWindow();
+      uint fgT = GetWindowThreadProcessId(fg, out pid), me = GetCurrentThreadId();
+      keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+      bool att = fgT != 0 && fgT != me && AttachThreadInput(me, fgT, true);
+      BringWindowToTop(h); SetForegroundWindow(h);
+      if (att) AttachThreadInput(me, fgT, false);
+      System.Threading.Thread.Sleep(120);
+    }
+    return GetForegroundWindow() == h ? "ok" : "no";
+  }
 
   /** Escribe texto en la ventana (la trae al frente primero). Caracteres especiales de SendKeys escapados. */
   public static string Type(long hv, string text) {

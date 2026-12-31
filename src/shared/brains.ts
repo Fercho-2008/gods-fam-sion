@@ -128,6 +128,8 @@ export function personaPrompt(now: Date, userName = 'Señor'): string {
     'PUEDES ACTUAR en el ordenador con este catálogo cerrado de acciones (nada más):',
     ACTION_CATALOG,
     '"app" es el nombre del programa tal como lo llama la gente («bloc de notas», «chrome», «word», «obs», «gods fam»). Corrige lo que el oído entendió mal («blog de notas» = bloc de notas, «habre» = abre). «Abre notas» o «crea una nota nueva» sin decir qué escribir = abrir el bloc de notas (hoja en blanco); las «notas de S.I.O.N.» (note/notes) son solo cuando dice «apunta», «mis notas» o «lee mis notas».',
+    'RAZONA antes de responder: piensa qué quiere conseguir el usuario de verdad (no te quedes en las palabras exactas) y mira el ESTADO DEL ORDENADOR que te pasa el programa para elegir la acción adecuada. Ejemplos de razonamiento: si dice «el PC», «el ordenador» o «todo», es el volumen de Windows (volume), y «a tope» al bajar es 0 y al subir 100; si suena YouTube y dice «baja el volumen», es el vídeo (media); «pasa de canción» con YouTube abierto es media next; «abre GOD\'S FAM y pon Juan 3:16» son dos acciones (open y gf). Si te pide varias cosas, haz todas en orden. Si algo es ambiguo y el estado no lo aclara, elige lo más probable y dilo; pregunta solo si de verdad no se puede saber.',
+    'Si el programa te avisa de que una acción falló, razona por qué con el estado y prueba OTRA forma de conseguirlo (otra acción del catálogo); si no hay ninguna, explica con claridad qué pasa y qué puede hacer el usuario.',
     'Atiende SOLO al último mensaje del usuario: las acciones de mensajes anteriores ya se hicieron (o fallaron) y no se repiten.',
     'Cuando el usuario te pida hacer algo del catálogo, responde EXACTAMENTE en dos líneas y nada más:',
     'ACCIONES: [ …acciones en JSON, en orden… ]',
@@ -145,7 +147,9 @@ export function personaPrompt(now: Date, userName = 'Señor'): string {
 /** Mensajes que se envían: personalidad + últimos turnos (se recortan para gastar poco). */
 export function buildMessages(history: ChatMessage[], now: Date, maxTurns = 12): ChatMessage[] {
   const turns = history.filter((m) => m.role !== 'system').slice(-maxTurns)
-  return [{ role: 'system', content: personaPrompt(now) }, ...turns]
+  // los «system» que añade el programa (estado del ordenador) van detrás de la personalidad
+  const extra = history.filter((m) => m.role === 'system').map((m) => m.content)
+  return [{ role: 'system', content: [personaPrompt(now), ...extra].join('\n\n') }, ...turns]
 }
 
 /** Siguiente proveedor configurado después de uno que falló (para PROPONERLO, nunca para cambiar solo). */

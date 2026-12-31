@@ -136,13 +136,17 @@ export const setAppVolume = async (procs: string[], vop: string, value = 0): Pro
 export const mediaKey = (key: 'pause' | 'play' | 'next' | 'prev') => helper({ op: 'mediakey', key })
 export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, keys })
 
+const LAUNCHERS = new Set(['powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'conhost', 'explorer', 'rundll32', 'mshta', 'node', 'npm'])
+
 /** Nombre del proceso del programa (p. ej. «obs64» para «OBS Studio»), para encontrar su ventana. */
 export async function procOf(app: AppEntry): Promise<string | null> {
   if (app.proc) return app.proc
   if (app.builtin || !/\.lnk$/i.test(app.path)) return null
   try {
     const t = await helper({ op: 'target', path: app.path })
-    return t ? basename(t).replace(/\.exe$/i, '').toLowerCase() : null
+    const p = t ? basename(t).replace(/\.exe$/i, '').toLowerCase() : null
+    // accesos que lanzan un script (p. ej. GOD'S FAM de desarrollo → powershell): ese no es el proceso de la ventana
+    return p && !LAUNCHERS.has(p) ? p : null
   } catch {
     return null
   }

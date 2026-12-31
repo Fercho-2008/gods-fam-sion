@@ -33,6 +33,10 @@ export function speakable(text: string): string {
     .replace(/\bSION\b/g, 'Sion')
     // «GOD'S FAM» se dice «Gods Fam» (no letra a letra ni «God es»)
     .replace(/\bGOD['’]?S\s+FAM\b/gi, 'Gods Fam')
+    // citas bíblicas: «Juan 3:16» se leía «Juan tres y dieciséis» (como una hora) → «Juan, capítulo 3, versículo 16»
+    .replace(/\b([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)\s+(\d{1,3}):(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\b/g, (m, book: string, c: string, v: string, to?: string) =>
+      /^(Las|La|A|Son|Hora|Horas)$/.test(book) ? m : `${book}, capítulo ${c}, ${to ? `versículos del ${v} al ${to}` : `versículo ${v}`}`
+    )
     // el navegador «Brave» se dice en inglés: «breiv» (no «bra-ve»)
     .replace(/\bBrave\b/g, 'Breiv')
     .replace(/\s+/g, ' ')

@@ -252,14 +252,29 @@ function parseCore(text: string): Command | null {
     return { kind: 'look', target: 'file', name: im[1], ...(where ? { where } : {}), ...(im[3] ? { question: im[3] } : {}) }
   }
 
+  // ---- volumen de TODO el PC cuando lo nombra («baja el sonido del pc a tope», «sube el volumen del ordenador al 40») ----
+  const SYS = /\b(pc|ordenador|equipo|windows|sistema|altavoces?|general|portatil|computadora)\b/
+  const XT = /\b(a tope|al maximo|al minimo|del todo|a full|a cero|al cien|entero)\b/
+  if (/\b(volumen|sonido|audio)\b/.test(t) && (SYS.test(t) || (XT.test(t) && !/youtube|reproductor|video|musica|cancion|navegador/.test(t)))) {
+    const down = /^(baja|bajale|bajame|bajar|disminuye|reduce|quita|menos)\b/.test(t)
+    const up = /^(sube|subele|subeme|subir|aumenta|mas)\b/.test(t)
+    const n = t.match(/\b(\d{1,3})\b/)
+    if (/silencia|mutea|en silencio/.test(t)) return { kind: 'volume', op: 'mute' }
+    if (n && Number(n[1]) <= 100) return { kind: 'volume', op: 'set', value: Number(n[1]) }
+    if (XT.test(t) && (down || /al minimo|a cero/.test(t))) return { kind: 'volume', op: 'set', value: 0 }
+    if (XT.test(t) && (up || /al maximo|al cien/.test(t))) return { kind: 'volume', op: 'set', value: 100 }
+    if (down || up) return { kind: 'volume', op: up ? 'up' : 'down' }
+  }
+
   // ---- lo que suena en el navegador (YouTube): antes que el volumen de Windows ----
-  const MW = '(?:de |del |a |al )?(?:la |el )?(?:youtube|reproductor|video|musica|cancion|tema|chrome|navegador)'
+  const MW ='(?:de |del |a |al )?(?:la |el )?(?:youtube|reproductor|video|musica|cancion|tema|chrome|navegador)'
   let md = t.match(new RegExp(`^(sube|subir|subeme|sube un poco|aumenta|baja|bajar|bajame|baja un poco|disminuye) (?:el )?(?:volumen|sonido) ${MW}$|^(sube|baja|subele|bajale|subeme|bajame)(?: un poco)?(?: el volumen)? ${MW}$`))
   if (md) return { kind: 'media', op: /^(sub|aum)/.test(md[1] ?? md[2]) ? 'up' : 'down' }
   // «súbele el volumen a Tu hijo soy», «baja un poco la música»: un título o lo que suena → el vídeo, no Windows
   md = t.match(/^(sube|subele|subeme|baja|bajale|bajame)(?: un poco)?(?: mas)?(?: el (?:volumen|sonido))? (?:a |al |de |del )?(.+)$/)
   if (md && /^(?:el )?(?:(?:volumen|sonido) )?(?:del |de |al )?(?:el )?(?:pc|ordenador|equipo|windows|sistema|altavoces?|general|todo)$|volumen general/.test(md[2])) return { kind: 'volume', op: /^sub/.test(md[1]) ? 'up' : 'down' }
-  if (md && !/\d|brillo|luz|pantalla|^(?:el )?(?:(?:volumen|sonido) ?)?(?:un poco)?$/.test(md[2])) return { kind: 'media', op: /^sub/.test(md[1]) ? 'up' : 'down' }
+  // solo si lo de detrás parece un título (nada de «a tope», cifras, el PC…): si no, lo razona el cerebro
+  if (md && !SYS.test(md[2]) && !XT.test(md[2]) && !/\d|brillo|luz|pantalla|^(?:el )?(?:(?:volumen|sonido) ?)?(?:un poco)?$/.test(md[2])) return { kind: 'media', op: /^sub/.test(md[1]) ? 'up' : 'down' }
   md = t.match(new RegExp(`^(?:pon|deja) (?:el )?(?:volumen|sonido) ${MW} (?:al|a|en) (\\d{1,3})(?: por ciento| %)?$`))
   if (md && Number(md[1]) <= 100) return { kind: 'media', op: 'set', value: Number(md[1]) }
   if (new RegExp(`^(silencia|mutea|quita el sonido ${MW.replace('(?:de |del |a |al )?', '(?:de |del |a |al )')}) ?${MW}?$`).test(t) && /youtube|reproductor|video|musica|cancion|chrome|navegador/.test(t)) return { kind: 'media', op: 'mute' }
@@ -425,7 +440,7 @@ export function parseGf(text: string): Command | null {
     .replace(/[.]+$/, '')
   if (!clean) return null
   const c = normalize(clean)
-  if (/^(que (hay|tengo|tenemos|se ve|esta|sale) (en directo|en pantalla|proyectado|en la pantalla|en el servicio|preparado)|que (estoy|estamos|esta) proyectando|que (sigue|viene) (en el servicio|ahora|despues)|que hay en el servicio|como (va|esta) (el servicio|la proyeccion))$/.test(c)) return { kind: 'gf', op: 'status', text: clean }
+  if (/^(que (hay|tengo|tenemos|se ve|esta|sale) (en directo|en pantalla|proyectado|en la pantalla|en el servicio|preparado)|que (estoy|estamos|esta) proyectando|que (sigue|viene) (en el servicio|ahora|despues)|que hay en el servicio|como (va|esta) (el servicio|la proyeccion))$/.test(c) || /^(estas|esta|sigues) (ya )?(conectad[oa]|enlazad[oa]|vinculad[oa])( ya)?$|^(funciona|va bien|esta (abierto|listo|bien))( ya)?$|^(puedes|puede) (usar|controlar|manejar)( ya)?$/.test(c)) return { kind: 'gf', op: 'status', text: clean }
   // GOD'S FAM CHECK: lo hace GOD'S FAM entero (equipos, cámaras, vídeos, Biblias…), lo abre y lo resume
   if (/^((haz|hazme|haga|pasa|pasame|lanza|ejecuta|abre)( el| un| una)? (check|chequeo|chek|comprobacion|revision)( de antes del culto| antes del culto| general| de todo)?|check|comprueba que todo (va|este|esta) bien( para el culto)?|(esta|va) todo (bien|listo)( para el culto)?)$/.test(c)) return { kind: 'gf', text: 'haz el check' }
   if (named) return { kind: 'gf', text: clean }

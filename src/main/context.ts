@@ -1,0 +1,58 @@
+/**
+ * Lo que está pasando AHORA en el ordenador, en pocas líneas, para que el cerebro razone cada orden con datos reales
+ * (qué ventanas hay, si el navegador tiene sonido, qué hay en GOD'S FAM) en vez de adivinar por las palabras.
+ * Todo con tiempo límite: si algo tarda, se omite (nunca retrasa la respuesta más de ~1,5 s). Se guarda 3 s.
+ */
+import { listWindows, setAppVolume } from './apps'
+import { describeGf } from './commands'
+import type { GodsFam } from './godsfam'
+
+const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
+const BROWSER_NAMES: Record<string, string> = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', firefox: 'Firefox', opera: 'Opera' }
+
+const within = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
+  Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))])
+
+let cache: { at: number; text: string } | null = null
+
+export async function pcContext(d: { ownPids: () => number[]; gf?: GodsFam }, now = Date.now()): Promise<string> {
+  if (cache && now - cache.at < 3000) return cache.text
+  const own = d.ownPids()
+  const gfOn = !!d.gf?.installed() && !!d.gf.config()?.enabled
+  const [wins, audio, gf] = await Promise.all([
+    within(listWindows(), 1500),
+    within(setAppVolume(BROWSERS, 'get'), 1500),
+    gfOn ? within(d.gf!.state(1200), 1500) : Promise.resolve(null)
+  ])
+  const lines: string[] = []
+  if (wins) {
+    const list = wins.filter((w) => !own.includes(w.pid) && !/^(Program Manager|Configuración|Settings)$/.test(w.title)).slice(0, 14)
+    lines.push(
+      list.length
+        ? 'Ventanas abiertas: ' + list.map((w) => `«${w.title.slice(0, 70)}» (${BROWSER_NAMES[w.proc.toLowerCase()] ?? w.proc}${w.min ? ', minimizada' : ''})`).join('; ') + '.'
+        : 'No hay ninguna ventana abierta (aparte de S.I.O.N.).'
+    )
+    const yt = list.find((w) => /youtube/i.test(w.title))
+    if (yt) lines.push(`Hay una pestaña de YouTube: «${yt.title.slice(0, 80)}».`)
+  }
+  if (audio) {
+    lines.push(
+      audio.found
+        ? `El navegador tiene sonido en el mezclador de Windows (volumen del navegador ${audio.level} %${audio.muted ? ', silenciado' : ''}): «sube/baja el volumen» sin más se refiere a eso.`
+        : 'Ningún navegador está sonando: «sube/baja el volumen» sin más es el volumen de Windows (volume).'
+    )
+  }
+  if (d.gf?.installed()) {
+    if (gf) lines.push(`GOD'S FAM está abierto. ${describeGf(gf)}`)
+    else if (gfOn) lines.push("GOD'S FAM no responde ahora mismo (puede que esté cerrado): si piden algo de proyección, la acción gf lo abre sola.")
+    else lines.push("GOD'S FAM está instalado, pero su control remoto (Sunday) está apagado.")
+  }
+  const text = lines.length ? 'ESTADO DEL ORDENADOR AHORA (datos reales, úsalos para razonar; no los recites):\n' + lines.join('\n') : ''
+  cache = { at: now, text }
+  return text
+}
+
+/** Tras hacer algo, el estado cambia: la siguiente pregunta lo vuelve a mirar. */
+export function forgetContext(): void {
+  cache = null
+}
