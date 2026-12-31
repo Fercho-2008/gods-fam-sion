@@ -170,6 +170,15 @@ export class PushToTalk {
     return { data: new Uint8Array(await blob.arrayBuffer()), mime: rec.mimeType }
   }
 
+  /** Escape: deja de grabar y tira lo grabado (no se manda nada). */
+  cancel(): void {
+    if (!this.on) return
+    this.on = false
+    try { this.rec?.stop() } catch { /* ya parado */ }
+    this.chunks = []
+    this.release()
+  }
+
   private release(): void {
     this.stream?.getTracks().forEach((t) => t.stop()) // apaga el micrófono (se apaga el piloto)
     this.stream = null

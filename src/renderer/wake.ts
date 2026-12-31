@@ -171,6 +171,33 @@ export class WakeListener {
     this.rec.acceptWaveformFloat(data, RATE)
   }
 
+  /** ¿Está grabando una orden ahora mismo? */
+  get recording(): boolean {
+    return !!this.cmd
+  }
+
+  /** Enter: manda YA lo que ha oído (sin esperar al silencio). */
+  finishNow(): boolean {
+    if (!this.cmd) return false
+    const pcm = this.cmd
+    const long = this.cmdLen > RATE * 0.6
+    this.cmd = null
+    level.v = 0
+    this.ev.onCommand(long ? toWav(pcm) : null)
+    this.newRec()
+    return true
+  }
+
+  /** Escape: deja de escuchar y tira lo grabado (vuelve a esperar «Oye Sion»). */
+  cancel(): boolean {
+    if (!this.cmd) return false
+    this.cmd = null
+    level.v = 0
+    this.clearBuf()
+    this.newRec()
+    return true
+  }
+
   /** S.I.O.N. está pensando o hablando: no escucha. */
   setBusy(b: boolean): void {
     if (this.busy && !b) {

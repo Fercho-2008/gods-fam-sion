@@ -987,8 +987,10 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     setMsgs((x) => [...x, m])
   }
 
+  /** Escape: esta respuesta ya no se lee en voz alta ni vuelve a abrir el micrófono (hasta la siguiente orden) */
+  const hushed = useRef(false)
   async function say(text: string) {
-    if (voice?.ready && voice.speak) {
+    if (voice?.ready && voice.speak && !hushed.current) {
       said.text = text
       setMode('speaking')
       await speakText(text, (e) => push({ role: 'assistant', content: e, error: true }))
@@ -998,7 +1000,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   }
   /** Si S.I.O.N. ha preguntado algo y «Oye Sion» está encendido, escucha la respuesta sin tener que llamarle otra vez. */
   function awaitAnswer(text: string) {
-    if (!wakeOn || !wake.current?.running || !/\?/.test(text.split(/(?<=[.!?])\s+/).slice(-2).join(' '))) return
+    if (hushed.current || !wakeOn || !wake.current?.running || !/\?/.test(text.split(/(?<=[.!?])\s+/).slice(-2).join(' '))) return
     setMode('listening')
     wake.current.listenNow()
   }
@@ -1017,6 +1019,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   }
 
   async function send(history: Msg[]) {
+    hushed.current = false
     setMsgs(history)
     setMode('thinking')
     const last = history[history.length - 1]?.content ?? ''
@@ -1064,7 +1067,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     }
     if (r.ok) {
       setMsgs([...history, { role: 'assistant', content: r.text, meta: brainName }])
-      if (voice?.ready && voice.speak) {
+      if (voice?.ready && voice.speak && !hushed.current) {
         said.text = r.text.replace(/\s+/g, ' ').slice(0, 600)
         setMode('speaking')
         await speakText(r.text, (e) => push({ role: 'assistant', content: e, error: true }))
@@ -1163,22 +1166,51 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [big])
-  const talkRef = useRef({ talkStart, talkEnd })
-  talkRef.current = { talkStart, talkEnd }
+  /** Escape: se calla y deja de escuchar (lo grabado se tira). */
+  function hush() {
+    hushed.current = true
+    stopSpeaking()
+    const was = ptt.current.recording || !!wake.current?.recording
+    ptt.current.cancel()
+    wake.current?.cancel()
+    if (was || mode === 'speaking') setMode('idle')
+  }
+  /** Enter mientras escucha: manda ya lo oído, sin esperar al silencio. */
+  function sendHeard(): boolean {
+    if (ptt.current.recording) {
+      void talkEnd()
+      return true
+    }
+    return !!wake.current?.finishNow()
+  }
+  const talkRef = useRef({ talkStart, talkEnd, hush, sendHeard })
+  talkRef.current = { talkStart, talkEnd, hush, sendHeard }
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space' && e.ctrlKey && !e.repeat) {
         e.preventDefault()
         void talkRef.current.talkStart()
+      } else if (e.key === 'Escape') {
+        talkRef.current.hush()
+      } else if (e.key === 'Enter' && !e.repeat && talkRef.current.sendHeard()) {
+        e.preventDefault() // ni salto de línea ni «pulsar» un botón
       }
     }
     const up = (e: KeyboardEvent) => {
+      // el Espacio de Ctrl+Espacio NO debe «pulsar» el botón que tenga el foco (abría «Preparar culto» solo)
+      if (e.code === 'Space' && (e.ctrlKey || ptt.current.recording)) e.preventDefault()
       if (e.code === 'Space' || e.key === 'Control') void talkRef.current.talkEnd()
     }
+    // un botón pulsado con el ratón no se queda con el foco: si no, Espacio o Enter lo volvían a pulsar más tarde
+    const click = (e: MouseEvent) => {
+      if (e.detail > 0) (e.target as HTMLElement | null)?.closest?.('button')?.blur()
+    }
+    window.addEventListener('click', click, true)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', up as never)
     return () => {
+      window.removeEventListener('click', click, true)
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', up as never)
