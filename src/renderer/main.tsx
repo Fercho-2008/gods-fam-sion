@@ -6,7 +6,7 @@ import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
 import { Overlay } from './overlay'
 import { WakeListener } from './wake'
-import { stripWake } from '../shared/wake'
+import { stripWakeHeard } from '../shared/wake'
 import { KEY_GUIDE, type ProviderId } from '../shared/brains'
 import { CORE_TEXT, coreActivity, coreState, type CoreInput, type CoreState } from '../shared/core'
 import { startOrb } from './orb'
@@ -42,6 +42,14 @@ const NAV: { id: Tab; label: string; icon: IconName; soon?: boolean }[] = [
   { id: 'memoria', label: 'Memoria', icon: 'memoria', soon: true },
   { id: 'ajustes', label: 'Ajustes', icon: 'ajustes' }
 ]
+
+/** Texto del cerebro: **negrita** se ve en negrita y sin asteriscos; las almohadillas de títulos se quitan. */
+function rich(t: string): ReactNode[] {
+  return t
+    .replace(/^#{1,6}\s+/gm, '')
+    .split(/\*\*(.+?)\*\*/g)
+    .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part.replace(/\*\*/g, '')))
+}
 
 interface Msg extends Turn {
   meta?: string
@@ -117,9 +125,13 @@ function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSetti
           <input type="range" min={11} max={26} step={1} value={orb.textSize} disabled={!orb.show} onChange={(e) => set({ textSize: Number(e.target.value) })} />
           <span style={{ fontSize: Math.min(orb.textSize, 18) }}>{orb.textSize} px</span>
         </label>
-        <label className="chk wide">
-          <input type="checkbox" checked={orb.showText} disabled={!orb.show} onChange={(e) => set({ showText: e.target.checked })} />
-          Mostrar lo que dice junto a la esfera (si no, solo «Escuchando…», «Pensando…», «Respondiendo…»)
+        <label className="wide labelpick">
+          Letra junto a la esfera
+          <select value={orb.noLabel ? 'nada' : orb.showText ? 'todo' : 'estado'} disabled={!orb.show} onChange={(e) => set({ noLabel: e.target.value === 'nada', showText: e.target.value === 'todo' })}>
+            <option value="todo">Lo que dice S.I.O.N.</option>
+            <option value="estado">Solo «Escuchando…», «Pensando…», «Respondiendo…»</option>
+            <option value="nada">Ninguna: solo la esfera</option>
+          </select>
         </label>
       </div>
     </section>
@@ -386,7 +398,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         if (!wav) return setMode('idle')
         setMode('transcribing')
         const r = await window.sion.transcribe(wav, 'audio/wav')
-        const said = r.ok ? stripWake(r.text) : ''
+        const said = r.ok ? stripWakeHeard(r.text) : ''
         if (!said) {
           setMode('idle')
           if (!r.ok) push({ role: 'assistant', content: r.error, error: true })
@@ -484,7 +496,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         {anyKey && msgs.length === 0 && <div className="empty">A su servicio, Señor. ¿En qué puedo ayudarle?</div>}
         {msgs.map((m, i) => (
           <div key={i} className={`msg ${m.role}${m.error ? ' err' : ''}`}>
-            <p>{m.content}</p>
+            <p>{rich(m.content)}</p>
             {m.meta && <small>{m.meta}</small>}
             {m.confirm && (
               <div className="ask">
@@ -1010,7 +1022,7 @@ function App() {
         by <b>Feray Asanov</b> · <span className="ver">versión {version}</span>
       </span>
       {/* con la ventana delante, la esfera sale aquí; si no, la saca la ventana flotante encima de todo */}
-      {orb?.show && focused && <Overlay mode={mode} text={orb.showText ? orbLabel : ''} textSize={orb.textSize} tint={orb.tint} size={orb.size} level={levelNow} noOrb={tab === 'centro'} />}
+      {orb?.show && focused && <Overlay mode={mode} text={orb.showText ? orbLabel : ''} bare={orb.noLabel} textSize={orb.textSize} tint={orb.tint} size={orb.size} level={levelNow} noOrb={tab === 'centro'} />}
     </div>
   )
 }

@@ -20,6 +20,8 @@ export async function transcribe(audio: Uint8Array, mime: string, key: string, f
   form.append('file', new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), `voz.${ext}`)
   form.append('model', WHISPER_MODEL)
   form.append('language', 'es')
+  // pista de vocabulario: así escribe «Oye Sion» y los programas bien, en vez de «Oresión» u «oye señor»
+  form.append('prompt', "Oye Sion, pon una canción en YouTube. Abre GOD'S FAM y OBS.")
   form.append('response_format', 'json')
   form.append('temperature', '0')
   const ctl = new AbortController()

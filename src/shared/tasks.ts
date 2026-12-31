@@ -43,6 +43,7 @@ export function stepLabel(c: Command): string {
     case 'look': return c.target === 'screen' ? 'Mirar la pantalla' : `Mirar la imagen ${q(c.name)}`.trim()
     case 'setting': return `Ajustar ${SETTING_TEXT[c.name]}`
     case 'settingsPage': return `Abrir Configuración: ${c.page}`
+    case 'web': return c.op === 'play' ? (c.query ? `Poner «${c.query}» en YouTube` : 'Preguntar qué canción') : c.op === 'open' ? `Abrir ${c.site ?? 'la página'}` : `Buscar «${c.query ?? ''}»`
     case 'info': return `Consultar ${INFO_TEXT[c.what]}`
     case 'newFolder': return `Crear la carpeta ${q(c.name)}`
     case 'lock': return 'Bloquear el ordenador'

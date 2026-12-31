@@ -27,11 +27,16 @@ export type Command =
   | { kind: 'info'; what: InfoWhat }
   | { kind: 'newFolder'; name: string; where?: Where }
   | { kind: 'lock' }
+  | { kind: 'web'; op: WebOp; query?: string; site?: string }
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
 export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
 export const SETTINGS = ['modoOscuro', 'luzNocturna', 'brillo', 'wifi', 'bluetooth', 'noMolestar'] as const
 export const SETTINGS_PAGES = ['pantalla', 'sonido', 'wifi', 'bluetooth', 'actualizaciones', 'bateria', 'aplicaciones', 'almacenamiento', 'impresoras', 'fondo', 'red', 'privacidad', 'raton', 'teclado', 'hora'] as const
+export const WEB_OPS = ['play', 'youtube', 'search', 'open'] as const
+export type WebOp = (typeof WEB_OPS)[number]
+/** Páginas conocidas por su nombre («abre YouTube»). */
+export const SITES: Record<string, string> = { youtube: 'https://www.youtube.com', google: 'https://www.google.com', gmail: 'https://mail.google.com', 'google maps': 'https://www.google.com/maps', maps: 'https://www.google.com/maps', 'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', 'whatsapp web': 'https://web.whatsapp.com', facebook: 'https://www.facebook.com', instagram: 'https://www.instagram.com', twitter: 'https://x.com', wikipedia: 'https://es.wikipedia.org', 'youtube music': 'https://music.youtube.com', spotify: 'https://open.spotify.com', 'chat gpt': 'https://chatgpt.com', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com' }
 export const INFO = ['bateria', 'disco', 'memoria', 'procesador', 'ip', 'encendido', 'wifi'] as const
 export type FileType = (typeof FILE_TYPES)[number]
 export type Where = (typeof WHERES)[number]
@@ -64,6 +69,7 @@ export const ACTION_CATALOG = [
   'Archivos (solo en las carpetas del usuario): {"kind":"find","name":"palabras del nombre"(opcional),"type":"pdf|imagen|documento|hoja|presentacion|video|audio|texto|cualquiera"(opcional),"where":"documentos|escritorio|descargas|imagenes|musica|videos|todo"(opcional),"recent":true(opcional, los últimos)} buscar y decir cuáles hay · {"kind":"openFile","name":"…","type":…,"where":…} abrir el que mejor encaje · {"kind":"openFolder","where":"…"} abrir la carpeta · {"kind":"read","name":"…","type":…,"where":…,"question":"qué quiere saber"(opcional)} leer un PDF/Word/texto y contestar o resumir · {"kind":"newFolder","name":"…","where":"…"} crear carpeta. openFile y read buscan SOLOS (sin name y con "recent":true, el último): para «léeme», «resume» o «abre el último…» usa SOLO openFile o read, nunca find antes.',
   'Ver: {"kind":"look","target":"screen|file","name":"…"(si es archivo),"where":…,"question":"…"(opcional)} mirar la pantalla o una imagen y decir qué hay.',
   'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
+  'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
 
@@ -89,7 +95,8 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('settingsPage'), page: z.enum(SETTINGS_PAGES) }),
   z.object({ kind: z.literal('info'), what: z.enum(INFO) }),
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
-  z.object({ kind: z.literal('lock') })
+  z.object({ kind: z.literal('lock') }),
+  z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional() })
 ])
 
 /**
@@ -214,6 +221,16 @@ export function parseCommand(text: string): Command | null {
     return { kind: 'look', target: 'file', name: im[1], ...(where ? { where } : {}), ...(im[3] ? { question: im[3] } : {}) }
   }
 
+  // ---- Internet (antes del límite de palabras: los títulos de canciones son largos) ----
+  let w = t.match(/^(?:pon|ponme|reproduce|reproduceme|toca|quiero (?:oir|escuchar|ver)) (?:la cancion |el video |el tema |la musica de |musica de |algo de |canciones de )?(.+?) (?:en|de) youtube$/)
+  if (w && !/^(una|alguna|algo de|musica|un|algun) ?(cancion|video|musica|tema)?$/.test(w[1])) return { kind: 'web', op: 'play', query: w[1] }
+  if (/^(?:pon|ponme|reproduce|reproduceme|toca) (?:una |alguna |algo de |un |algun )?(?:cancion|musica|video|tema)(?: (?:en|de) youtube)?$|^(?:pon|abre) youtube y pon (?:una |alguna )?(?:cancion|musica)$/.test(t)) return { kind: 'web', op: 'play' }
+  w = t.match(/^(?:busca|buscame|busqueme) (.+?) en youtube$/)
+  if (w) return { kind: 'web', op: 'youtube', query: w[1] }
+  w = t.match(/^(?:busca|buscame|busqueme|googlea) (.+?) en (?:google|internet|la web)$/)
+  if (w) return { kind: 'web', op: 'search', query: w[1] }
+  w = t.match(/^(?:abre|abreme|h?abre|ve a|entra en|llevame a) (?:la pagina (?:de )?|la web (?:de )?)?([a-z0-9 ]+?|[a-z0-9-]+\.(?:com|es|org|net|tv|io))$/)
+  if (w && (SITES[w[1]] || /\.(com|es|org|net|tv|io)$/.test(w[1]))) return { kind: 'web', op: 'open', site: w[1] }
   if (!t || t.split(' ').length > 9) return null
 
   if (/^(que hora es|me dices la hora|dime la hora|la hora)$/.test(t)) return { kind: 'time' }

@@ -43,7 +43,7 @@ function Aura({ mode, tint, flash }: { mode: Mode; tint: number; flash: number }
   )
 }
 
-function PopOrb({ mode, text, size, textSize, level }: { mode: Mode; text: string; size: number; textSize: number; level: () => number }) {
+function PopOrb({ mode, text, size, textSize, level, bare }: { mode: Mode; text: string; size: number; textSize: number; level: () => number; bare?: boolean }) {
   const show = isActive(mode)
   const [mounted, setMounted] = useState(show)
   const ref = useRef<HTMLCanvasElement>(null)
@@ -93,7 +93,7 @@ function PopOrb({ mode, text, size, textSize, level }: { mode: Mode; text: strin
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [mounted, size, level])
-  const label = text || MODE_LABEL[mode]
+  const label = bare ? '' : text || MODE_LABEL[mode]
   return (
     <div className={'sion-orb pos-bc' + (show ? ' in' : mounted ? ' out' : ' asleep')} style={{ width: size }} aria-hidden={!mounted}>
       <canvas ref={ref} style={{ width: size, height: size }} />
@@ -103,7 +103,7 @@ function PopOrb({ mode, text, size, textSize, level }: { mode: Mode; text: strin
 }
 
 /** Capa completa: tinte + bordes + esfera. `flash` cambia al despertar para repetir el destello. */
-export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb }: { mode: Mode; text: string; tint: number; size: number; textSize?: number; level: () => number; /** solo tinte (la esfera ya se ve en el programa) */ noOrb?: boolean }) {
+export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb, bare }: { mode: Mode; text: string; tint: number; size: number; textSize?: number; level: () => number; /** solo tinte (la esfera ya se ve en el programa) */ noOrb?: boolean; /** sin letra junto a la esfera */ bare?: boolean }) {
   const [flash, setFlash] = useState(0)
   const prev = useRef<Mode>('idle')
   useEffect(() => {
@@ -113,7 +113,7 @@ export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb }:
   return (
     <>
       <Aura mode={mode} tint={tint} flash={flash} />
-      {!noOrb && <PopOrb mode={mode} text={text} size={size} textSize={textSize} level={level} />}
+      {!noOrb && <PopOrb mode={mode} text={text} size={size} textSize={textSize} level={level} bare={bare} />}
     </>
   )
 }

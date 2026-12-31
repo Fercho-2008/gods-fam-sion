@@ -37,6 +37,8 @@ export const SettingsSchema = z.object({
       size: z.number().int().min(160).max(400).default(280),
       /** mostrar lo que dice junto a la esfera (si no, solo «Escuchando…», «Pensando…»…) y tamaño de esa letra */
       showText: z.boolean().default(true),
+      /** sin ninguna letra junto a la esfera flotante (ni lo que dice ni «Escuchando…») */
+      noLabel: z.boolean().default(false),
       textSize: z.number().int().min(11).max(26).default(15)
     })
     .prefault({}),

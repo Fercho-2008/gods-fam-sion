@@ -331,3 +331,5 @@ button.rm { margin-left: auto; padding: 7px 10px !important; font-size: 12px }
 .chat.big .msg { font-size: 15px }
 .tact button { white-space: nowrap }
 @media (max-width: 1150px) { button.stopb { letter-spacing: .02em !important; font-size: 12px } }
+.orbgrid .labelpick { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; color: var(--txt) }
+.labelpick select { padding: 6px 8px; background: rgba(0, 0, 0, .45); color: var(--txt); border: 1px solid rgba(var(--a), .35); font: inherit }

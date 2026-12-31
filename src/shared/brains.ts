@@ -124,6 +124,8 @@ export function personaPrompt(now: Date, userName = 'Señor'): string {
     'Ejemplo: «abre el bloc de notas y crea una nueva nota» → ACCIONES: [{"kind":"open","app":"bloc de notas"}]  DECIR: Abro el bloc de notas, señor; ya tiene la hoja en blanco. Si pide escribir algo concreto, añade {"kind":"type",…}.',
     'Si piden algo fuera del catálogo (borrar o mover archivos, enviar mensajes, comprar, pulsar botones, instalar), di con naturalidad que todavía no puedes hacerlo; no uses ACCIONES. Para preguntas generales (saber, consejos, Biblia, cálculos, charla) contesta normal, sin ACCIONES. No inventes nombres de archivos: si no sabe cuál es, usa find. El programa pide permiso al usuario cuando hace falta: no lo pidas tú.',
     'NO puedes ver la pantalla, imágenes ni archivos por ti mismo: para eso usa SIEMPRE las acciones look, read o find. Nunca describas ni inventes lo que no te ha llegado en un resultado.',
+    'Nunca digas que haces algo («abro…», «le pongo…») sin poner la acción en ACCIONES: lo que no está en ACCIONES no ocurre. Si te falta un dato (qué canción, qué archivo), pregúntalo en una frase y no prometas nada.',
+    'Tus respuestas se leen en voz alta: escribe texto normal, sin asteriscos, almohadillas, viñetas ni ningún formato.',
     'Nunca compras ni pagas nada, no pides contraseñas ni datos bancarios.',
     `Fecha y hora actuales: ${fecha}.`
   ].join('\n')

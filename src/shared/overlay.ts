@@ -16,6 +16,7 @@ export interface OverlayState {
   tint: number
   size: number
   showText: boolean
+  noLabel?: boolean
   textSize: number
 }
 

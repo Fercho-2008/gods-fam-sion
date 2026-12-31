@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { cpus, freemem, networkInterfaces, totalmem, uptime } from 'node:os'
 import { extname, join } from 'node:path'
-import type { Command, FileType, SettingsPage, Where } from '@shared/commands'
+import { SITES, type Command, type FileType, type SettingsPage, type Where } from '@shared/commands'
 import type { CmdReply, Guarded } from './commands'
 import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile } from './files'
 
@@ -56,6 +56,20 @@ const SETTINGS_URI: Record<SettingsPage, string> = {
   hora: 'dateandtime'
 }
 const PAGE_TEXT: Partial<Record<SettingsPage, string>> = { raton: 'del ratón', hora: 'de fecha y hora', bateria: 'de la batería', fondo: 'del fondo de pantalla' }
+
+/** El primer vídeo de una búsqueda de YouTube (lee la página de resultados; null si no se puede). */
+export async function firstVideo(resultsUrl: string, f: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const r = await f(resultsUrl, { signal: AbortSignal.timeout(8000), headers: { 'accept-language': 'es-ES,es;q=0.9' } })
+    if (!r.ok) return null
+    return parseFirstVideo(await r.text())
+  } catch {
+    return null
+  }
+}
+export function parseFirstVideo(html: string): string | null {
+  return html.match(/"videoRenderer":\{"videoId":"([\w-]{11})"/)?.[1] ?? html.match(/\/watch\?v=([\w-]{11})/)?.[1] ?? null
+}
 
 const noExt = (n: string) => n.replace(/\.[^.]+$/, '')
 function when(ms: number, now = Date.now()): string {
@@ -232,6 +246,8 @@ export function makeActions(d: ActionDeps) {
       }
       case 'info':
         return { handled: true, ok: true, say: await info(cmd.what) }
+      case 'web':
+        return web(cmd, guarded)
       case 'lock':
         return guarded('system.lock', '', '', async () => {
           spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref()
@@ -241,6 +257,37 @@ export function makeActions(d: ActionDeps) {
     return { handled: true, ok: false, say: 'Eso todavía no sé hacerlo en este ordenador.' }
   }
 
+  /** Internet en el navegador del usuario. «Poner» un vídeo = el primer resultado de YouTube (sin clave ni cuenta). */
+  async function web(cmd: Extract<Command, { kind: 'web' }>, guarded: Guarded): Promise<CmdReply> {
+    const q = cmd.query?.trim() ?? ''
+    if (cmd.op === 'play' && !q) return { handled: true, ok: true, say: '¿Qué canción le pongo, señor? Dígame el título o el artista.' }
+    let url = ''
+    let say = ''
+    if (cmd.op === 'open') {
+      const s = (cmd.site ?? '').toLowerCase().trim()
+      url = SITES[s] ?? (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) ? 'https://' + s : '')
+      if (!url) return { handled: true, ok: false, say: `No sé qué página es «${cmd.site}».` }
+      say = `Le abro ${cmd.site}.`
+    } else if (cmd.op === 'search') {
+      url = 'https://www.google.com/search?q=' + encodeURIComponent(q)
+      say = `Le busco «${q}» en Google.`
+    } else {
+      const results = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q)
+      url = results
+      say = `Le busco «${q}» en YouTube.`
+      if (cmd.op === 'play') {
+        const id = await firstVideo(results)
+        if (id) {
+          url = `https://www.youtube.com/watch?v=${id}`
+          say = `Le pongo «${q}» en YouTube.`
+        } else say = `No he podido elegir el vídeo; le dejo los resultados de «${q}» en YouTube.`
+      }
+    }
+    return guarded('web.open', url, '', async () => {
+      await shell.openExternal(url)
+      return { ok: true, say }
+    })
+  }
   async function info(what: Extract<Command, { kind: 'info' }>['what']): Promise<string> {
     const gb = (n: number) => (n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0).replace('.', ',')
     switch (what) {
