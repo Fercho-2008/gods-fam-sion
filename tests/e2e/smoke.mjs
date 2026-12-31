@@ -26,7 +26,13 @@ try {
   check((await page.$$('.prov')).length === 3, 'Ajustes: NVIDIA, Gemini y Groq')
   check(await page.isDisabled('.prov >> nth=0 >> button:has-text("Comprobar y guardar")'), 'no deja guardar una clave vacía')
   check((await page.getAttribute('.prov >> nth=0 >> input', 'type')) === 'password', 'la clave se escribe oculta')
-  if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT.replace(/\.png$/, '-ajustes.png') })
+  await page.waitForSelector('.voicep .vrow')
+  check(await page.isVisible('.voicep >> text=Voz de S.I.O.N.'), 'Ajustes: apartado de voz y oído')
+  check(await page.isVisible('.voicep >> text=Necesita la clave de Groq'), 'sin clave de Groq el oído avisa')
+  if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT.replace(/\.png$/, '-ajustes.png'), fullPage: true })
+  await page.click('.tabs >> text=Centro de mando')
+  await page.waitForSelector('button.hold')
+  check(await page.isVisible('button.hold'), 'botón «Mantener para hablar»')
 } catch (e) {
   check(false, String(e))
 } finally {

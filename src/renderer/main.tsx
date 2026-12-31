@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { BrainStatus, SionApi, Turn } from '../preload/index'
+import type { BrainStatus, SionApi, Turn, VoiceInfo } from '../preload/index'
+import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import { KEY_GUIDE, type ProviderId } from '../shared/brains'
 import { startOrb } from './orb'
 import './app.css'
@@ -18,8 +19,36 @@ interface Msg extends Turn {
   suggest?: ProviderId | null
 }
 
-/** Nivel que mueve la esfera: compartido entre el chat y la esfera sin re-renderizar React. */
-const orbLevel = { v: 0.06 }
+type Mode = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
+const MODE_TEXT: Record<Mode, string> = { idle: 'EN LÍNEA', listening: 'ESCUCHANDO', transcribing: 'ENTENDIENDO', thinking: 'PENSANDO', speaking: 'HABLANDO' }
+
+/** Barras de sonido: se mueven con la voz de S.I.O.N. o con el micrófono. */
+function Wave() {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    let raf = 0, t = 0, smooth = 0, last = 0
+    const draw = (ms: number) => {
+      raf = requestAnimationFrame(draw)
+      if (ms - last < 33) return
+      last = ms
+      t += 0.033
+      smooth += (level.v - smooth) * 0.35
+      const cv = ref.current!
+      const x = cv.getContext('2d')!
+      const w = (cv.width = cv.clientWidth), h = (cv.height = cv.clientHeight), n = Math.max(24, Math.floor(w / 5))
+      x.fillStyle = level.source === 'mic' ? 'rgb(255,190,70)' : 'rgb(255,120,80)'
+      for (let i = 0; i < n; i++) {
+        const v = Math.abs(Math.sin(i * 0.45 + t * 7) * Math.sin(i * 0.11 - t * 3)) * smooth * (1 - Math.abs(i / n - 0.5) * 1.2)
+        const bh = 2 + v * (h - 2)
+        x.globalAlpha = 0.35 + v * 0.65
+        x.fillRect((i * w) / n, (h - bh) / 2, Math.max(1, w / n - 2), bh)
+      }
+    }
+    raf = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  return <canvas className="wave" ref={ref} />
+}
 
 function Clock() {
   const [now, setNow] = useState(new Date())
@@ -35,14 +64,15 @@ function Clock() {
   )
 }
 
-function Stage({ thinking }: { thinking: boolean }) {
+function Stage({ mode }: { mode: Mode }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const thinking = mode === 'thinking' || mode === 'transcribing'
   useEffect(() => {
     let t = 0
-    // reposo: respiración suave; pensando: pulsos
+    // reposo: respiración suave; pensando: pulsos; hablando/escuchando: el volumen real
     return startOrb(ref.current!, () => {
       t += 1 / 30
-      return orbLevel.v + (thinking ? Math.max(0, Math.sin(t * 5)) * 0.35 : Math.sin(t) * 0.02)
+      return 0.06 + level.v * 0.9 + (thinking ? Math.max(0, Math.sin(t * 5)) * 0.35 : Math.sin(t) * 0.02)
     })
   }, [thinking])
   return (
@@ -53,7 +83,7 @@ function Stage({ thinking }: { thinking: boolean }) {
         <span>GOD&apos;S FAM</span>
       </div>
       <div className="online">
-        ESTADO <span className={thinking ? 'gold' : 'ok'}>{thinking ? 'PENSANDO' : 'EN LÍNEA'}</span>
+        ESTADO <span className={mode === 'idle' ? 'ok' : 'gold'}>{MODE_TEXT[mode]}</span>
       </div>
       <div className="acro">
         <b>S</b>ervicio <b>I</b>nteligente de <b>O</b>peraciones y <b>N</b>ecesidades
@@ -62,29 +92,82 @@ function Stage({ thinking }: { thinking: boolean }) {
   )
 }
 
-function Chat({ status, onThinking, onOpenSettings, onStatus }: { status: BrainStatus | null; onThinking: (b: boolean) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
+function Chat({ status, voice, mode, setMode, onOpenSettings, onStatus }: { status: BrainStatus | null; voice: VoiceInfo | null; mode: Mode; setMode: (m: Mode) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
+  const busy = mode === 'thinking' || mode === 'transcribing'
   const list = useRef<HTMLDivElement>(null)
+  const ptt = useRef(new PushToTalk())
+  const msgsRef = useRef(msgs)
+  msgsRef.current = msgs
   const anyKey = status?.providers.some((p) => p.hint) ?? false
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [msgs, busy])
 
   async function send(history: Msg[]) {
-    setBusy(true)
-    onThinking(true)
+    setMsgs(history)
+    setMode('thinking')
     const r = await window.sion.chat(history.filter((m) => !m.error).map(({ role, content }) => ({ role, content })))
-    onThinking(false)
-    setBusy(false)
     if (r.ok) {
       setMsgs([...history, { role: 'assistant', content: r.text, meta: `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` }])
-      orbLevel.v = 0.5 // destello al responder (la voz lo moverá de verdad)
-      setTimeout(() => (orbLevel.v = 0.06), 700)
+      if (voice?.ready && voice.speak) {
+        setMode('speaking')
+        await speakText(r.text, (e) => setMsgs((m) => [...m, { role: 'assistant', content: e, error: true }]))
+      }
     } else setMsgs([...history, { role: 'assistant', content: r.error, error: true, suggest: r.suggest }])
+    setMode('idle')
     void window.sion.brainStatus().then(onStatus)
   }
+
+  // ---- pulsar para hablar (botón o Ctrl+Espacio mantenido) ----
+  async function talkStart() {
+    if (busy || ptt.current.recording) return
+    if (!voice?.ears) {
+      setMsgs((m) => [...m, { role: 'assistant', content: 'Para oírle necesito la clave de Groq (el oído). Póngala en Ajustes.', error: true }])
+      return
+    }
+    setMode('listening')
+    try {
+      await ptt.current.start()
+    } catch {
+      setMode('idle')
+      setMsgs((m) => [...m, { role: 'assistant', content: 'No puedo abrir el micrófono. ¿Está conectado y permitido en Windows?', error: true }])
+    }
+  }
+  async function talkEnd() {
+    const rec = await ptt.current.stop()
+    if (!rec) return
+    setMode('transcribing')
+    const r = await window.sion.transcribe(rec.data, rec.mime)
+    if (!r.ok) {
+      setMode('idle')
+      setMsgs((m) => [...m, { role: 'assistant', content: r.error, error: true }])
+      return
+    }
+    void send([...msgsRef.current, { role: 'user', content: r.text, meta: 'por voz' }])
+  }
+  const talkRef = useRef({ talkStart, talkEnd })
+  talkRef.current = { talkStart, talkEnd }
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && e.ctrlKey && !e.repeat) {
+        e.preventDefault()
+        void talkRef.current.talkStart()
+      }
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.key === 'Control') void talkRef.current.talkEnd()
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', up as never)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', up as never)
+    }
+  }, [])
 
   function submit() {
     const t = text.trim()
@@ -129,7 +212,28 @@ function Chat({ status, onThinking, onOpenSettings, onStatus }: { status: BrainS
             )}
           </div>
         ))}
-        {busy && <div className="msg assistant typing">Pensando…</div>}
+        {mode === 'thinking' && <div className="msg assistant typing">Pensando…</div>}
+        {mode === 'transcribing' && <div className="msg user typing">Entendiendo lo que ha dicho…</div>}
+      </div>
+      <div className="talk">
+        <button
+          type="button"
+          className={mode === 'listening' ? 'hold on' : 'hold'}
+          disabled={busy}
+          onPointerDown={() => void talkStart()}
+          onPointerUp={() => void talkEnd()}
+          onPointerLeave={() => ptt.current.recording && void talkEnd()}
+        >
+          {mode === 'listening' ? 'Escuchando… suelte para enviar' : 'Mantener para hablar'}
+        </button>
+        <Wave />
+        {mode === 'speaking' ? (
+          <button type="button" className="quiet" onClick={() => stopSpeaking()}>
+            Callar
+          </button>
+        ) : (
+          <span className="hint">o Ctrl+Espacio</span>
+        )}
       </div>
       <form
         className="composer"
@@ -211,7 +315,65 @@ function ProviderCard({ p, active, onStatus }: { p: BrainStatus['providers'][num
   )
 }
 
-function Settings({ status, onStatus }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void }) {
+function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!voice) return <section className="p voicep"><div className="ph"><h2>Voz y oído</h2><span className="dim">Comprobando…</span></div></section>
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Voz y oído</h2>
+        <span className={voice.ready ? 'ok' : 'dim'}>{voice.ready ? `Voz lista (Álvaro · ${voice.detail})` : voice.detail}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Voz de S.I.O.N.</b>
+          <p>Álvaro (voz neuronal de Microsoft), un poco más grave y pausada. Necesita Internet. Se prepara una sola vez: descarga el componente edge-tts (unos pocos MB) dentro de la carpeta de S.I.O.N.</p>
+        </div>
+        <div className="vact">
+          {!voice.ready && (
+            <button
+              disabled={busy || !voice.python}
+              onClick={() => {
+                setBusy(true)
+                void window.sion.prepareVoice().then((v) => {
+                  setBusy(false)
+                  onVoice(v)
+                })
+              }}
+            >
+              {busy ? 'Preparando… (1–2 min)' : 'Preparar la voz'}
+            </button>
+          )}
+          {voice.ready && (
+            <button
+              onClick={() => {
+                setErr('')
+                void speakText('A su servicio, Señor. Esta es mi voz.', setErr)
+              }}
+            >
+              Probar la voz
+            </button>
+          )}
+          <label className="chk">
+            <input type="checkbox" checked={voice.speak} onChange={(e) => void window.sion.setSpeak(e.target.checked).then((speak) => onVoice({ ...voice, speak }))} />
+            Leer las respuestas en voz alta
+          </label>
+        </div>
+      </div>
+      {err && <div className="note err vpad">{err}</div>}
+      <div className="vrow">
+        <div>
+          <b>Oído</b>
+          <p>Mantenga pulsado «Mantener para hablar» (o Ctrl+Espacio) mientras habla. Solo se graba mientras pulsa y el audio se envía a Whisper de Groq para pasarlo a texto.</p>
+        </div>
+        <div className="vact">{voice.ears ? <span className="ok">Listo (usa su clave de Groq)</span> : <span className="dim">Necesita la clave de Groq</span>}</div>
+      </div>
+    </section>
+  )
+}
+
+function Settings({ status, onStatus, voice, onVoice }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
   if (!status) return null
   return (
     <div className="settings">
@@ -260,6 +422,7 @@ function Settings({ status, onStatus }: { status: BrainStatus | null; onStatus: 
           </li>
         </ul>
       </section>
+      <VoicePanel voice={voice} onVoice={onVoice} />
     </div>
   )
 }
@@ -268,11 +431,17 @@ function App() {
   const [tab, setTab] = useState<Tab>('centro')
   const [version, setVersion] = useState('')
   const [status, setStatus] = useState<BrainStatus | null>(null)
-  const [thinking, setThinking] = useState(false)
+  const [mode, setMode] = useState<Mode>('idle')
+  const [voice, setVoice] = useState<VoiceInfo | null>(null)
   useEffect(() => {
     void window.sion.info().then((i) => setVersion(i.version))
     void window.sion.brainStatus().then(setStatus)
+    void window.sion.voiceStatus().then(setVoice)
   }, [])
+  // el oído depende de la clave de Groq: se refresca al cambiar las claves
+  useEffect(() => {
+    if (status) void window.sion.voiceStatus().then(setVoice)
+  }, [status?.providers.map((p) => p.hint).join()])
   return (
     <div className="app">
       <header className="top">
@@ -298,11 +467,11 @@ function App() {
       </header>
       {tab === 'centro' ? (
         <main className="centro">
-          <Stage thinking={thinking} />
-          <Chat status={status} onThinking={setThinking} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
+          <Stage mode={mode} />
+          <Chat status={status} voice={voice} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
         </main>
       ) : (
-        <Settings status={status} onStatus={setStatus} />
+        <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} />
       )}
       <footer className="foot">
         <img src="./logo-godsfam.png" alt="" />

@@ -18,6 +18,15 @@ export interface BrainStatus {
 export type ChatReply =
   | { ok: true; text: string; model: string; ms: number; provider: ProviderId }
   | { ok: false; error: string; suggest?: ProviderId | null }
+export interface VoiceInfo {
+  ready: boolean
+  python: string | null
+  detail: string
+  /** leer las respuestas en voz alta */
+  speak: boolean
+  /** hay clave de Groq para el oído */
+  ears: boolean
+}
 export interface Turn {
   role: 'user' | 'assistant'
   content: string
@@ -32,7 +41,12 @@ const api = {
     ipcRenderer.invoke('brain:setKey', id, key),
   removeKey: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:removeKey', id),
   setActive: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id),
-  chat: (history: Turn[]): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history)
+  chat: (history: Turn[]): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history),
+  voiceStatus: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:status'),
+  prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
+  setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
+  speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
+  transcribe: (audio: Uint8Array, mime: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => ipcRenderer.invoke('ears:transcribe', audio, mime)
 }
 
 contextBridge.exposeInMainWorld('sion', api)

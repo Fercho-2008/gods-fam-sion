@@ -67,7 +67,7 @@ export const KEY_GUIDE: { id: ProviderId; prefix: string; steps: string[] }[] = 
     prefix: 'nvapi-',
     steps: [
       'Pulse «Sacar la clave gratuita» en la tarjeta de NVIDIA build.',
-      'Inicie sesión o cree una cuenta gratuita de NVIDIA.',
+      'Inicie sesión o cree una cuenta gratuita de NVIDIA. Si le pide un nombre de organización o cuenta, use solo minúsculas y números, sin espacios, tildes ni apóstrofos (por ejemplo: feraysion).',
       'Pulse «Generate API Key» y confirme.',
       'Copie la clave (empieza por nvapi-).',
       'Péguela en el cuadro de NVIDIA build y pulse «Comprobar y guardar».'

@@ -14,6 +14,8 @@ export const SettingsSchema = z.object({
       models: z.record(z.string(), z.string()).default({})
     })
     .prefault({}),
+  /** Leer en voz alta las respuestas. */
+  voice: z.object({ speak: z.boolean().default(true) }).prefault({}),
   /** Peticiones gastadas hoy por proveedor: { día: 'AAAA-MM-DD', n: { nvidia: 3 } } */
   usage: z.object({ day: z.string().default(''), n: z.record(z.string(), z.number()).default({}) }).prefault({})
 })

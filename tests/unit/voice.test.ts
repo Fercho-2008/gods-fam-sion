@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import { speakable, splitSentences, VOICE } from '@shared/voice'
+import { transcribe } from '../../src/main/voice/ears'
+
+describe('texto para leer en voz alta', () => {
+  it('quita formato y enlaces', () => {
+    expect(speakable('**Hola** _Señor_, mire https://ejemplo.com y [esto](http://x).')).toBe('Hola Señor, mire el enlace y esto.')
+  })
+  it('trocea en frases, junta las muy cortas y corta las larguísimas', () => {
+    expect(splitSentences('Sí. Claro. Ahora mismo lo preparo, Señor.')).toEqual(['Sí. Claro. Ahora mismo lo preparo, Señor.'])
+    const largo = 'palabra, '.repeat(60) + 'fin.'
+    const parts = splitSentences(largo, 120)
+    expect(parts.length).toBeGreaterThan(3)
+    expect(parts.every((p) => p.length <= 121)).toBe(true)
+    expect(splitSentences('¿Qué tal? Bien, gracias. ¡Estupendo!').join(' ')).toContain('¿Qué tal?')
+  })
+  it('voz elegida por el usuario: Álvaro 2', () => {
+    expect(VOICE).toEqual({ voice: 'es-ES-AlvaroNeural', rate: '-6%', pitch: '-10Hz' })
+  })
+})
+
+describe('oído (Whisper de Groq, respuestas simuladas)', () => {
+  const audio = new Uint8Array(5000)
+  it('envía el audio y devuelve el texto', async () => {
+    let body: FormData | undefined
+    const f = (async (_u: string, init: RequestInit) => {
+      body = init.body as FormData
+      return new Response(JSON.stringify({ text: ' Abre OBS, por favor. ' }), { status: 200 })
+    }) as unknown as typeof fetch
+    expect(await transcribe(audio, 'audio/webm;codecs=opus', 'k', f)).toEqual({ ok: true, text: 'Abre OBS, por favor.' })
+    expect(body!.get('language')).toBe('es')
+    expect(body!.get('model')).toBe('whisper-large-v3-turbo')
+  })
+  it('grabación vacía o frase fantasma = no entendido', async () => {
+    expect((await transcribe(new Uint8Array(10), 'audio/webm', 'k')).ok).toBe(false)
+    const f = (async () => new Response(JSON.stringify({ text: 'Subtítulos realizados por la comunidad de Amara.org' }), { status: 200 })) as unknown as typeof fetch
+    expect((await transcribe(audio, 'audio/webm', 'k', f)).ok).toBe(false)
+  })
+  it('error de clave = mensaje claro', async () => {
+    const f = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch
+    const r = await transcribe(audio, 'audio/webm', 'k', f)
+    expect(r).toMatchObject({ ok: false })
+  })
+})

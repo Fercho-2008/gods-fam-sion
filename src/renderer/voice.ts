@@ -1,0 +1,127 @@
+import { splitSentences } from '../shared/voice'
+
+/** Volumen actual (0–1) que mueve la esfera y las barras: de la voz de S.I.O.N. o del micrófono. */
+export const level = { v: 0, source: 'none' as 'none' | 'sion' | 'mic' }
+
+let ctx: AudioContext | null = null
+const audio = () => (ctx ??= new AudioContext())
+
+function meter(an: AnalyserNode, source: 'sion' | 'mic', alive: () => boolean) {
+  const buf = new Uint8Array(an.fftSize)
+  const tick = () => {
+    if (!alive()) {
+      if (level.source === source) level.v = 0
+      return
+    }
+    an.getByteTimeDomainData(buf)
+    let sum = 0
+    for (const b of buf) sum += ((b - 128) / 128) ** 2
+    level.v = Math.min(1, Math.sqrt(sum / buf.length) * 3.2)
+    level.source = source
+    setTimeout(tick, 33) // ~30 veces/s basta
+  }
+  tick()
+}
+
+// ---------- hablar ----------
+let speakToken = 0
+let current: AudioBufferSourceNode | null = null
+
+/** Para de hablar al momento (p. ej. cuando el usuario empieza a hablar). */
+export function stopSpeaking(): void {
+  speakToken++
+  try {
+    current?.stop()
+  } catch {
+    /* ya parado */
+  }
+  current = null
+}
+
+/** Lee el texto frase a frase: pide la siguiente mientras suena la actual para que no haya pausas. */
+export async function speakText(text: string, onError: (e: string) => void): Promise<void> {
+  stopSpeaking()
+  const token = speakToken
+  const parts = splitSentences(text)
+  if (!parts.length) return
+  const ac = audio()
+  if (ac.state === 'suspended') await ac.resume()
+  let next = window.sion.speak(parts[0])
+  for (let i = 0; i < parts.length; i++) {
+    const r = await next
+    if (token !== speakToken) return
+    if (i + 1 < parts.length) next = window.sion.speak(parts[i + 1])
+    if (!r.ok) return onError(r.error)
+    const buf = await ac.decodeAudioData(r.mp3.slice().buffer)
+    if (token !== speakToken) return
+    await new Promise<void>((done) => {
+      const src = ac.createBufferSource()
+      const an = ac.createAnalyser()
+      an.fftSize = 512
+      src.buffer = buf
+      src.connect(an).connect(ac.destination)
+      current = src
+      let playing = true
+      src.onended = () => {
+        playing = false
+        done()
+      }
+      meter(an, 'sion', () => playing && token === speakToken)
+      src.start()
+    })
+  }
+}
+
+// ---------- escuchar (solo mientras se pulsa) ----------
+export class PushToTalk {
+  private rec: MediaRecorder | null = null
+  private stream: MediaStream | null = null
+  private chunks: Blob[] = []
+  private on = false
+
+  get recording(): boolean {
+    return this.on
+  }
+
+  async start(): Promise<void> {
+    if (this.on) return
+    stopSpeaking()
+    this.on = true
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+    if (!this.on) return this.release() // soltó antes de que se abriera el micrófono
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
+    this.rec = new MediaRecorder(this.stream, { mimeType: mime, audioBitsPerSecond: 32000 })
+    this.chunks = []
+    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data)
+    this.rec.start(250)
+    const ac = audio()
+    const an = ac.createAnalyser()
+    an.fftSize = 512
+    ac.createMediaStreamSource(this.stream).connect(an)
+    meter(an, 'mic', () => this.on)
+  }
+
+  /** Suelta: deja de grabar, cierra el micrófono y devuelve el audio. */
+  async stop(): Promise<{ data: Uint8Array; mime: string } | null> {
+    if (!this.on) return null
+    this.on = false
+    const rec = this.rec
+    if (!rec) {
+      this.release()
+      return null
+    }
+    await new Promise<void>((res) => {
+      rec.onstop = () => res()
+      rec.stop()
+    })
+    this.release()
+    const blob = new Blob(this.chunks, { type: rec.mimeType })
+    return { data: new Uint8Array(await blob.arrayBuffer()), mime: rec.mimeType }
+  }
+
+  private release(): void {
+    this.stream?.getTracks().forEach((t) => t.stop()) // apaga el micrófono (se apaga el piloto)
+    this.stream = null
+    this.rec = null
+  }
+}

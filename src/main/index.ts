@@ -1,4 +1,7 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron'
+import { EDGE_TTS_PIN } from '@shared/voice'
+import { transcribe } from './voice/ears'
+import { Tts } from './voice/tts'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -133,6 +136,41 @@ app.whenReady().then(() => {
     if (r.ok) return { ...r, provider: id }
     // no se cambia de proveedor solo: se PROPONE otro y el usuario decide
     return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) }
+  })
+
+  // ---- voz y oído ----
+  const tts = new Tts(join(dir, 'voz'), join(app.getAppPath(), 'resources', 'voz', 'sion_voz.py'))
+  app.on('before-quit', () => tts.stop())
+  ipcMain.handle('voice:status', () => ({ ...tts.status(), speak: settings.voice.speak, ears: secrets.has('groq') }))
+  ipcMain.handle('voice:prepare', async () => {
+    const r = await tts.prepare()
+    log?.add({ action: 'voice.prepare', detail: EDGE_TTS_PIN, verdict: 'confirm', approvedBy: 'user', result: r.ready ? 'ok' : 'error', message: r.detail })
+    return { ...r, speak: settings.voice.speak, ears: secrets.has('groq') }
+  })
+  ipcMain.handle('voice:setSpeak', (_e, on: unknown) => {
+    settings.voice.speak = z.boolean().parse(on)
+    saveSettings()
+    return settings.voice.speak
+  })
+  ipcMain.handle('voice:speak', async (_e, textRaw: unknown) => {
+    const r = await tts.speak(z.string().min(1).max(1000).parse(textRaw))
+    return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3) } : r
+  })
+  ipcMain.handle('ears:transcribe', async (_e, audioRaw: unknown, mimeRaw: unknown) => {
+    const audio = z.instanceof(Uint8Array).parse(audioRaw)
+    if (audio.byteLength > 20 * 1024 * 1024) return { ok: false, error: 'Grabación demasiado larga.' }
+    const key = secrets.get('groq')
+    if (!key) return { ok: false, error: 'El oído usa Groq: ponga su clave de Groq en Ajustes.' }
+    settings = countRequest(settings, 'groq')
+    saveSettings()
+    return transcribe(audio, z.string().max(80).parse(mimeRaw), key)
+  })
+
+  // micrófono: solo audio y solo para la propia ventana (se graba mientras el usuario pulsa «Hablar»)
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const own = wc === win?.webContents
+    const audioOnly = permission === 'media' && 'mediaTypes' in details && (details.mediaTypes ?? []).every((t) => t === 'audio')
+    cb(own && audioOnly)
   })
 
   createWindow()
