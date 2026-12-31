@@ -10,6 +10,7 @@ import { extname, join } from 'node:path'
 import { SITES, type Command, type FileType, type SettingsPage, type Where } from '@shared/commands'
 import type { CmdReply, Guarded } from './commands'
 import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile } from './files'
+import { researchAnswer } from './websearch'
 
 export interface ActionDeps {
   dirs: Record<Exclude<Where, 'todo'>, string>
@@ -282,6 +283,12 @@ export function makeActions(d: ActionDeps) {
         return { handled: true, ok: true, say: await info(cmd.what) }
       case 'web':
         return web(cmd, guarded)
+      case 'research':
+        // la pregunta va al buscador (DuckDuckGo) y las páginas al cerebro: lo pidió el usuario («que lo busque en internet»)
+        return guarded('web.research', cmd.query, '', async () => {
+          const r = await researchAnswer(cmd.query, d.ask)
+          return { ok: r.ok, say: r.say }
+        })
       case 'lock':
         return guarded('system.lock', '', '', async () => {
           spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref()

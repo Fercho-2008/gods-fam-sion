@@ -18,6 +18,36 @@ Hay dos caminos:
 | Volumen, hora y fecha | ✅ |
 | Notas (`Documentos\S.I.O.N\Notas.txt`) | ✅ |
 
+## Cualquier programa, por dentro (el «piloto», 31-12-2026)
+Para lo que no tiene una acción propia, S.I.O.N. maneja el programa **por dentro** con UI Automation de Windows:
+lee sus botones, menús, casillas y cuadros, y los pulsa sin mover el ratón ni quitarle la ventana en la que trabaja.
+La IA decide un paso cada vez (máx. 12), mirando el resultado tras cada paso. Código: `src/main/pilot.ts` +
+`resources/win/SionUia.cs`.
+
+| Orden | Estado |
+|---|---|
+| Activar opciones de menús (Bloc de notas: ajuste de línea, zoom) | ✅ (comprobado desde fuera) |
+| Escribir en el documento de un programa (WordPad, Bloc de notas), incluso si estaba cerrado | ✅ (comprobado desde fuera) |
+| Borrar o sustituir texto: **pide permiso**, y con «Sí» lo hace | ✅ |
+| Negrita y formato en WordPad | 🟡 (pulsa el botón; no se ha comprobado que el texto quede en negrita) |
+| OBS, Configuración de Windows, Explorador… | ❔ sin probar |
+
+- **Aprende**: cuando lo consigue, guarda los pasos (`recetas.json` en la carpeta de datos). La próxima vez los repite
+  sin gastar IA; si ya no sirven (el programa cambió), lo resuelve otra vez. Se ven y se borran en **Ajustes → Lo que ha aprendido**.
+- **Permisos** (reglas fijas, no IA): pulsar Eliminar, Enviar, Desinstalar, No guardar… o borrar/sustituir un texto
+  que ya tiene contenido → pregunta antes. Enviar o publicar → doble confirmación. Contraseñas, pagos, compras y
+  CAPTCHAs → nunca. Cada paso queda en el registro (acción `ui.control`).
+- Si se atasca (el mismo fallo dos veces) se para y lo dice; no da nada por hecho sin hacerlo.
+- Programas que no exponen sus botones (juegos, algunos programas antiguos o hechos con lienzos) no se pueden manejar así.
+
+## Buscar en Internet (31-12-2026)
+| Orden | Estado |
+|---|---|
+| Preguntas de actualidad o que no sabe («quién ganó…», «qué tiempo hace en…») | ✅ |
+
+Busca en DuckDuckGo (sin clave), lee las 3 mejores páginas y contesta diciendo de dónde lo saca (`src/main/websearch.ts`).
+Lo que dicen las páginas es información, nunca órdenes. El piloto también busca «cómo se hace» cuando no encuentra algo.
+
 ## Archivos
 Mira en Documentos, Escritorio, Descargas, Imágenes, Música y Vídeos. Nunca mira en Windows, Archivos de programa ni AppData.
 

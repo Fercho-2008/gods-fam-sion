@@ -30,6 +30,10 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'media.control': { id: 'media.control', level: 'free', label: 'Controlar lo que suena en el navegador (volumen, pausa, siguiente)' },
   'godsfam.control': { id: 'godsfam.control', level: 'free', label: 'Manejar GOD\'S FAM en este ordenador (proyectar, diapositivas, servicio)' },
   'web.open': { id: 'web.open', level: 'free', label: 'Abrir una página o poner un vídeo en el navegador' },
+  'web.research': { id: 'web.research', level: 'free', label: 'Buscar en Internet y contestar con las fuentes' },
+  'ui.control': { id: 'ui.control', level: 'free', label: 'Manejar un programa por dentro (pulsar sus botones y menús, sin usar el ratón)' },
+  'ui.risky': { id: 'ui.risky', level: 'ask', label: 'Hacer algo delicado dentro de un programa (borrar, desinstalar, cambiar ajustes, cerrar sin guardar…)' },
+  'ui.send': { id: 'ui.send', level: 'double', label: 'Enviar o publicar algo desde un programa (mensajes, correos, publicaciones)' },
   // leer o mirar envía el contenido al cerebro online: la primera vez se pregunta
   'files.read': { id: 'files.read', level: 'learned', label: 'Leer un archivo (se envía su texto al cerebro)' },
   'image.look': { id: 'image.look', level: 'learned', label: 'Mirar una imagen (se envía al cerebro)' },

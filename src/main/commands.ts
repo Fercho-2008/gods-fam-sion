@@ -12,6 +12,7 @@ import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
+import type { Pilot } from './pilot'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
@@ -35,9 +36,12 @@ interface Deps {
   tasks?: TaskBoard
   /** GOD'S FAM en este ordenador (por su control remoto) */
   gf?: GodsFam
+  /** El piloto: hace cosas dentro de cualquier programa, por dentro, y aprende recetas. */
+  pilot?: Pilot
 }
 
-const pending = new Map<string, { run: () => Promise<{ ok: boolean; say: string }>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[]; task?: { id: string; i: number } }>()
+type RunOut = { ok: boolean; say: string; confirm?: { id: string; question: string } }
+const pending = new Map<string, { run: () => Promise<RunOut>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[]; task?: { id: string; i: number } }>()
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -152,6 +156,56 @@ export function makeCommands(d: Deps) {
         record('system.status', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', '')
         const say = { up: 'Subo el volumen.', down: 'Bajo el volumen.', mute: 'Sonido silenciado.', unmute: 'Sonido activado.', set: `Volumen al ${cmd.value} %.` }[cmd.op]
         return { handled: true, ok: true, say }
+      }
+      case 'ui': {
+        const pilot = d.pilot
+        if (!pilot) return { handled: true, ok: false, say: 'Todavía no sé manejar programas por dentro en este ordenador.' }
+        const v = decide({ action: 'ui.control' }, { approved: new Set(d.approved()) })
+        if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+        // la ventana del programa (si no está abierto, se abre y se espera a que salga)
+        const entry = findApp(cmd.app)
+        const proc = entry ? await procOf(entry) : null
+        let w = await locate(cmd.app, entry, proc)
+        let opened = ''
+        if (!w) {
+          if (!entry) return { handled: true, ok: false, say: `No encuentro el programa «${cmd.app}» en este ordenador.` }
+          const o = await run({ kind: 'open', app: cmd.app })
+          if (o.handled && 'ok' in o && !o.ok) return o
+          w = (await launched.get(appKey(entry.name))?.win) ?? (await waitWindow(cmd.app, proc, d.ownPids()))
+          if (!w) return { handled: true, ok: false, say: `He abierto ${entry.name}, pero su ventana no ha salido a tiempo. Pídamelo otra vez en unos segundos.` }
+          opened = `Abro ${entry.name}. `
+          await sleep(1200) // que termine de dibujarse
+        }
+        const name = entry?.name ?? w.title
+        const pr = proc ?? w.proc.toLowerCase()
+        const go = async (confirmed: boolean): Promise<RunOut> => {
+          const r = await pilot.run(w!.h, name, pr, cmd.goal, confirmed || !!cmd.confirmed)
+          if (r.needs && !confirmed) return ask(r.needs, r.say)
+          return { ok: r.ok, say: opened + r.say }
+        }
+        // pulsar algo delicado: siempre con permiso; enviar o publicar, con doble confirmación (decisión del usuario)
+        const ask = (what: string, intro: string): RunOut => {
+          const send = /enviar|send|publicar|publish|post|compartir|tuitear/i.test(what)
+          const id = randomUUID()
+          const detail = `${name}: ${cmd.goal} → «${what}»`
+          const first = `${opened}${intro} ¿Lo hago?`
+          pending.set(id, {
+            run: async () => {
+              if (!send) return go(true)
+              const id2 = randomUUID()
+              pending.set(id2, { run: () => go(true), key: 'ui.send', action: 'ui.send', detail, at: Date.now() })
+              return { ok: true, say: '', confirm: { id: id2, question: `Segunda confirmación: ¿seguro que quiere que lo haga (${what} en ${name})? Después no se puede deshacer.` } }
+            },
+            key: send ? 'ui.send' : 'ui.risky',
+            action: send ? 'ui.send' : 'ui.risky',
+            detail,
+            at: Date.now()
+          })
+          return { ok: false, say: first, confirm: { id, question: first } }
+        }
+        const out = await go(false)
+        record('ui.control', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', out.ok ? 'ok' : 'error', out.say.slice(0, 200))
+        return out.confirm ? { handled: true, confirm: out.confirm } : { handled: true, ok: out.ok, say: out.say }
       }
       case 'gf': {
         const gf = d.gf
@@ -414,6 +468,8 @@ export function makeCommands(d: Deps) {
     if (remember) d.remember(p.key)
     if (p.task) tb?.step(p.task.id, p.task.i, 'running')
     const r = await p.run()
+    // doble confirmación: el «sí» lleva a la segunda pregunta
+    if (r.confirm) return { handled: true, confirm: r.confirm }
     d.log()?.add({ action: p.action, detail: p.detail, verdict: 'confirm', approvedBy: 'user', result: r.ok ? 'ok' : 'error', message: remember ? 'no volver a preguntar' : '' })
     if (p.task) tb?.step(p.task.id, p.task.i, r.ok ? 'done' : 'error', r.say)
     if (r.ok && p.then?.length) return runMany(p.then, [r.say], '', p.task ? { id: p.task.id, from: p.task.i + 1 } : undefined)

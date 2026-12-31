@@ -31,6 +31,10 @@ export type Command =
   | { kind: 'media'; op: MediaOp; value?: number; auto?: boolean }
   /** Orden para GOD'S FAM (versículos, canciones, diapositivas…). status = contar qué hay. soft = si no está instalado, que conteste el cerebro. */
   | { kind: 'gf'; text: string; op?: 'status'; soft?: boolean }
+  /** Buscar en Internet y contestar con las fuentes. */
+  | { kind: 'research'; query: string }
+  /** Hacer algo DENTRO de un programa (el piloto pulsa sus botones por dentro y aprende cómo). confirmed = el usuario ya dio permiso para lo delicado. */
+  | { kind: 'ui'; app: string; goal: string; confirmed?: boolean }
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
 export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
@@ -72,13 +76,15 @@ const PAGE_WORDS: [RegExp, SettingsPage][] = [
 
 /** Catálogo que se le enseña al cerebro (cerrado: lo que no esté aquí, no se hace). */
 export const ACTION_CATALOG = [
-  'Programas: {"kind":"open","app":"<programa>","place":"left|right|max|min|other-screen"(opcional)} · {"kind":"close","app":"…"} · {"kind":"place","app":"…","place":"left|right|max|min|restore|other-screen"} · {"kind":"type","app":"…","text":"…"} (escribe en ese programa, ya abierto o abierto antes en el plan).',
+  'Programas: {"kind":"open","app":"<programa>","place":"left|right|max|min|other-screen"(opcional)} · {"kind":"close","app":"…"} · {"kind":"place","app":"…","place":"left|right|max|min|restore|other-screen"} · {"kind":"type","app":"…","text":"…"} (AÑADE texto escrito en ese programa, ya abierto o abierto antes en el plan; para borrar, cambiar o seleccionar lo que ya hay dentro, usa ui).',
   'Archivos (solo en las carpetas del usuario): {"kind":"find","name":"palabras del nombre"(opcional),"type":"pdf|imagen|documento|hoja|presentacion|video|audio|texto|cualquiera"(opcional),"where":"documentos|escritorio|descargas|imagenes|musica|videos|todo"(opcional),"recent":true(opcional, los últimos)} buscar y decir cuáles hay · {"kind":"openFile","name":"…","type":…,"where":…} abrir el que mejor encaje · {"kind":"openFolder","where":"…"} abrir la carpeta · {"kind":"read","name":"…","type":…,"where":…,"question":"qué quiere saber"(opcional)} leer un PDF/Word/texto y contestar o resumir · {"kind":"newFolder","name":"…","where":"…"} crear carpeta. openFile y read buscan SOLOS (sin name y con "recent":true, el último): para «léeme», «resume» o «abre el último…» usa SOLO openFile o read, nunca find antes.',
   'Ver: {"kind":"look","target":"screen|file","name":"…"(si es archivo),"where":…,"question":"…"(opcional)} mirar la pantalla o una imagen y decir qué hay.',
   'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
   'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra; úsalo para CUALQUIER petición de poner música o canciones (de un artista, un estilo…), nunca search (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página. Si dice con qué navegador («en Brave», «con Chrome»), añade "browser":"brave|chrome|edge|firefox|opera".',
   'Lo que suena en el navegador (YouTube): {"kind":"media","op":"up|down|set|mute|unmute|pause|play|next|prev","value":0-100 (con set)} sube/baja el volumen del vídeo, lo silencia, lo pausa, lo reanuda o pasa al siguiente. Si el usuario nombra un vídeo, una canción, un título, la música o YouTube, usa SIEMPRE media, NUNCA volume (volume es el de todo Windows y solo para «el volumen del PC/general»). «Sube/baja» sin número = op up/down, nunca set al máximo.',
   'GOD\'S FAM (el programa de proyección de la iglesia, en este PC): {"kind":"gf","text":"la orden en español, tal cual"} lo hace el asistente de GOD\'S FAM: proyectar versículos («proyecta Juan 3:16»), poner canciones de su biblioteca, pasar diapositivas, negro/blanco/logo, preparar el servicio, fondos, alertas, temporizadores, escenas de OBS, el CHECK («haz el check»: comprueba equipos, cámaras, vídeos y Biblias)… · {"kind":"gf","op":"status","text":"…"} contar qué hay en directo y en el servicio. Si habla de proyectar, la pantalla de la iglesia, diapositivas, el servicio o el culto, usa gf (no web ni media).',
+  'Saber cosas de Internet: {"kind":"research","query":"la pregunta, con las palabras clave"} busca en Internet, lee las mejores páginas y contesta diciendo de dónde lo saca. Úsalo SIEMPRE que la respuesta dependa de datos actuales o que no sepas seguro (noticias, resultados, el tiempo, horarios, precios, fechas recientes, «quién es», versiones de programas, cómo se hace algo en un programa concreto). No inventes datos: búscalos.',
+  'Cualquier programa: {"kind":"ui","app":"<programa>","goal":"lo que hay que conseguir dentro de él, en una frase clara"} S.I.O.N. lo hace él mismo DENTRO del programa pulsando sus botones, menús y casillas por dentro (sin el ratón del usuario, que puede seguir trabajando) y aprende cómo para la próxima. Úsalo para cualquier cosa que se haga en un programa y que no tenga otra acción del catálogo (OBS, Word, Excel, la Configuración de Windows, el Explorador, programas de música o fotos, el navegador…). Si el programa no está abierto, se abre solo. Ejemplos: «en OBS cambia a la escena Predicación» → ui app obs goal cambiar a la escena Predicación; «activa el ajuste de línea en el bloc de notas» → ui app bloc de notas goal activar Formato > Ajuste de línea.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
 
@@ -107,7 +113,10 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('lock') }),
   z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional(), browser: z.enum(BROWSER_IDS).optional() }),
   z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional(), auto: z.boolean().optional() }),
-  z.object({ kind: z.literal('gf'), text: S.max(300), op: z.literal('status').optional(), soft: z.boolean().optional() })
+  z.object({ kind: z.literal('gf'), text: S.max(300), op: z.literal('status').optional(), soft: z.boolean().optional() }),
+  z.object({ kind: z.literal('research'), query: S.max(300) }),
+  // confirmed NO lo puede poner el cerebro: solo lo pone el programa cuando el usuario dice «sí»
+  z.object({ kind: z.literal('ui'), app: S.max(80), goal: S.max(400) })
 ])
 
 /**

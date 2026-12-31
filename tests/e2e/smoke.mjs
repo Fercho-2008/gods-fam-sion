@@ -29,6 +29,7 @@ try {
   await page.waitForSelector('.voicep .vrow')
   check(await page.isVisible('.voicep >> text=Voz de S.I.O.N.'), 'Ajustes: apartado de voz y oído')
   check(await page.isVisible('.voicep >> text=Necesita la clave de Groq'), 'sin clave de Groq el oído avisa')
+  check(await page.isVisible('h2:has-text("Lo que ha aprendido")') && (await page.isVisible('text=Nada todavía')), 'Ajustes: lo que ha aprendido (vacío)')
   check(await page.isChecked('.voicep >> text=Mostrar esfera y tinte >> input'), 'esfera y tinte activados por defecto')
   if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT.replace(/\.png$/, '-ajustes.png'), fullPage: true })
   await page.click('.tabs button[title="Centro de mando"]')

@@ -49,6 +49,8 @@ export function stepLabel(c: Command): string {
     case 'info': return `Consultar ${INFO_TEXT[c.what]}`
     case 'newFolder': return `Crear la carpeta ${q(c.name)}`
     case 'lock': return 'Bloquear el ordenador'
+    case 'research': return `Buscar en Internet: ${q(c.query)}`
+    case 'ui': return `${cap(c.app)}: ${c.goal}`
   }
 }
 const SETTING_TEXT: Record<string, string> = { modoOscuro: 'el modo oscuro', luzNocturna: 'la luz nocturna', brillo: 'el brillo', wifi: 'el wifi', bluetooth: 'el Bluetooth', noMolestar: '«No molestar»' }

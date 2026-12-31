@@ -48,6 +48,8 @@ export interface VoiceInfo {
   rate?: number
   pitch?: number
 }
+/** Lo que S.I.O.N. ha aprendido a hacer dentro de un programa (Ajustes > Lo que ha aprendido). */
+export interface RecipeInfo { key: string; app: string; goal: string; steps: { act: string; n: string; t: string; text?: string }[]; uses: number; at: string }
 export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 export interface OrbSettings {
   show: boolean
@@ -107,6 +109,8 @@ const api = {
   humor: (): Promise<string> => ipcRenderer.invoke('humor:get'),
   setHumor: (l: string): Promise<string> => ipcRenderer.invoke('humor:set', l),
   humorGf: (on?: boolean): Promise<boolean> => ipcRenderer.invoke('humor:gf', on),
+  recipes: (): Promise<RecipeInfo[]> => ipcRenderer.invoke('recipes:list'),
+  removeRecipe: (key: string): Promise<RecipeInfo[]> => ipcRenderer.invoke('recipes:remove', key),
   audio: (): Promise<AudioDevices> => ipcRenderer.invoke('audio:get'),
   setAudio: (a: AudioDevices): Promise<AudioDevices> => ipcRenderer.invoke('audio:set', a),
   updateState: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:get'),

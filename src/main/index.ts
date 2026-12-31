@@ -19,13 +19,15 @@ import { z } from 'zod'
 import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimsAction, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
-import { chat, checkKey, vision, VISION_MODELS, type Quota } from './brain'
+import { chat, checkKey, complete, vision, VISION_MODELS, type Quota } from './brain'
 import { dataDir, resDir } from './paths'
 import { Updater } from './updater'
 import { SecretStore } from './secrets'
 import { VERSION } from './version'
 import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
+import { Pilot } from './pilot'
+import { readPage, search } from './websearch'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
 // ya hay un S.I.O.N. abierto: este se cierra AL MOMENTO (app.quit() dejaba seguir el arranque y fallaba)
@@ -276,7 +278,7 @@ app.whenReady().then(() => {
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
-      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf'].includes(a.kind))
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'ui'].includes(a.kind))
       const intro = results ? '' : p.say
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
@@ -471,8 +473,36 @@ app.whenReady().then(() => {
       }
     }
   })
+  // ---- piloto: manejar cualquier programa por dentro y aprender recetas ----
+  const pilot = new Pilot({
+    think: async (system, user) => {
+      const id = settings.brain.active
+      const key = secrets.get(id)
+      const model = settings.brain.models[id]
+      if (!key || !model) return null
+      settings = countRequest(settings, id)
+      saveSettings()
+      const r = await complete(id, key, model, system, user)
+      if (r.quota) quotas[id] = r.quota
+      return r.ok ? r.text : null
+    },
+    // cuando se atasca: qué dice Internet de cómo se hace (resúmenes + el primer resultado)
+    howTo: async (q) => {
+      const hits = await search(q)
+      const first = hits[0] ? await readPage(hits[0].url, fetch, 1200).catch(() => '') : ''
+      return [...hits.slice(0, 4).map((h) => `- ${h.title}: ${h.snippet}`), first ? `Primer resultado: ${first}` : ''].join('\n')
+    },
+    recipesFile: join(dir, 'recetas.json'),
+    log: (detail, ok, message) => (process.env.SION_PILOT_DEBUG && console.log('[piloto]', detail, ok, message), log?.add({ action: 'ui.control', detail: detail.slice(0, 200), verdict: 'allow', approvedBy: 'auto', result: ok ? 'ok' : 'error', message: message.slice(0, 1500) }))
+  })
+  ipcMain.handle('recipes:list', () => pilot.list())
+  ipcMain.handle('recipes:remove', (_e, k: unknown) => {
+    pilot.remove(z.string().max(600).parse(k))
+    return pilot.list()
+  })
   const commands = makeCommands({
     gf,
+    pilot,
     extra: actions,
     notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,

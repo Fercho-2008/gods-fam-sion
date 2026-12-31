@@ -5,6 +5,7 @@
  *   Cada orden lanza un PowerShell corto (~0,5 s) que termina al acabar: en reposo no queda nada abierto.
  */
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { BUILTIN_APPS, matchScore, type Place } from '@shared/commands'
@@ -84,20 +85,28 @@ export function findApp(query: string, apps = listApps()): AppEntry | null {
 // ---- ayudante de ventanas ----
 let dataDir = ''
 let srcFile = ''
+let uiaFile = ''
 export function initApps(data: string, resources: string): void {
   dataDir = data
   srcFile = join(resources, 'win', 'SionWin.cs')
+  uiaFile = join(resources, 'win', 'SionUia.cs')
 }
+/** .dll con huella del código en el nombre: se recompila solo cuando el código cambia */
+const dllFor = (src: string, base: string) => join(dataDir, 'bin', `${base}-${createHash('sha1').update(readFileSync(src)).digest('hex').slice(0, 10)}.dll`)
 
-function psScript(): string {
-  const dll = join(dataDir, 'bin', 'SionWin.dll')
-  // el .dll se recompila si el código cambia (huella en el nombre)
-  const sig = readFileSync(srcFile).length.toString(36)
-  const dllV = dll.replace(/\.dll$/, `-${sig}.dll`)
-  return `$ErrorActionPreference='Stop'
+function psScript(ui = false): string {
+  const dllV = dllFor(srcFile, 'SionWin')
+  // manejar programas por dentro (UI Automation): solo se carga cuando hace falta
+  const uia = ui ? dllFor(uiaFile, 'SionUia') : ''
+  const uiaLoad = ui
+    ? `if (-not (Test-Path '${uia.replace(/'/g, "''")}')) { Add-Type -Path '${uiaFile.replace(/'/g, "''")}' -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase -OutputAssembly '${uia.replace(/'/g, "''")}' -OutputType Library }`+'\n'+`Add-Type -Path '${uia.replace(/'/g, "''")}'`
+    : ''
+  return `[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$ErrorActionPreference='Stop'
 $dll = '${dllV.replace(/'/g, "''")}'
 if (-not (Test-Path $dll)) { Add-Type -Path '${srcFile.replace(/'/g, "''")}' -ReferencedAssemblies System.Windows.Forms,System.Drawing -OutputAssembly $dll -OutputType Library }
 Add-Type -Path $dll
+${uiaLoad}
 $a = $env:SION_ARGS | ConvertFrom-Json
 switch ($a.op) {
   'list' { [SionWin]::List() }
@@ -111,12 +120,14 @@ switch ($a.op) {
   'type' { [SionWin]::Type([long]$a.h, [string]$a.text) }
   'startapps' { Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress }
   'target' { (New-Object -ComObject WScript.Shell).CreateShortcut([string]$a.path).TargetPath }
+  'uisnap' { [SionUia]::Snapshot([long]$a.h) }
+  'uiact' { [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text) }
 }`
 }
 
 function helper(args: Record<string, unknown>): Promise<string> {
   mkdirSync(join(dataDir, 'bin'), { recursive: true })
-  const enc = Buffer.from(psScript(), 'utf16le').toString('base64')
+  const enc = Buffer.from(psScript(String(args.op).startsWith('ui')), 'utf16le').toString('base64')
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
@@ -140,6 +151,17 @@ export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, 
 export const setAppVolume = async (procs: string[], vop: string, value = 0): Promise<{ found: number; level: number; muted: boolean }> => JSON.parse(await helper({ op: 'appvolume', procs: procs.join(','), vop, value }))
 export const mediaKey = (key: 'pause' | 'play' | 'next' | 'prev') => helper({ op: 'mediakey', key })
 export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, keys })
+
+/** Un elemento de un programa tal como lo ve UI Automation (botón, menú, casilla, cuadro de texto…). */
+export interface UiEl { i: number; t: string; n: string; a: string; p: string; v: string; s: string; en: boolean; /** dentro de (grupo con nombre) */ g?: string; /** tamaño «ancho x alto» */ z?: string }
+/** Lo que hay dentro de las ventanas del programa (sin mover el ratón ni quitarle el foco a nadie). */
+export async function uiSnapshot(h: number): Promise<UiEl[]> {
+  const out = await helper({ op: 'uisnap', h })
+  return out ? (JSON.parse(out) as UiEl[]) : []
+}
+/** Pulsa, escribe, marca, elige o despliega un elemento por dentro. Devuelve «ok» o por qué no se pudo. */
+export const uiAct = (h: number, el: Pick<UiEl, 'i' | 'n' | 't'>, act: 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse', text = '') =>
+  helper({ op: 'uiact', h, i: el.i, name: el.n, type: el.t, act, text })
 
 const LAUNCHERS = new Set(['powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'conhost', 'explorer', 'rundll32', 'mshta', 'node', 'npm'])
 

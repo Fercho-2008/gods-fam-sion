@@ -73,6 +73,26 @@ export async function chat(id: ProviderId, key: string, model: string, history: 
 }
 
 /**
+ * Pregunta «en bruto» (sin la personalidad de S.I.O.N. ni el historial): para tareas internas como el piloto, que
+ * necesita respuestas cortas en JSON y gastar pocos tokens. Temperatura baja: decide, no conversa.
+ */
+export async function complete(id: ProviderId, key: string, model: string, system: string, user: string, f: Fetch = fetch): Promise<BrainResult> {
+  const p = PROVIDERS[id]
+  const t0 = Date.now()
+  try {
+    const extra = /nemotron/i.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}
+    const r = await call(`${p.base}/chat/completions`, key, { method: 'POST', body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: 400, ...extra }) }, f)
+    const quota = readQuota(r.headers)
+    if (!r.ok) return { ok: false, error: brainError(r.status, p.name), status: r.status, quota, detail: (await r.text().catch(() => '')).slice(0, 300) }
+    const j = (await r.json()) as { choices?: { message?: { content?: string | null } }[] }
+    const text = (j.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+    return text ? { ok: true, text, model, ms: Date.now() - t0, quota } : { ok: false, error: `${p.name} devolvió una respuesta vacía.`, status: 200 }
+  } catch (e) {
+    return { ok: false, error: brainError(0, p.name), status: 0, detail: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
  * Modelos que pueden VER imágenes (gratis), por proveedor. Se prueba en este orden y se usa el primero con clave.
  * Probado de verdad el 31-12-2026 con una imagen con texto: Gemini Flash ✅; en Groq, Qwen 3.8 ✅ (0,8 s; Llama 4 ya
  * no existe allí); en NVIDIA, Nemotron 3.5 VL responde a veces «filtro de contenido no disponible» (por eso va el último).

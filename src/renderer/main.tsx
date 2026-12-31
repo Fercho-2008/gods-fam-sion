@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, QuickAction, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
@@ -129,6 +129,59 @@ function UpdatePanel({ version }: { version: string }) {
 
 const HUMOR_LABEL: Record<string, string> = { nada: 'Sin humor (serio)', poco: 'Poco (de vez en cuando)', normal: 'Normal (la mitad de las veces)', mucho: 'Mucho (casi siempre)' }
 /** Humor de S.I.O.N. y forma de hablar (velocidad y tono de la voz). */
+const ACT_TEXT: Record<string, string> = { click: 'Pulsar', type: 'Escribir en', toggle: 'Marcar', select: 'Elegir', expand: 'Abrir', collapse: 'Cerrar' }
+
+/** Lo que S.I.O.N. ha aprendido a hacer dentro de los programas: se puede revisar y borrar. */
+function RecipesPanel() {
+  const [list, setList] = useState<RecipeInfo[] | null>(null)
+  const [open, setOpen] = useState('')
+  useEffect(() => void window.sion.recipes().then(setList), [])
+  if (!list) return null
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Lo que ha aprendido</h2>
+        <span className="ok">{list.length ? `${list.length} ${list.length === 1 ? 'tarea' : 'tareas'}` : 'Nada todavía'}</span>
+      </header>
+      <p className="hint">
+        Cuando S.I.O.N. consigue hacer algo dentro de un programa (pulsando sus botones por dentro, sin usar su ratón), guarda los pasos. La próxima vez lo hace
+        directamente. Si un paso ya no sirve, lo vuelve a resolver solo. Borre lo que no quiera que repita.
+      </p>
+      {!list.length && <p className="hint">Pídale algo en un programa, por ejemplo «en el bloc de notas activa el ajuste de línea».</p>}
+      {list.map((r) => (
+        <div className="vrow" key={r.key}>
+          <div>
+            <b>
+              {r.app}: {r.goal}
+            </b>
+            <p>
+              {r.steps.length} {r.steps.length === 1 ? 'paso' : 'pasos'} · usada {r.uses} {r.uses === 1 ? 'vez' : 'veces'} · {new Date(r.at).toLocaleDateString('es-ES')}
+              {' · '}
+              <a href="#" onClick={(e) => (e.preventDefault(), setOpen(open === r.key ? '' : r.key))}>
+                {open === r.key ? 'ocultar pasos' : 'ver pasos'}
+              </a>
+            </p>
+            {open === r.key && (
+              <ol className="rsteps">
+                {r.steps.map((s, k) => (
+                  <li key={k}>
+                    {ACT_TEXT[s.act] ?? s.act} «{s.n || s.t}»{s.text !== undefined ? `: «${s.text}»` : ''}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+          <div className="vact">
+            <button className="ghost" onClick={() => void window.sion.removeRecipe(r.key).then(setList)}>
+              Olvidar
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function HumorPanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
   const [level, setLevel] = useState<string | null>(null)
   const [err, setErr] = useState('')
@@ -526,7 +579,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       return
     } else {
       onError()
-      setMsgs([...history, { role: 'assistant', content: tried ? ` ()` : r.error, error: true, suggest: r.suggest }])
+      setMsgs([...history, { role: 'assistant', content: tried ? `${tried} (${r.error})` : r.error, error: true, suggest: r.suggest }])
     }
     setMode('idle')
     void window.sion.brainStatus().then(onStatus)
@@ -1051,6 +1104,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
       <HumorPanel voice={voice} onVoice={onVoice} />
+      <RecipesPanel />
       <BrowserPanel />
       <UpdatePanel version={version} />
       {wake && (
