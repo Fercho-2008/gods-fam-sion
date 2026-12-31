@@ -862,6 +862,7 @@ function App() {
   const [voice, setVoice] = useState<VoiceInfo | null>(null)
   const [orb, setOrb] = useState<OrbSettings | null>(null)
   ui.light = !!orb?.light
+  document.documentElement.classList.toggle('light', ui.light)
   const [focused, setFocused] = useState(document.hasFocus())
   const [orbLabel, setOrbLabel] = useState('')
   const [wakeSt, setWakeSt] = useState<{ enabled: boolean; model: boolean } | null>(null)

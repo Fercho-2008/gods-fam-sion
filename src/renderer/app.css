@@ -333,3 +333,42 @@ button.rm { margin-left: auto; padding: 7px 10px !important; font-size: 12px }
 @media (max-width: 1150px) { button.stopb { letter-spacing: .02em !important; font-size: 12px } }
 .orbgrid .labelpick { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; color: var(--txt) }
 .labelpick select { padding: 6px 8px; background: rgba(0, 0, 0, .45); color: var(--txt); border: 1px solid rgba(var(--a), .35); font: inherit }
+
+/* ========== Estilo «Mac futurista» (versión C elegida por el usuario el 31-12-2026): esquinas de 20 px, más dorado y cristal ========== */
+:root { --r: 20px; --rs: calc(20px * .65) }
+/* fondo: cuadrícula fina roja con líneas doradas cada 4 casillas (fija: no gasta al animar) */
+body { background-image: radial-gradient(ellipse at 50% 38%, rgba(var(--a), .12), transparent 58%), radial-gradient(ellipse at 85% 0%, rgba(var(--g), .07), transparent 45%),
+  linear-gradient(rgba(var(--g), .055) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--g), .055) 1px, transparent 1px),
+  linear-gradient(rgba(var(--a), .05) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--a), .05) 1px, transparent 1px) !important;
+  background-size: auto, auto, 128px 128px, 128px 128px, 32px 32px, 32px 32px !important }
+.p, .top { border-radius: var(--r) !important; border: 1px solid rgba(var(--g), .2) !important;
+  background: linear-gradient(180deg, rgba(38, 16, 16, .82), rgba(14, 9, 11, .9)) !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 225, 170, .09) !important }
+.p::before { width: auto !important; height: 1px !important; left: 18% !important; right: 18% !important; top: -1px !important; border: 0 !important;
+  background: linear-gradient(90deg, transparent, rgba(var(--g), .85), transparent) !important }
+.p::after { display: none !important }
+.ph h2 { letter-spacing: .03em !important; text-transform: none !important; font-size: 14.5px !important; font-weight: 600 !important }
+.ph h2 svg { color: rgb(var(--g)) !important }
+.ph { border-color: rgba(var(--g), .12) !important }
+.tabs { padding: 4px; border-radius: calc(var(--rs) + 4px); background: rgba(0, 0, 0, .35); border: 1px solid rgba(var(--g), .14) }
+.tabs button { border-radius: var(--rs) !important; text-transform: none !important; letter-spacing: .02em !important; font-size: 13px !important }
+.tabs button.on { background: linear-gradient(180deg, rgba(var(--g), .3), rgba(var(--g), .1)) !important; border: 1px solid rgba(var(--g), .65) !important; color: #fff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 190, .3), 0 0 16px rgba(var(--g), .18) !important }
+.tabs button.on::after, .tabs button.on::before { display: none !important }
+button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile) { border-radius: var(--rs) !important }
+.qbtn { border-radius: var(--rs) !important; border-color: rgba(var(--g), .35) !important; text-transform: none !important; letter-spacing: .01em !important; font-size: 13.5px !important;
+  background: linear-gradient(180deg, rgba(var(--g), .1), rgba(var(--a), .05)) !important }
+.qbtn:hover:not(:disabled) { border-color: rgb(var(--g)) !important; box-shadow: 0 0 14px rgba(var(--g), .22) !important }
+.msg { border-radius: var(--rs) !important }
+.msg.user { border-color: rgba(var(--g), .55) !important }
+.composer { border-radius: var(--rs) !important; overflow: hidden; border-color: rgba(var(--g), .3) !important }
+.talkline { border-color: rgba(var(--g), .4) !important }
+.talkline .tl { text-transform: none !important; letter-spacing: .04em !important; font-size: 15px !important }
+.bar { border-radius: 99px } .bar i { border-radius: 99px; background: linear-gradient(90deg, var(--okc), #8fe6ad) !important }
+.bar.warm i { background: linear-gradient(90deg, rgb(var(--a)), rgb(var(--g))) !important }
+.tag { border-radius: 999px !important }
+.brand b { background: linear-gradient(180deg, #fff, #f1d9a6); -webkit-background-clip: text; background-clip: text; color: transparent }
+.appcard { border-radius: var(--r) !important }
+/* sin desenfoque de cristal: medido, subía la gráfica del 11 % al 31 % */
+/* chat en grande: opaco (encima de la esfera, el cristal la desenfocaba en cada fotograma) */
+.chat.big { background: linear-gradient(180deg, #1d0d0e, #0e090b) !important; backdrop-filter: none !important }
