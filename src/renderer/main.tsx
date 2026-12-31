@@ -73,6 +73,8 @@ interface Msg extends Turn {
   meta?: string
   error?: boolean
   suggest?: ProviderId | null
+  /** pregunta del guardián pendiente (cerrar un programa la primera vez…) */
+  confirm?: string
 }
 
 const MODE_TEXT: Record<Mode, string> = { idle: 'EN LÍNEA', listening: 'ESCUCHANDO', transcribing: 'ENTENDIENDO', thinking: 'PENSANDO', speaking: 'HABLANDO' }
@@ -165,9 +167,43 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [msgs, busy])
 
+  async function say(text: string) {
+    if (voice?.ready && voice.speak) {
+      said.text = text
+      setMode('speaking')
+      await speakText(text, (e) => setMsgs((m) => [...m, { role: 'assistant', content: e, error: true }]))
+    }
+    setMode('idle')
+  }
+
+  async function answer(id: string, yes: boolean, remember: boolean) {
+    setMsgs((m) => m.map((x) => (x.confirm === id ? { ...x, confirm: undefined } : x)))
+    const r = await window.sion.answer(id, yes, remember)
+    setMsgs((m) => [...m, { role: 'assistant', content: r.say, error: !r.ok, meta: 'en este PC · sin IA' }])
+    await say(r.say)
+  }
+
   async function send(history: Msg[]) {
     setMsgs(history)
     setMode('thinking')
+    const last = history[history.length - 1]?.content ?? ''
+    // ¿responde «sí» o «no» a una pregunta pendiente?
+    const open = [...history].reverse().find((m) => m.role === 'assistant')
+    if (open?.confirm) {
+      const t = last.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zñ ]/g, '').trim()
+      if (/^(si|vale|claro|adelante|hazlo|si por favor|de acuerdo|ok)\b/.test(t)) return answer(open.confirm, true, /no (me lo )?(vuelvas a preguntar|preguntes mas)/.test(t))
+      if (/^(no|mejor no|cancela|dejalo)\b/.test(t)) return answer(open.confirm, false, false)
+    }
+    // órdenes simples: se hacen en el PC sin gastar peticiones
+    const c = await window.sion.command(last)
+    if (c.handled) {
+      if ('confirm' in c) {
+        setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta: 'en este PC · sin IA' }])
+        return say(c.confirm.question)
+      }
+      setMsgs([...history, { role: 'assistant', content: c.say, error: !c.ok, meta: 'en este PC · sin IA' }])
+      return say(c.say)
+    }
     const r = await window.sion.chat(history.filter((m) => !m.error).map(({ role, content }) => ({ role, content })))
     if (r.ok) {
       setMsgs([...history, { role: 'assistant', content: r.text, meta: `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` }])
@@ -299,6 +335,13 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
           <div key={i} className={`msg ${m.role}${m.error ? ' err' : ''}`}>
             <p>{m.content}</p>
             {m.meta && <small>{m.meta}</small>}
+            {m.confirm && (
+              <div className="ask">
+                <button onClick={() => void answer(m.confirm!, true, false)}>Sí</button>
+                <button onClick={() => void answer(m.confirm!, true, true)}>Sí, y no volver a preguntar</button>
+                <button onClick={() => void answer(m.confirm!, false, false)}>No</button>
+              </div>
+            )}
             {m.error && m.suggest && i === msgs.length - 1 && (
               <div className="ask">
                 ¿Pruebo con {status?.providers.find((p) => p.id === m.suggest)?.name}?

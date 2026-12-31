@@ -1,5 +1,5 @@
-/** Voz de S.I.O.N. (decisión del usuario: «Álvaro 2» = es-ES-AlvaroNeural, tono −10 Hz, velocidad −6 %). */
-export const VOICE = { voice: 'es-ES-AlvaroNeural', rate: '-6%', pitch: '-10Hz' } as const
+/** Voz de S.I.O.N. («Álvaro 2» = es-ES-AlvaroNeural, tono −10 Hz). Velocidad +5 % (el usuario la quería un pelín más rápida). */
+export const VOICE = { voice: 'es-ES-AlvaroNeural', rate: '+5%', pitch: '-10Hz' } as const
 
 /** Versión fijada y revisada de edge-tts (rany2/edge-tts, LGPL-3.0). No se instala otra sin revisarla. */
 export const EDGE_TTS_PIN = 'edge-tts==7.4.3'
@@ -40,6 +40,13 @@ export function splitSentences(text: string, maxLen = 220): string[] {
     }
   }
   if (cur) out.push(cur)
+  // el PRIMER trozo, corto (≤ 90): la voz tarda según la longitud y así empieza a hablar antes
+  if (out[0] && out[0].length > 90) {
+    const s = out[0]
+    let cut = s.lastIndexOf(', ', 90)
+    if (cut < 25) cut = s.lastIndexOf(' ', 80)
+    if (cut > 0) out.splice(0, 1, s.slice(0, cut + 1).trim(), s.slice(cut + 1).trim())
+  }
   // un trozo demasiado largo se corta por comas o espacios
   return out.flatMap((s) => {
     if (s.length <= maxLen) return [s]

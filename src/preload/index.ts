@@ -27,6 +27,7 @@ export interface VoiceInfo {
   /** hay clave de Groq para el oído */
   ears: boolean
 }
+export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 export interface OrbSettings {
   show: boolean
   tint: number
@@ -53,6 +54,8 @@ const api = {
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
+  command: (text: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text),
+  answer: (id: string, yes: boolean, remember: boolean): Promise<{ ok: boolean; say: string }> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
   setWake: (on: boolean): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:set', on),
   wakeModel: (): Promise<Uint8Array | null> => ipcRenderer.invoke('wake:model'),

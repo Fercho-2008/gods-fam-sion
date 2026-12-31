@@ -20,7 +20,7 @@ describe('texto para leer en voz alta', () => {
     expect(splitSentences('¿Qué tal? Bien, gracias. ¡Estupendo!').join(' ')).toContain('¿Qué tal?')
   })
   it('voz elegida por el usuario: Álvaro 2', () => {
-    expect(VOICE).toEqual({ voice: 'es-ES-AlvaroNeural', rate: '-6%', pitch: '-10Hz' })
+    expect(VOICE).toEqual({ voice: 'es-ES-AlvaroNeural', rate: '+5%', pitch: '-10Hz' })
   })
 })
 

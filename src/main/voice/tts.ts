@@ -111,7 +111,16 @@ export class Tts {
     })
   }
 
+  /** Arranca el motor de voz antes de tener la respuesta (mientras piensa): así la primera frase sale antes. */
+  warm(): void {
+    if (!existsSync(this.venvPython)) return
+    this.start()
+    if (this.idle) clearTimeout(this.idle)
+    this.idle = setTimeout(() => this.stop(), IDLE_MS)
+  }
+
   stop(): void {
+    if (this.idle) clearTimeout(this.idle)
     this.proc?.kill()
     this.proc = null
   }

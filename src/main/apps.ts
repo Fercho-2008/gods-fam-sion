@@ -1,0 +1,160 @@
+/**
+ * Programas y ventanas de Windows para las órdenes simples (abrir, cerrar, colocar, volumen).
+ * - Programas: accesos directos del menú Inicio (los del usuario y los de todos) + unos cuantos de Windows.
+ * - Ventanas: ayudante C# (resources/win/SionWin.cs) que PowerShell compila UNA vez en la carpeta de datos.
+ *   Cada orden lanza un PowerShell corto (~0,5 s) que termina al acabar: en reposo no queda nada abierto.
+ */
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { BUILTIN_APPS, matchScore, type Place } from '@shared/commands'
+
+export interface AppEntry { name: string; path: string; builtin?: boolean; proc?: string }
+export interface WinInfo { h: number; title: string; proc: string; pid: number; min: boolean }
+
+const START_DIRS = [
+  join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+  join(process.env.ProgramData ?? 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+]
+// accesos que no son el programa en sí
+const SKIP = /(desinstalar|uninstall|readme|l[eé]ame|help|ayuda|website|sitio web|documentation|license|licencia|release notes|manual)/i
+
+let cache: { at: number; apps: AppEntry[] } | null = null
+
+function walk(dir: string, out: AppEntry[], depth = 0): void {
+  if (depth > 4 || !existsSync(dir)) return
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f)
+    try {
+      if (statSync(p).isDirectory()) walk(p, out, depth + 1)
+      else if (/\.(lnk|url)$/i.test(f) && !SKIP.test(f)) out.push({ name: f.replace(/\.(lnk|url)$/i, ''), path: p })
+    } catch {
+      /* sin permiso: se salta */
+    }
+  }
+}
+
+/** Programas de la Tienda (WhatsApp, Spotify…) que no tienen acceso directo: los da Windows con Get-StartApps. */
+let storeApps: AppEntry[] = []
+export async function loadStoreApps(): Promise<void> {
+  try {
+    const out = await helper({ op: 'startapps' })
+    const list = (out ? JSON.parse(out) : []) as { Name: string; AppID: string }[] | { Name: string; AppID: string }
+    storeApps = (Array.isArray(list) ? list : [list])
+      .filter((a) => a?.Name && a.AppID && !SKIP.test(a.Name))
+      .map((a) => ({ name: a.Name, path: 'shell:AppsFolder\\' + a.AppID }))
+    cache = null
+  } catch {
+    /* sin la lista de Windows se usan solo los accesos directos */
+  }
+}
+
+export function listApps(): AppEntry[] {
+  if (cache && Date.now() - cache.at < 5 * 60_000) return cache.apps
+  const apps: AppEntry[] = []
+  for (const d of START_DIRS) walk(d, apps)
+  const names = new Set(apps.map((a) => a.name.toLowerCase()))
+  for (const s of storeApps) if (!names.has(s.name.toLowerCase())) apps.push(s)
+  cache = { at: Date.now(), apps }
+  return apps
+}
+
+/** El programa que mejor encaja con lo dicho (o null si no hay ninguno claro). */
+export function findApp(query: string, apps = listApps()): AppEntry | null {
+  const q = query.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const b = BUILTIN_APPS[q]
+  if (b) return { name: b.label, path: b.exe, builtin: true, proc: b.proc }
+  let best: AppEntry | null = null
+  let score = 0
+  for (const a of apps) {
+    const s = matchScore(query, a.name)
+    if (s > score) {
+      score = s
+      best = a
+    }
+  }
+  return score >= 40 ? best : null
+}
+
+// ---- ayudante de ventanas ----
+let dataDir = ''
+let srcFile = ''
+export function initApps(data: string, resources: string): void {
+  dataDir = data
+  srcFile = join(resources, 'win', 'SionWin.cs')
+}
+
+function psScript(): string {
+  const dll = join(dataDir, 'bin', 'SionWin.dll')
+  // el .dll se recompila si el código cambia (huella en el nombre)
+  const sig = readFileSync(srcFile).length.toString(36)
+  const dllV = dll.replace(/\.dll$/, `-${sig}.dll`)
+  return `$ErrorActionPreference='Stop'
+$dll = '${dllV.replace(/'/g, "''")}'
+if (-not (Test-Path $dll)) { Add-Type -Path '${srcFile.replace(/'/g, "''")}' -ReferencedAssemblies System.Windows.Forms,System.Drawing -OutputAssembly $dll -OutputType Library }
+Add-Type -Path $dll
+$a = $env:SION_ARGS | ConvertFrom-Json
+switch ($a.op) {
+  'list' { [SionWin]::List() }
+  'place' { [SionWin]::Place([long]$a.h, [string]$a.where) }
+  'close' { [SionWin]::Close([long]$a.h) }
+  'focus' { [SionWin]::Focus([long]$a.h) }
+  'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
+  'startapps' { Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress }
+  'target' { (New-Object -ComObject WScript.Shell).CreateShortcut([string]$a.path).TargetPath }
+}`
+}
+
+function helper(args: Record<string, unknown>): Promise<string> {
+  mkdirSync(join(dataDir, 'bin'), { recursive: true })
+  const enc = Buffer.from(psScript(), 'utf16le').toString('base64')
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc],
+      { env: { ...process.env, SION_ARGS: JSON.stringify(args) }, timeout: 30_000, windowsHide: true, maxBuffer: 4 << 20 },
+      (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).toString().slice(0, 300))) : resolve(stdout.toString().trim()))
+    )
+  })
+}
+
+export async function listWindows(): Promise<WinInfo[]> {
+  const out = await helper({ op: 'list' })
+  return out ? (JSON.parse(out) as WinInfo[]) : []
+}
+export const placeWindow = (h: number, where: Place) => helper({ op: 'place', h, where })
+export const closeWindow = (h: number) => helper({ op: 'close', h })
+export const focusWindow = (h: number) => helper({ op: 'focus', h })
+export const setVolume = (vop: string, value = 0) => helper({ op: 'volume', vop, value })
+
+/** Nombre del proceso del programa (p. ej. «obs64» para «OBS Studio»), para encontrar su ventana. */
+export async function procOf(app: AppEntry): Promise<string | null> {
+  if (app.proc) return app.proc
+  if (app.builtin || !/\.lnk$/i.test(app.path)) return null
+  try {
+    const t = await helper({ op: 'target', path: app.path })
+    return t ? basename(t).replace(/\.exe$/i, '').toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+/** La ventana del programa pedido: por proceso conocido, por nombre del proceso o por título. Nunca la de S.I.O.N. */
+export function findWindow(wins: WinInfo[], query: string, proc: string | null, ownPid: number[]): WinInfo | null {
+  let best: WinInfo | null = null
+  let score = 0
+  for (const w of wins) {
+    if (ownPid.includes(w.pid)) continue
+    let s = 0
+    if (proc && w.proc.toLowerCase() === proc) s = 120
+    s = Math.max(s, matchScore(query, w.proc), matchScore(query, w.title) * 0.9)
+    // el título suele ser «documento - Programa»: se mira la última parte
+    const tail = w.title.split(/ [-–—] /).pop() ?? ''
+    s = Math.max(s, matchScore(query, tail))
+    if (s > score) {
+      score = s
+      best = w
+    }
+  }
+  return score >= 40 ? best : null
+}

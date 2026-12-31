@@ -4,6 +4,9 @@ import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
 import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
+import { initApps, loadStoreApps } from './apps'
+import { makeCommands } from './commands'
+import { parseCommand } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -134,6 +137,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('brain:chat', async (_e, histRaw: unknown) => {
     const history = HistoryZ.parse(histRaw)
+    if (settings.voice.speak) tts.warm() // la voz arranca mientras el cerebro piensa
     const id = settings.brain.active
     const key = secrets.get(id)
     const model = settings.brain.models[id]
@@ -176,6 +180,29 @@ app.whenReady().then(() => {
     saveSettings()
     return transcribe(audio, z.string().max(80).parse(mimeRaw), key)
   })
+
+  // ---- órdenes simples sin IA (abrir, cerrar, colocar, volumen, hora) ----
+  initApps(dir, join(app.getAppPath(), 'resources'))
+  setTimeout(() => void loadStoreApps(), 8000) // en segundo plano, cuando ya ha arrancado
+  const commands = makeCommands({
+    log: () => log,
+    approved: () => settings.approved,
+    remember: (k) => {
+      if (!settings.approved.includes(k)) settings.approved.push(k)
+      saveSettings()
+    },
+    ownPids: () => app.getAppMetrics().map((m) => m.pid)
+  })
+  ipcMain.handle('cmd:run', async (_e, textRaw: unknown) => {
+    const cmd = parseCommand(z.string().max(500).parse(textRaw))
+    if (!cmd) return { handled: false }
+    try {
+      return await commands.run(cmd)
+    } catch (e) {
+      return { handled: true, ok: false, say: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200) }
+    }
+  })
+  ipcMain.handle('cmd:answer', (_e, id: unknown, yes: unknown, remember: unknown) => commands.answer(z.string().parse(id), z.boolean().parse(yes), z.boolean().parse(remember)))
 
   // ---- «Oye Sion» ----
   const modelFile = join(app.getAppPath(), 'resources', 'sion', 'modelo-es.tar.gz')
