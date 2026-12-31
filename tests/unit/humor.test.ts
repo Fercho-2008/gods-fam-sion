@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { QUIPS, humorCfg, quipFor, type QuipMemory } from '@shared/humor'
-import { personaPrompt } from '@shared/brains'
+import { claimsAction, personaPrompt } from '@shared/brains'
 import { voiceCfg, voiceParams } from '@shared/voice'
 
 describe('humor de S.I.O.N.', () => {
@@ -39,5 +39,13 @@ describe('ajustes de humor y voz', () => {
     voiceCfg.rate = -10; voiceCfg.pitch = 0
     expect(voiceParams()).toMatchObject({ rate: '-10%', pitch: '+0Hz' })
     voiceCfg.rate = 5; voiceCfg.pitch = -10
+  })
+})
+
+describe('promesas sin acción', () => {
+  it('detecta «Subo el volumen…» y «Perdone…; lo corrijo» para volver a pedir las acciones', () => {
+    expect(claimsAction('Subo el volumen del vídeo. A ver si así se oye.')).toBe(true)
+    expect(claimsAction('Perdone, señor; tenía la acción mal dirigida. Lo corrijo ahora mismo.')).toBe(true)
+    expect(claimsAction('La fotosíntesis es el proceso por el que las plantas…')).toBe(false)
   })
 })

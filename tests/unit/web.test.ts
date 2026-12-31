@@ -46,7 +46,7 @@ describe('lo que suena en el navegador', () => {
     expect(parseCommand('silencia el vídeo')).toEqual({ kind: 'media', op: 'mute' })
     expect(parseCommand('súbele el volumen a tu hijo soy')).toEqual({ kind: 'media', op: 'up' })
     expect(parseCommand('baja un poco la música')).toEqual({ kind: 'media', op: 'down' })
-    expect(parseCommand('sube el volumen')).toMatchObject({ kind: 'volume', op: 'up' })
+    expect(parseCommand('sube el volumen')).toMatchObject({ kind: 'media', op: 'up', auto: true })
     expect(parseCommand('sube el volumen del ordenador')).toMatchObject({ kind: 'volume', op: 'up' })
   })
   it('pausa y siguiente', () => {

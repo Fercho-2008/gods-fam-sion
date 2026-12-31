@@ -159,6 +159,7 @@ export function makeCommands(d: Deps) {
           return { handled: true, ok: true, say: { pause: 'Pausado.', play: 'Sigo.', next: 'Paso al siguiente.', prev: 'Vuelvo al anterior.' }[cmd.op as 'pause'] }
         }
         const before = await setAppVolume(BROWSERS, 'get')
+        if (!before.found && cmd.auto && (cmd.op === 'up' || cmd.op === 'down')) return run({ kind: 'volume', op: cmd.op }) // no suena ningún vídeo: el volumen de Windows
         if (!before.found) return { handled: true, ok: false, say: 'No veo ningún navegador con sonido. ¿Está sonando el vídeo?' }
         let say = ''
         if (cmd.op === 'up' && before.level >= 100 && !before.muted) {

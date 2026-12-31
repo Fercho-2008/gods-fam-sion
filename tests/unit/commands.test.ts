@@ -22,8 +22,11 @@ describe('órdenes simples sin IA', () => {
     expect(parseCommand('minimiza spotify')).toEqual({ kind: 'place', app: 'spotify', place: 'min' })
   })
   it('volumen, hora y fecha', () => {
-    expect(parseCommand('Sube el volumen')).toEqual({ kind: 'volume', op: 'up' })
-    expect(parseCommand('baja el volumen un poco')).toEqual({ kind: 'volume', op: 'down' })
+    expect(parseCommand('Sube el volumen')).toEqual({ kind: 'media', op: 'up', auto: true })
+    expect(parseCommand('Suba el volumen.')).toEqual({ kind: 'media', op: 'up', auto: true })
+    expect(parseCommand('suben el volumen al video')).toMatchObject({ kind: 'media', op: 'up' })
+    expect(parseCommand('bájele el volumen a la canción')).toMatchObject({ kind: 'media', op: 'down' })
+    expect(parseCommand('baja el volumen un poco')).toEqual({ kind: 'media', op: 'down', auto: true })
     expect(parseCommand('Pon el volumen al 40')).toEqual({ kind: 'volume', op: 'set', value: 40 })
     expect(parseCommand('volumen al cincuenta por ciento')).toEqual({ kind: 'volume', op: 'set', value: 50 })
     expect(parseCommand('Silencia')).toEqual({ kind: 'volume', op: 'mute' })
@@ -43,7 +46,7 @@ describe('órdenes simples sin IA', () => {
   it('órdenes encadenadas', () => {
     expect(parseCompound('Abre Chrome y ponlo a la derecha')).toEqual([{ kind: 'open', app: 'chrome', place: undefined }, { kind: 'place', app: 'chrome', place: 'right' }])
     expect(parseCompound('Abre el bloc de notas y escribe hola mundo')).toEqual([{ kind: 'open', app: 'bloc de notas', place: undefined }, { kind: 'type', app: 'bloc de notas', text: 'hola mundo' }])
-    expect(parseCompound('abre OBS, luego sube el volumen')).toEqual([{ kind: 'open', app: 'obs', place: undefined }, { kind: 'volume', op: 'up' }])
+    expect(parseCompound('abre OBS, luego sube el volumen')).toEqual([{ kind: 'open', app: 'obs', place: undefined }, { kind: 'media', op: 'up', auto: true }])
     expect(parseCompound('Apunta comprar pan y leche')).toBeNull() // una sola nota
     expect(parseCompound('Abre el blog de notas y crea una nueva nota')).toBeNull() // va al cerebro
     expect(parseCommand('Abre notas y crea una nueva nota')).toBeNull() // ya no busca un programa llamado así

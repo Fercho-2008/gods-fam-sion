@@ -28,7 +28,7 @@ export type Command =
   | { kind: 'newFolder'; name: string; where?: Where }
   | { kind: 'lock' }
   | { kind: 'web'; op: WebOp; query?: string; site?: string; browser?: BrowserId }
-  | { kind: 'media'; op: MediaOp; value?: number }
+  | { kind: 'media'; op: MediaOp; value?: number; auto?: boolean }
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
 export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
@@ -103,7 +103,7 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
   z.object({ kind: z.literal('lock') }),
   z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional(), browser: z.enum(BROWSER_IDS).optional() }),
-  z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional() })
+  z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional(), auto: z.boolean().optional() })
 ])
 
 /**
@@ -169,6 +169,11 @@ export function normalize(t: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\u0001/g, 'ñ')
     .replace(/[¡!¿?.,;:…"«»()]/g, ' ')
+    // «suba / baje» (de usted) y lo que el oído entiende mal («suben el volumen») → la forma que reconocen las reglas
+    .replace(/\b(suba|suban|suben)\b/g, 'sube')
+    .replace(/\b(subale|subanle|subele|subenle)\b/g, 'subele')
+    .replace(/\b(baje|bajen|bajan)\b/g, 'baja')
+    .replace(/\b(bajele|bajenle|bajanle)\b/g, 'bajale')
     .replace(/\b(por favor|porfa|porfavor)\b/g, ' ')
     .replace(/^\s*(oye|hey|ey|hola)?\s*(sion|zion|s i o n)\b/, ' ')
     .replace(/\b(sion|zion)\s*$/, ' ')
@@ -278,8 +283,9 @@ function parseCore(text: string): Command | null {
   if (/^(que dia es hoy|que fecha es( hoy)?|a que estamos( hoy)?|dime la fecha|que dia es)$/.test(t)) return { kind: 'date' }
 
   // volumen
-  if (/^(sube|subir|aumenta|mas) (el )?(volumen|sonido)( un poco)?$|^mas volumen$/.test(t)) return { kind: 'volume', op: 'up' }
-  if (/^(baja|bajar|disminuye|menos) (el )?(volumen|sonido)( un poco)?$|^menos volumen$/.test(t)) return { kind: 'volume', op: 'down' }
+  // «sube el volumen» sin decir de qué: si suena un vídeo en el navegador, el vídeo; si no, el de Windows (auto)
+  if (/^(sube|subele|subir|aumenta|mas) (el )?(volumen|sonido)( un poco)?( mas)?$|^mas volumen$/.test(t)) return { kind: 'media', op: 'up', auto: true }
+  if (/^(baja|bajale|bajar|disminuye|menos) (el )?(volumen|sonido)( un poco)?( mas)?$|^menos volumen$/.test(t)) return { kind: 'media', op: 'down', auto: true }
   if (/^(silencia|silencio|quita el sonido|mutea|pon en silencio)( el (sonido|volumen|ordenador))?$/.test(t)) return { kind: 'volume', op: 'mute' }
   if (/^(quita el silencio|activa el sonido|devuelve el sonido|pon sonido)$/.test(t)) return { kind: 'volume', op: 'unmute' }
   const vs = t.match(/^(pon )?(el )?(volumen|sonido) (al|a|en) (\d{1,3}|[a-z]+)( por ciento| %)?$/)
