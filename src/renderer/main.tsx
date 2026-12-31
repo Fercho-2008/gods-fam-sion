@@ -92,8 +92,9 @@ function Stage({ mode }: { mode: Mode }) {
   )
 }
 
-function Chat({ status, voice, mode, setMode, onOpenSettings, onStatus }: { status: BrainStatus | null; voice: VoiceInfo | null; mode: Mode; setMode: (m: Mode) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
+function Chat({ status, voice, onVoice, mode, setMode, onOpenSettings, onStatus }: { status: BrainStatus | null; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; mode: Mode; setMode: (m: Mode) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
+  const [preparing, setPreparing] = useState(false)
   const [text, setText] = useState('')
   const busy = mode === 'thinking' || mode === 'transcribing'
   const list = useRef<HTMLDivElement>(null)
@@ -215,6 +216,26 @@ function Chat({ status, voice, mode, setMode, onOpenSettings, onStatus }: { stat
         {mode === 'thinking' && <div className="msg assistant typing">Pensando…</div>}
         {mode === 'transcribing' && <div className="msg user typing">Entendiendo lo que ha dicho…</div>}
       </div>
+      {voice && !voice.ready && voice.speak && (
+        <div className="vhint">
+          {preparing ? 'Preparando mi voz… (1–2 minutos, solo esta vez)' : 'Todavía no tengo voz: hay que prepararla una vez (descarga unos pocos MB).'}
+          {!preparing && (
+            <button
+              type="button"
+              disabled={!voice.python}
+              onClick={() => {
+                setPreparing(true)
+                void window.sion.prepareVoice().then((v) => {
+                  setPreparing(false)
+                  onVoice(v)
+                })
+              }}
+            >
+              Preparar la voz ahora
+            </button>
+          )}
+        </div>
+      )}
       <div className="talk">
         <button
           type="button"
@@ -456,7 +477,13 @@ function App() {
         </div>
         <Clock />
         <nav className="tabs">
-          <button className={tab === 'centro' ? 'on' : ''} onClick={() => setTab('centro')}>
+          <button
+            className={tab === 'centro' ? 'on' : ''}
+            onClick={() => {
+              setTab('centro')
+              void window.sion.voiceStatus().then(setVoice)
+            }}
+          >
             Centro de mando
           </button>
           <button className={tab === 'ajustes' ? 'on' : ''} onClick={() => setTab('ajustes')}>
@@ -468,7 +495,7 @@ function App() {
       {tab === 'centro' ? (
         <main className="centro">
           <Stage mode={mode} />
-          <Chat status={status} voice={voice} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
+          <Chat status={status} voice={voice} onVoice={setVoice} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
         </main>
       ) : (
         <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} />

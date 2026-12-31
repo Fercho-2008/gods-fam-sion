@@ -102,6 +102,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 button.hold { padding: 9px 18px; border-radius: 999px; border: 1px solid rgba(var(--g), .7) !important; background: rgba(232, 180, 80, .14); font: 600 13px Bahnschrift, "Segoe UI" !important; letter-spacing: .08em; text-transform: uppercase; user-select: none; touch-action: none }
 button.hold.on { background: linear-gradient(180deg, #e2231a, #a0110c) !important; color: #fff !important; border-color: transparent !important; box-shadow: 0 0 18px rgba(var(--a), .6) }
 
+.vhint { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid rgba(var(--g), .35); background: rgba(232, 180, 80, .08); font-size: 13px; color: var(--txt) }
+
 /* voz en ajustes */
 .voicep { padding-bottom: 8px }
 .vrow { display: flex; gap: 20px; align-items: center; justify-content: space-between; padding: 6px 14px }

@@ -14,6 +14,13 @@ export function speakable(text: string): string {
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/https?:\/\/[^\s)]+/g, 'el enlace')
     .replace(/[*_#`>|~]/g, '')
+    // «S.I.O.N.» (o «SION» en mayúsculas) se lee como una palabra: «Sion», no letra a letra
+    // el punto final se conserva solo si cierra la frase (detrás viene mayúscula o nada)
+    .replace(/\bS\.\s?I\.\s?O\.\s?N(\.?)/gi, (_m, dot: string, at: number, all: string) => {
+      const rest = all.slice(at + _m.length)
+      return dot && (/^\s*$/.test(rest) || /^\s+[A-ZÁÉÍÓÚÑ¿¡]/.test(rest)) ? 'Sion.' : 'Sion'
+    })
+    .replace(/\bSION\b/g, 'Sion')
     .replace(/\s+/g, ' ')
     .trim()
 }

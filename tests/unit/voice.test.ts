@@ -6,6 +6,11 @@ describe('texto para leer en voz alta', () => {
   it('quita formato y enlaces', () => {
     expect(speakable('**Hola** _Señor_, mire https://ejemplo.com y [esto](http://x).')).toBe('Hola Señor, mire el enlace y esto.')
   })
+  it('S.I.O.N. se lee «Sion», no letra a letra', () => {
+    expect(speakable('Soy S.I.O.N., a su servicio. Hable con SION o con S. I. O. N.')).toBe('Soy Sion, a su servicio. Hable con Sion o con Sion.')
+    expect(speakable('S.I.O.N. al habla.')).toBe('Sion al habla.')
+    expect(splitSentences('Soy S.I.O.N. Encantado.')).toEqual(['Soy Sion. Encantado.'])
+  })
   it('trocea en frases, junta las muy cortas y corta las larguísimas', () => {
     expect(splitSentences('Sí. Claro. Ahora mismo lo preparo, Señor.')).toEqual(['Sí. Claro. Ahora mismo lo preparo, Señor.'])
     const largo = 'palabra, '.repeat(60) + 'fin.'
