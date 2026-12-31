@@ -3,7 +3,9 @@
  * abrir, cerrar y colocar programas, volumen, hora y fecha. Solo se reconocen frases cortas y claras;
  * todo lo demás va al cerebro.
  */
-export type Place = 'left' | 'right' | 'max' | 'min' | 'restore' | 'other-screen'
+import { z } from 'zod'
+
+export type Place ='left' | 'right' | 'max' | 'min' | 'restore' | 'other-screen'
 
 export type Command =
   | { kind: 'open'; app: string; place?: Place }
@@ -14,6 +16,76 @@ export type Command =
   | { kind: 'date' }
   | { kind: 'note'; text: string }
   | { kind: 'notes'; op: 'read' | 'open' }
+  | { kind: 'type'; app: string; text: string }
+
+/** Lo mismo como esquema: así se comprueba lo que propone el cerebro antes de hacer nada. */
+const PLACES = ['left', 'right', 'max', 'min', 'restore', 'other-screen'] as const
+const S = z.string().trim().min(1)
+export const CommandSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('open'), app: S.max(80), place: z.enum(PLACES).optional() }),
+  z.object({ kind: z.literal('close'), app: S.max(80) }),
+  z.object({ kind: z.literal('place'), app: S.max(80), place: z.enum(PLACES) }),
+  z.object({ kind: z.literal('volume'), op: z.enum(['up', 'down', 'mute', 'unmute', 'set']), value: z.number().int().min(0).max(100).optional() }),
+  z.object({ kind: z.literal('time') }),
+  z.object({ kind: z.literal('date') }),
+  z.object({ kind: z.literal('note'), text: S.max(2000) }),
+  z.object({ kind: z.literal('notes'), op: z.enum(['read', 'open']) }),
+  z.object({ kind: z.literal('type'), app: S.max(80), text: S.max(4000) })
+])
+
+/**
+ * El cerebro, cuando le piden hacer cosas, contesta «ACCIONES: [...]» y «DECIR: ...». Se extrae y se valida;
+ * cualquier acción fuera del catálogo invalida el plan entero (no se hace nada a medias por un error de la IA).
+ */
+export function extractPlan(reply: string): { actions: Command[]; say: string } | null {
+  const m = reply.match(/ACCIONES:\s*(\[[\s\S]*?\])\s*(?:\n|$)/)
+  if (!m) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(m[1])
+  } catch {
+    return null
+  }
+  const r = z.array(CommandSchema).min(1).max(8).safeParse(raw)
+  if (!r.success) return null
+  const say = (reply.match(/DECIR:\s*(.+)/)?.[1] ?? '').trim()
+  return { actions: r.data as Command[], say }
+}
+
+/**
+ * Órdenes encadenadas: «Abre Chrome y ponlo a la derecha», «abre el bloc de notas y escribe hola».
+ * Solo si TODAS las partes se entienden en local; si no, null (lo resuelve el cerebro).
+ */
+export function parseCompound(text: string): Command[] | null {
+  const parts = text.split(/\s*(?:,\s*)?\b(?:y luego|y despu[eé]s|luego|despu[eé]s|y)\b\s+/i).filter((p) => p.trim())
+  if (parts.length < 2 || parts.length > 5) return null
+  const out: Command[] = []
+  let lastApp = ''
+  for (const p of parts) {
+    const n = normalize(p)
+    // «ponlo a la derecha», «maximízalo», «escribe hola» se refieren al programa anterior
+    const pron = n.match(/^(ponlo|ponla|colocalo|colocala|muevelo|muevela|llevalo|llevala|pasalo|pasala) (.+)$/)
+    if (pron && lastApp) {
+      const pl = placeOf(pron[2]).place
+      if (!pl) return null
+      out.push({ kind: 'place', app: lastApp, place: pl })
+      continue
+    }
+    if (/^(maximizalo|maximizala)$/.test(n) && lastApp) { out.push({ kind: 'place', app: lastApp, place: 'max' }); continue }
+    if (/^(minimizalo|minimizala)$/.test(n) && lastApp) { out.push({ kind: 'place', app: lastApp, place: 'min' }); continue }
+    if (/^(cierralo|cierrala)$/.test(n) && lastApp) { out.push({ kind: 'close', app: lastApp }); continue }
+    const w = p.match(/^\s*(?:escribe|escr[ií]beme|teclea|pon)\s*(?:que\s+|:\s*)?(.+?)\s*$/i)
+    if (w && lastApp && !/\b(a la|en la|en el)\b/i.test(normalize(w[1]).split(' ').slice(-3).join(' '))) {
+      out.push({ kind: 'type', app: lastApp, text: w[1].replace(/^[«"“]|[»"”.]$/g, '') })
+      continue
+    }
+    const c = parseCommand(p)
+    if (!c) return null
+    if ('app' in c) lastApp = c.app
+    out.push(c)
+  }
+  return out
+}
 
 /** minúsculas, sin acentos (salvo ñ), sin signos, sin «por favor» ni el nombre */
 export function normalize(t: string): string {
@@ -71,6 +143,9 @@ export function parseCommand(text: string): Command | null {
     const body = nm[1].replace(/^[«"“]|[»"”]$/g, '').trim()
     return { kind: 'note', text: body.charAt(0).toUpperCase() + body.slice(1) }
   }
+  // escribir dentro de un programa: «escribe hola en el bloc de notas» (el programa, de 1 a 3 palabras)
+  const wm = text.match(/^\s*(?:(?:oye|hey)\s+)?(?:si[oó]n[\s,]+)?(?:escribe|escr[ií]beme|teclea)\s*(?:que\s+|:\s*)?(.+?)\s+en\s+(?:el|la|mi)?\s*([^\s.,]+(?:\s+[^\s.,]+){0,2})[.\s]*$/i)
+  if (wm && cleanApp(normalize(wm[2]))) return { kind: 'type', app: cleanApp(normalize(wm[2])), text: wm[1].replace(/^[«"“]|[»"”]$/g, '') }
   if (!t || t.split(' ').length > 9) return null
 
   if (/^(que hora es|me dices la hora|dime la hora|la hora)$/.test(t)) return { kind: 'time' }
@@ -91,13 +166,14 @@ export function parseCommand(text: string): Command | null {
   let m = t.match(/^(h?abre|h?abreme|h?abrir|h?abrime|h?abra|h?abrame|abrime|lanza|inicia|arranca|ejecuta|enciende|pon en marcha) (.+)$/)
   if (m) {
     const r = placeOf(m[2])
-    return r.app ? { kind: 'open', app: r.app, place: r.place } : null
+    // «abre X y haz otra cosa» no es un nombre de programa: lo resuelve parseCompound o el cerebro
+    return r.app && !/ y /.test(r.app) ? { kind: 'open', app: r.app, place: r.place } : null
   }
   // cerrar
   m = t.match(/^(cierra|cierrame|cierre|cierrelo|cerrar|sal de) (.+)$/)
   if (m) {
     const app = cleanApp(m[2])
-    return app && !/^(sonido|volumen|silencio)$/.test(app) ? { kind: 'close', app } : null
+    return app && !/ y /.test(app) && !/^(sonido|volumen|silencio)$/.test(app) ? { kind: 'close', app } : null
   }
   // maximizar / minimizar / restaurar
   m = t.match(/^(maximiza|maximizame|agranda) (.+)$/)
@@ -143,13 +219,15 @@ export function matchScore(query: string, name: string): number {
 /** Nombres que la gente dice para programas de Windows que no siempre tienen acceso directo. */
 export const BUILTIN_APPS: Record<string, { label: string; exe: string; proc?: string }> = {
   'bloc de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
+  notas: { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   'bloque de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   'bloque notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   'bloc notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   'blog de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   'block de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   notepad: { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
-  calculadora: { label: 'Calculadora', exe: 'calc.exe', proc: 'calculatorapp' },
+  // la Calculadora NO va aquí: calc.exe existe aunque no esté instalada y abre «Necesitas una aplicación nueva…».
+  // Si está instalada, sale de la lista de aplicaciones de Windows (Get-StartApps).
   explorador: { label: 'Explorador de archivos', exe: 'explorer.exe', proc: 'explorer' },
   'explorador de archivos': { label: 'Explorador de archivos', exe: 'explorer.exe', proc: 'explorer' },
   'mis archivos': { label: 'Explorador de archivos', exe: 'explorer.exe', proc: 'explorer' },

@@ -179,6 +179,12 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
   async function answer(id: string, yes: boolean, remember: boolean) {
     setMsgs((m) => m.map((x) => (x.confirm === id ? { ...x, confirm: undefined } : x)))
     const r = await window.sion.answer(id, yes, remember)
+    if (!r.handled) return
+    // tras un «sí» puede quedar otro paso del plan que también pide permiso
+    if ('confirm' in r) {
+      setMsgs((m) => [...m, { role: 'assistant', content: r.confirm.question, confirm: r.confirm.id, meta: 'en este PC · sin IA' }])
+      return say(r.confirm.question)
+    }
     setMsgs((m) => [...m, { role: 'assistant', content: r.say, error: !r.ok, meta: 'en este PC · sin IA' }])
     await say(r.say)
   }
@@ -204,9 +210,25 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
       setMsgs([...history, { role: 'assistant', content: c.say, error: !c.ok, meta: 'en este PC · sin IA' }])
       return say(c.say)
     }
-    const r = await window.sion.chat(history.filter((m) => !m.error).map(({ role, content }) => ({ role, content })))
+    // las respuestas de órdenes que fallaron SÍ cuentan (si no, el cerebro ve peticiones sin contestar y las repite)
+    const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })))
+    const brainName = r.ok ? `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` : ''
+    if (r.ok && r.cmd?.handled) {
+      // el cerebro propuso acciones y el programa las ha hecho (o pide permiso para una)
+      const c = r.cmd
+      const meta = brainName + ' · hecho en este PC'
+      if ('confirm' in c) {
+        setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta }])
+        await say(c.confirm.question)
+      } else {
+        setMsgs([...history, { role: 'assistant', content: c.say, error: !c.ok, meta }])
+        await say(c.say)
+      }
+      void window.sion.brainStatus().then(onStatus)
+      return
+    }
     if (r.ok) {
-      setMsgs([...history, { role: 'assistant', content: r.text, meta: `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` }])
+      setMsgs([...history, { role: 'assistant', content: r.text, meta: brainName }])
       if (voice?.ready && voice.speak) {
         said.text = r.text.replace(/\s+/g, ' ').slice(0, 600)
         setMode('speaking')

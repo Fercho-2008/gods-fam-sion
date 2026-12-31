@@ -22,6 +22,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'system.status': { id: 'system.status', level: 'free', label: 'Consultar el estado del ordenador' },
   'apps.open': { id: 'apps.open', level: 'free', label: 'Abrir un programa' },
   'apps.close': { id: 'apps.close', level: 'learned', label: 'Cerrar un programa' },
+  'apps.type': { id: 'apps.type', level: 'learned', label: 'Escribir texto dentro de un programa' },
   'windows.arrange': { id: 'windows.arrange', level: 'free', label: 'Colocar ventanas' },
   'notes.write': { id: 'notes.write', level: 'free', label: 'Apuntar una nota en «Notas de S.I.O.N.»' },
   'files.search': { id: 'files.search', level: 'free', label: 'Buscar archivos' },

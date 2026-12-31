@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchScore, parseCommand } from '@shared/commands'
+import { extractPlan, matchScore, parseCommand, parseCompound } from '@shared/commands'
 
 describe('órdenes simples sin IA', () => {
   it('abrir', () => {
@@ -39,6 +39,26 @@ describe('órdenes simples sin IA', () => {
     expect(parseCommand('¿Qué tengo apuntado?')).toEqual({ kind: 'notes', op: 'read' })
     expect(parseCommand('Abre mis notas')).toEqual({ kind: 'notes', op: 'open' })
     expect(parseCommand('¿Qué es una nota musical?')).toBeNull()
+  })
+  it('órdenes encadenadas', () => {
+    expect(parseCompound('Abre Chrome y ponlo a la derecha')).toEqual([{ kind: 'open', app: 'chrome', place: undefined }, { kind: 'place', app: 'chrome', place: 'right' }])
+    expect(parseCompound('Abre el bloc de notas y escribe hola mundo')).toEqual([{ kind: 'open', app: 'bloc de notas', place: undefined }, { kind: 'type', app: 'bloc de notas', text: 'hola mundo' }])
+    expect(parseCompound('abre OBS, luego sube el volumen')).toEqual([{ kind: 'open', app: 'obs', place: undefined }, { kind: 'volume', op: 'up' }])
+    expect(parseCompound('Apunta comprar pan y leche')).toBeNull() // una sola nota
+    expect(parseCompound('Abre el blog de notas y crea una nueva nota')).toBeNull() // va al cerebro
+    expect(parseCommand('Abre notas y crea una nueva nota')).toBeNull() // ya no busca un programa llamado así
+    expect(parseCommand('Abre notas')).toMatchObject({ kind: 'open', app: 'notas' })
+  })
+  it('escribir en un programa', () => {
+    expect(parseCommand('Escribe «Bienvenidos al culto» en el bloc de notas')).toEqual({ kind: 'type', app: 'bloc de notas', text: 'Bienvenidos al culto' })
+  })
+  it('plan del cerebro: solo acciones del catálogo', () => {
+    expect(extractPlan('ACCIONES: [{"kind":"open","app":"bloc de notas"},{"kind":"type","app":"bloc de notas","text":"Nueva nota"}]\nDECIR: Abro el bloc de notas.')).toEqual({
+      actions: [{ kind: 'open', app: 'bloc de notas' }, { kind: 'type', app: 'bloc de notas', text: 'Nueva nota' }],
+      say: 'Abro el bloc de notas.'
+    })
+    expect(extractPlan('ACCIONES: [{"kind":"delete","path":"C:/Windows"}]\nDECIR: hecho')).toBeNull()
+    expect(extractPlan('Hola, señor.')).toBeNull()
   })
   it('lo demás va al cerebro', () => {
     for (const t of ['¿Qué es un centro de mando?', 'Pon una canción alegre para el culto del domingo que viene', 'Hola', 'Cuéntame un chiste', 'pon el coro', 'quita el sonido de fondo de la grabación de ayer por la tarde porque se oye fatal'])

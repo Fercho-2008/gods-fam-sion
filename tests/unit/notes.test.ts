@@ -18,6 +18,6 @@ describe('notas de S.I.O.N.', () => {
     const txt = readFileSync(n.file, 'utf8')
     expect(txt.startsWith('\ufeffNotas de S.I.O.N.')).toBe(true)
     expect(n.last()).toEqual(['[31/12/2026, 16:05] Ensayo mañana a las 7', '[31/12/2026, 16:06] Comprar pilas'])
-    expect(n.file).toMatch(/S\.I\.O\.N\.[\\/]Notas\.txt$/)
+    expect(n.file).toMatch(/S\.I\.O\.N[\\/]Notas\.txt$/)
   })
 })

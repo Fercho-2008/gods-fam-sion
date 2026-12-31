@@ -23,6 +23,8 @@ export function speakable(text: string): string {
       return dot && (/^\s*$/.test(rest) || /^\s+[A-ZÁÉÍÓÚÑ¿¡]/.test(rest)) ? 'Sion.' : 'Sion'
     })
     .replace(/\bSION\b/g, 'Sion')
+    // «GOD'S FAM» se dice «Gods Fam» (no letra a letra ni «God es»)
+    .replace(/\bGOD['’]?S\s+FAM\b/gi, 'Gods Fam')
     .replace(/\s+/g, ' ')
     .trim()
 }

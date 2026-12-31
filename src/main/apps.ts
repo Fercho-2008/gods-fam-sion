@@ -100,6 +100,7 @@ switch ($a.op) {
   'close' { [SionWin]::Close([long]$a.h) }
   'focus' { [SionWin]::Focus([long]$a.h) }
   'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
+  'type' { [SionWin]::Type([long]$a.h, [string]$a.text) }
   'startapps' { Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress }
   'target' { (New-Object -ComObject WScript.Shell).CreateShortcut([string]$a.path).TargetPath }
 }`
@@ -125,7 +126,8 @@ export async function listWindows(): Promise<WinInfo[]> {
 export const placeWindow = (h: number, where: Place) => helper({ op: 'place', h, where })
 export const closeWindow = (h: number) => helper({ op: 'close', h })
 export const focusWindow = (h: number) => helper({ op: 'focus', h })
-export const setVolume = (vop: string, value = 0) => helper({ op: 'volume', vop, value })
+export const typeInto = (h: number, text: string) => helper({ op: 'type', h, text })
+export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, value })
 
 /** Nombre del proceso del programa (p. ej. «obs64» para «OBS Studio»), para encontrar su ventana. */
 export async function procOf(app: AppEntry): Promise<string | null> {

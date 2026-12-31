@@ -19,6 +19,9 @@ describe('texto para leer en voz alta', () => {
     expect(parts.every((p) => p.length <= 121)).toBe(true)
     expect(splitSentences('¿Qué tal? Bien, gracias. ¡Estupendo!').join(' ')).toContain('¿Qué tal?')
   })
+  it('GOD\'S FAM se lee «Gods Fam»', () => {
+    expect(speakable("Abro GOD'S FAM. Parte de GOD’S FAM")).toBe('Abro Gods Fam. Parte de Gods Fam')
+  })
   it('comillas y emojis no se leen', () => {
     expect(speakable('Busque “Bloc de notas” 😀 en Inicio')).toBe('Busque Bloc de notas en Inicio')
   })

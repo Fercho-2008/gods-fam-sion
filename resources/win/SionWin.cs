@@ -80,6 +80,22 @@ public static class SionWin {
   public static string Close(long hv) { PostMessage(new IntPtr(hv), 0x0010, IntPtr.Zero, IntPtr.Zero); return "ok"; }
   public static string Focus(long hv) { var h = new IntPtr(hv); if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); return "ok"; }
 
+  /** Escribe texto en la ventana (la trae al frente primero). Caracteres especiales de SendKeys escapados. */
+  public static string Type(long hv, string text) {
+    var h = new IntPtr(hv);
+    if (IsIconic(h)) ShowWindow(h, 9);
+    SetForegroundWindow(h);
+    System.Threading.Thread.Sleep(250);
+    var b = new StringBuilder();
+    foreach (var c in text) {
+      if ("+^%~(){}[]".IndexOf(c) >= 0) b.Append('{').Append(c).Append('}');
+      else if (c == '\n') b.Append("{ENTER}");
+      else if (c != '\r') b.Append(c);
+    }
+    SendKeys.SendWait(b.ToString());
+    return "ok";
+  }
+
   static void Key(byte vk, int n) { for (int i = 0; i < n; i++) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); } }
   /** Volumen con las teclas multimedia de Windows (cada pulsación = 2 %). */
   public static string Volume(string op, int value) {

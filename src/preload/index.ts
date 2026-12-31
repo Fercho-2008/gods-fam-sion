@@ -18,7 +18,7 @@ export interface BrainStatus {
   providers: ProviderStatus[]
 }
 export type ChatReply =
-  | { ok: true; text: string; model: string; ms: number; provider: ProviderId }
+  | { ok: true; text: string; model: string; ms: number; provider: ProviderId; cmd?: CmdReply }
   | { ok: false; error: string; suggest?: ProviderId | null }
 export interface VoiceInfo {
   ready: boolean
@@ -57,7 +57,7 @@ const api = {
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
   command: (text: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text),
-  answer: (id: string, yes: boolean, remember: boolean): Promise<{ ok: boolean; say: string }> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
+  answer: (id: string, yes: boolean, remember: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
   setWake: (on: boolean): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:set', on),
   wakeModel: (): Promise<Uint8Array | null> => ipcRenderer.invoke('wake:model'),

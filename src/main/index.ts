@@ -7,7 +7,7 @@ import { createSplash, SPLASH_MIN_MS } from './splash'
 import { initApps, loadStoreApps } from './apps'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
-import { parseCommand } from '@shared/commands'
+import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -110,6 +110,11 @@ app.whenReady().then(() => {
   })
   settingsFile = join(dir, 'settings.json')
   settings = parseSettings(existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {})
+  // modelos de NVIDIA que en la cuenta gratuita tardan más de 15 s: se pasa al que contesta en <1 s
+  if (/^(minimaxai|z-ai|moonshotai)\//.test(settings.brain.models.nvidia ?? '')) {
+    settings.brain.models.nvidia = 'nvidia/nemotron-3-ultra-550b-a55b'
+    saveSettings()
+  }
 
   ipcMain.handle('app:info', () => ({ version: VERSION, dataDir: dir, userName: settings.userName }))
   ipcMain.handle('log:recent', () => log?.recent(50) ?? [])
@@ -155,7 +160,20 @@ app.whenReady().then(() => {
     saveSettings()
     const r = await chat(id, key, model, history)
     if (r.quota) quotas[id] = r.quota
-    if (r.ok) return { ...r, provider: id }
+    if (r.ok) {
+      // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
+      const plan = extractPlan(r.text)
+      if (plan) {
+        try {
+          const cmd = await commands.runMany(plan.actions, plan.say ? [plan.say] : [])
+          return { ...r, text: plan.say, provider: id, cmd }
+        } catch (e) {
+          return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
+        }
+      }
+      // si se le escapó el formato a medias, no se enseña el JSON
+      return { ...r, text: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.', provider: id }
+    }
     // no se cambia de proveedor solo: se PROPONE otro y el usuario decide
     return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) }
   })
@@ -202,10 +220,12 @@ app.whenReady().then(() => {
     ownPids: () => app.getAppMetrics().map((m) => m.pid)
   })
   ipcMain.handle('cmd:run', async (_e, textRaw: unknown) => {
-    const cmd = parseCommand(z.string().max(500).parse(textRaw))
-    if (!cmd) return { handled: false }
+    const text = z.string().max(500).parse(textRaw)
+    const many = parseCompound(text)
+    const cmd = many ? null : parseCommand(text)
+    if (!many && !cmd) return { handled: false }
     try {
-      return await commands.run(cmd)
+      return many ? await commands.runMany(many) : await commands.run(cmd!)
     } catch (e) {
       return { handled: true, ok: false, say: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200) }
     }

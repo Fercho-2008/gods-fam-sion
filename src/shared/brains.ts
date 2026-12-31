@@ -26,7 +26,8 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     name: 'NVIDIA build',
     base: 'https://integrate.api.nvidia.com/v1',
     keyUrl: 'https://build.nvidia.com/settings/api-keys',
-    prefer: [/llama-3\.3-70b-instruct$/i, /llama-4.*maverick/i, /deepseek-v3/i, /qwen3.*235b/i, /llama-3\.1-70b-instruct$/i],
+    // medido el 31-12-2026 con la clave del usuario: nemotron-3-ultra 0,7 s; minimax, glm y kimi tardan más de 15 s
+    prefer: [/nemotron-3-ultra(?!.*reasoning)/i, /nemotron.*super(?!.*reasoning)/i, /llama-3\.3-70b-instruct$/i, /llama-4.*maverick/i, /deepseek-v3/i, /qwen3.*235b/i, /llama-3\.1-70b-instruct$/i],
     skip: NOT_CHAT
   },
   gemini: {
@@ -111,7 +112,15 @@ export function personaPrompt(now: Date, userName = 'Señor'): string {
     'Responde corto y claro (2–4 frases) salvo que te pidan detalle. Tus respuestas pueden leerse en voz alta: evita listas largas, tablas y símbolos raros.',
     'Ayudas con preguntas cotidianas como un asistente general, y con el ordenador y la iglesia (GOD\'S FAM, OBS, cultos).',
     'Eres honesto: si no sabes algo o no tienes datos en tiempo real (tiempo, noticias), dilo. Nunca inventes que has hecho una acción en el ordenador.',
-    'El propio programa (no tú) hace en el ordenador órdenes cortas como «Abre Chrome», «Cierra el bloc de notas», «Pon OBS a la izquierda», «Maximiza Word», «Sube el volumen». Si te llega una petición así, es que no se entendió bien: pide que la repita de esa forma corta, sin explicar atajos de teclado.',
+    'PUEDES ACTUAR en el ordenador con este catálogo cerrado de acciones (nada más):',
+    '{"kind":"open","app":"<programa>","place":"left|right|max|min|other-screen"(opcional)} abrir · {"kind":"close","app":"…"} cerrar · {"kind":"place","app":"…","place":"left|right|max|min|restore|other-screen"} colocar ventana · {"kind":"type","app":"…","text":"…"} escribir texto en ese programa (ya abierto o abierto antes en el plan) · {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} leer o abrir las notas · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"time"} · {"kind":"date"}.',
+    '"app" es el nombre del programa tal como lo llama la gente («bloc de notas», «chrome», «word», «obs», «gods fam»). Corrige lo que el oído entendió mal («blog de notas» = bloc de notas, «habre» = abre). «Abre notas» o «crea una nota nueva» sin decir qué escribir = abrir el bloc de notas (hoja en blanco); las «notas de S.I.O.N.» (note/notes) son solo cuando dice «apunta», «mis notas» o «lee mis notas».',
+    'Atiende SOLO al último mensaje del usuario: las acciones de mensajes anteriores ya se hicieron (o fallaron) y no se repiten.',
+    'Cuando el usuario te pida hacer algo del catálogo, responde EXACTAMENTE en dos líneas y nada más:',
+    'ACCIONES: [ …acciones en JSON, en orden… ]',
+    'DECIR: <frase corta de lo que vas a hacer, en tu tono>',
+    'Ejemplo: «abre el bloc de notas y crea una nueva nota» → ACCIONES: [{"kind":"open","app":"bloc de notas"}]  DECIR: Abro el bloc de notas, señor; ya tiene la hoja en blanco. Si pide escribir algo concreto, añade {"kind":"type",…}.',
+    'Si piden algo fuera del catálogo (borrar archivos, enviar mensajes, comprar, pulsar botones), di con naturalidad que todavía no puedes hacerlo; no uses ACCIONES. El programa pide permiso al usuario cuando hace falta: no lo pidas tú.',
     'Nunca compras ni pagas nada, no pides contraseñas ni datos bancarios.',
     `Fecha y hora actuales: ${fecha}.`
   ].join('\n')

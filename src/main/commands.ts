@@ -9,7 +9,7 @@ import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
 import { decide } from '@shared/guardian'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, placeWindow, procOf, setVolume, type AppEntry } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, listWindows, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 
@@ -21,7 +21,7 @@ interface Deps {
   ownPids: () => number[]
 }
 
-const pending = new Map<string, { run: () => Promise<{ ok: boolean; say: string }>; key: string; action: string; detail: string; at: number }>()
+const pending = new Map<string, { run: () => Promise<{ ok: boolean; say: string }>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[] }>()
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -45,11 +45,12 @@ function launch(app: AppEntry): Promise<string> {
   return shell.openPath(app.path)
 }
 
-/** Espera a que aparezca la ventana del programa (máx. ~12 s). */
-async function waitWindow(query: string, proc: string | null, own: number[]) {
+/** Espera a que aparezca la ventana del programa (máx. ~12 s). Con skip, solo una ventana NUEVA (no una que ya estaba). */
+async function waitWindow(query: string, proc: string | null, own: number[], skip?: Set<number>) {
   for (let i = 0; i < 24; i++) {
     await sleep(500)
-    const w = findWindow(await listWindows(), query, proc, own)
+    const wins = await listWindows()
+    const w = findWindow(skip ? wins.filter((x) => !skip.has(x.h)) : wins, query, proc, own)
     if (w) return w
   }
   return null
@@ -60,11 +61,29 @@ export function makeCommands(d: Deps) {
     d.log()?.add({ action, detail, verdict, approvedBy: verdict === 'allow' ? 'auto' : 'user', result, message })
   }
 
+  /** Programas abiertos hace poco: su ventana puede tardar unos segundos en salir (las de la Tienda, más). */
+  // Se guarda la ventana NUEVA que abre: «abre el bloc de notas y escribe…» escribe en el que acaba de abrir,
+  // nunca en otro documento que el usuario ya tuviera abierto.
+  const launched = new Map<string, { at: number; win: Promise<WinInfo | null> }>()
+  const appKey = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  async function locate(app: string, entry: AppEntry | null, proc: string | null) {
+    const l = launched.get(appKey(entry?.name ?? app))
+    if (l && Date.now() - l.at < 60_000) {
+      const w = await l.win
+      if (w && (await listWindows()).some((x) => x.h === w.h)) return w
+    }
+    return findWindow(await listWindows(), app, proc, d.ownPids())
+  }
+
   async function place(app: string, where: Place): Promise<{ ok: boolean; say: string }> {
     const entry = findApp(app)
     const proc = entry ? await procOf(entry) : null
-    const w = findWindow(await listWindows(), app, proc, d.ownPids())
-    if (!w) return { ok: false, say: `No veo ninguna ventana de ${app} abierta.` }
+    const w = await locate(app, entry, proc)
+    if (!w) {
+      const l = launched.get(appKey(entry?.name ?? app))
+      if (l && Date.now() - l.at < 60_000) return { ok: false, say: `He intentado abrir ${entry?.name ?? app}, pero no ha salido ninguna ventana: puede que no esté instalado en este ordenador.` }
+      return { ok: false, say: `No veo ninguna ventana de ${app} abierta.` }
+    }
     const r = await placeWindow(w.h, where)
     if (r === 'una-pantalla') return { ok: false, say: 'Solo hay una pantalla conectada.' }
     return { ok: true, say: `${cap(entry?.name ?? app)} ${PLACE_TEXT[where]}.` }
@@ -86,8 +105,7 @@ export function makeCommands(d: Deps) {
       }
       case 'notes': {
         if (cmd.op === 'open') {
-          const last = d.notes.last(1)
-          if (!last.length) return { handled: true, ok: true, say: 'Todavía no tiene notas. Dígame «Apunta…» y la guardo.' }
+          d.notes.ensure() // si aún no hay notas, se crea el archivo para que pueda escribir en él
           const err = await shell.openPath(d.notes.file)
           return { handled: true, ok: !err, say: err ? 'No he podido abrir sus notas: ' + err : 'Le abro sus notas.' }
         }
@@ -120,14 +138,17 @@ export function makeCommands(d: Deps) {
           record('apps.open', entry.name, 'allow', 'ok', 'ya estaba abierto')
           return { handled: true, ok: true, say: `${entry.name} ya estaba abierto: se lo traigo${cmd.place ? ' ' + PLACE_TEXT[cmd.place] : ''}.` }
         }
+        const prev = new Set((await listWindows()).map((x) => x.h))
         const err = await launch(entry)
         if (err) {
           record('apps.open', entry.name, 'allow', 'error', err)
           return { handled: true, ok: false, say: `No he podido abrir ${entry.name}: ${err}` }
         }
         record('apps.open', entry.name, 'allow', 'ok', '')
+        const win = waitWindow(cmd.app, proc, own, prev)
+        launched.set(appKey(entry.name), { at: Date.now(), win })
         if (cmd.place) {
-          const w = await waitWindow(cmd.app, proc, own)
+          const w = await win
           if (w) await placeWindow(w.h, cmd.place)
           return { handled: true, ok: true, say: w ? `Abro ${entry.name} ${PLACE_TEXT[cmd.place]}.` : `Abro ${entry.name}, pero no he visto su ventana para colocarla.` }
         }
@@ -162,23 +183,75 @@ export function makeCommands(d: Deps) {
         pending.set(id, { run: doIt, key, action: 'apps.close', detail: name, at: Date.now() })
         return { handled: true, confirm: { id, question: `¿Cierro ${name}? Es la primera vez que me lo pide.` } }
       }
+      case 'type': {
+        const entry = findApp(cmd.app)
+        const proc = entry ? await procOf(entry) : null
+        // si se acaba de abrir (orden anterior), se espera a SU ventana nueva
+        const w = await locate(cmd.app, entry, proc)
+        if (!w) {
+          const l = launched.get(appKey(entry?.name ?? cmd.app))
+          const say = l && Date.now() - l.at < 60_000 ? `He intentado abrir ${entry?.name ?? cmd.app}, pero no ha salido ninguna ventana donde escribir.` : `No veo ${entry?.name ?? cmd.app} abierto para escribir en él.`
+          return { handled: true, ok: false, say }
+        }
+        const name = entry?.name ?? w.title
+        const key = 'apps.type:' + (proc ?? w.proc.toLowerCase())
+        const doIt = async () => {
+          await typeInto(w.h, cmd.text)
+          return { ok: true, say: `Escrito en ${name}.` }
+        }
+        const v = decide({ action: 'apps.type' }, { approved: new Set(d.approved()), procedure: key })
+        if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+        if (v.kind === 'allow') {
+          const r = await doIt()
+          record('apps.type', `${name}: ${cmd.text.slice(0, 80)}`, 'allow', 'ok', '')
+          return { handled: true, ...r }
+        }
+        const id = randomUUID()
+        pending.set(id, { run: doIt, key, action: 'apps.type', detail: `${name}: ${cmd.text.slice(0, 80)}`, at: Date.now() })
+        return { handled: true, confirm: { id, question: `¿Escribo «${cmd.text.slice(0, 120)}» en ${name}? Es la primera vez que me pide escribir ahí.` } }
+      }
     }
   }
 
+  /**
+   * Varias órdenes seguidas (encadenadas o el plan del cerebro). Si una necesita permiso, se para ahí y lo
+   * que falta se hace al contestar «sí» (con «no» no se hace nada más).
+   */
+  async function runMany(cmds: Command[], said: string[] = []): Promise<CmdReply> {
+    let allOk = true
+    for (let i = 0; i < cmds.length; i++) {
+      const r = await run(cmds[i])
+      if (!r.handled) continue
+      if ('confirm' in r) {
+        const p = pending.get(r.confirm.id)
+        if (p) p.then = cmds.slice(i + 1)
+        if (p) p.said = said
+        return { handled: true, confirm: { id: r.confirm.id, question: [...said, r.confirm.question].join(' ') } }
+      }
+      said.push(r.say)
+      if (!r.ok) {
+        allOk = false
+        break // si un paso falla, no se sigue a ciegas
+      }
+    }
+    return { handled: true, ok: allOk, say: said.join(' ') }
+  }
+
   /** Respuesta del usuario a una pregunta del guardián. `remember` = «sí, y no volver a preguntar». */
-  async function answer(id: string, yes: boolean, remember: boolean): Promise<{ ok: boolean; say: string }> {
+  async function answer(id: string, yes: boolean, remember: boolean): Promise<CmdReply> {
     const p = pending.get(id)
     pending.delete(id)
-    if (!p || Date.now() - p.at > 5 * 60_000) return { ok: false, say: 'Esa pregunta ya caducó. Pídamelo otra vez.' }
+    if (!p || Date.now() - p.at > 5 * 60_000) return { handled: true, ok: false, say: 'Esa pregunta ya caducó. Pídamelo otra vez.' }
     if (!yes) {
       d.log()?.add({ action: p.action, detail: p.detail, verdict: 'confirm', approvedBy: 'user', result: 'cancelled', message: 'el usuario dijo que no' })
-      return { ok: true, say: 'De acuerdo, no lo hago.' }
+      return { handled: true, ok: true, say: p.then?.length ? 'De acuerdo, no lo hago, y dejo el resto.' : 'De acuerdo, no lo hago.' }
     }
     if (remember) d.remember(p.key)
     const r = await p.run()
     d.log()?.add({ action: p.action, detail: p.detail, verdict: 'confirm', approvedBy: 'user', result: r.ok ? 'ok' : 'error', message: remember ? 'no volver a preguntar' : '' })
-    return r
+    if (r.ok && p.then?.length) return runMany(p.then, [r.say])
+    return { handled: true, ...r }
   }
 
-  return { run, answer }
+  return { run, runMany, answer }
 }

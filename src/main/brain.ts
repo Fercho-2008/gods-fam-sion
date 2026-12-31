@@ -1,7 +1,7 @@
 import { PROVIDERS, brainError, buildMessages, pickModel, type ChatMessage, type ProviderId } from '@shared/brains'
 
 /** Resultado de hablar con un cerebro. Nunca lanza: devuelve el error en palabras claras. */
-export type BrainResult = { ok: true; text: string; model: string; ms: number; quota?: Quota } | { ok: false; error: string; status: number; quota?: Quota }
+export type BrainResult = { ok: true; text: string; model: string; ms: number; quota?: Quota } | { ok: false; error: string; status: number; quota?: Quota; detail?: string }
 
 /** Cuota que el proveedor dice que queda (solo si la manda en las cabeceras: Groq sí; Gemini y NVIDIA no). */
 export interface Quota { remaining: number; limit: number; reset: string; at: string }
@@ -46,16 +46,28 @@ export async function chat(id: ProviderId, key: string, model: string, history: 
   const p = PROVIDERS[id]
   const t0 = Date.now()
   try {
-    const r = await call(`${p.base}/chat/completions`, key, { method: 'POST', body: JSON.stringify({ model, messages: buildMessages(history, now), temperature: 0.7, max_tokens: 600 }) }, f)
+    // Nemotron «piensa» antes de contestar y con la personalidad completa agotaba el límite sin escribir nada
+    // (medido el 31-12-2026): se le pide contestar directamente
+    const extra = /nemotron/i.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}
+    const r = await call(`${p.base}/chat/completions`, key, { method: 'POST', body: JSON.stringify({ model, messages: buildMessages(history, now), temperature: 0.7, max_tokens: 800, ...extra }) }, f)
     const quota = readQuota(r.headers)
-    if (!r.ok) return { ok: false, error: brainError(r.status, p.name), status: r.status, quota }
-    const j = (await r.json()) as { choices?: { message?: { content?: string } }[] }
+    if (!r.ok) {
+      const body = (await r.text().catch(() => '')).slice(0, 300)
+      console.warn(`[cerebro] ${p.name} ${model}: HTTP ${r.status} ${body}`)
+      return { ok: false, error: brainError(r.status, p.name), status: r.status, quota, detail: body }
+    }
+    const j = (await r.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] }
     let text = j.choices?.[0]?.message?.content ?? ''
     // algunos modelos «piensan» en voz alta entre <think>…</think>: no se enseña
     text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
-    if (!text) return { ok: false, error: `${p.name} devolvió una respuesta vacía.`, status: 200 }
+    if (!text) {
+      console.warn(`[cerebro] ${p.name} ${model}: vacía (${j.choices?.[0]?.finish_reason ?? '?'})`)
+      return { ok: false, error: `${p.name} devolvió una respuesta vacía.`, status: 200, detail: j.choices?.[0]?.finish_reason ?? '' }
+    }
     return { ok: true, text, model, ms: Date.now() - t0, quota }
-  } catch {
-    return { ok: false, error: brainError(0, p.name), status: 0 }
+  } catch (e) {
+    const detail = e instanceof Error ? (e.name === 'AbortError' ? 'tardó más de 30 s' : e.message) : String(e)
+    console.warn(`[cerebro] ${p.name} ${model}: ${detail}`)
+    return { ok: false, error: brainError(0, p.name), status: 0, detail }
   }
 }
