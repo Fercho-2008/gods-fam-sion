@@ -36,6 +36,7 @@ export interface OrbSettings {
   size: number
   showText: boolean
   noLabel: boolean
+  light: boolean
   textSize: number
 }
 export interface CapState {

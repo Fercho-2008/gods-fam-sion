@@ -421,7 +421,7 @@ app.whenReady().then(() => {
 
   // ---- esfera emergente y tinte ----
   const float = new FloatHost(() => win)
-  const OrbZ = z.object({ show: z.boolean(), tint: z.number().min(0.3).max(1.6), size: z.number().int().min(160).max(400), showText: z.boolean(), noLabel: z.boolean(), textSize: z.number().int().min(11).max(26) })
+  const OrbZ = z.object({ show: z.boolean(), tint: z.number().min(0.3).max(1.6), size: z.number().int().min(160).max(400), showText: z.boolean(), noLabel: z.boolean(), light: z.boolean(), textSize: z.number().int().min(11).max(26) })
   ipcMain.handle('orb:get', () => settings.orb)
   ipcMain.handle('orb:set', (_e, raw: unknown) => {
     settings.orb = OrbZ.parse(raw)

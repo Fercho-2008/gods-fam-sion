@@ -17,9 +17,8 @@ describe('tope del 10 %', () => {
     expect(st.over).toEqual([])
   })
   it('esfera: 20 fps en reposo, 24 con actividad, 10 en ahorro', () => {
-    expect(orbFps(false, false)).toBe(30)
-    expect(orbFps(true, false)).toBe(30)
-    expect(orbFps(true, true)).toBe(10)
+    expect(orbFps(false)).toBe(30) // mínimo 30 (petición del usuario), también si se pasa del tope
+    expect(orbFps(true)).toBe(15) // solo con el modo ligero de Ajustes
   })
   it('mensaje claro', () => {
     expect(capMessage(['cpu', 'gpu'])).toContain('procesador y gráfica')

@@ -1,3 +1,4 @@
+@font-face { font-family: 'Sora'; src: url('./fonts/Sora-VF.ttf') format('truetype'); font-weight: 100 800; font-display: block; }
 /* Esfera emergente y tinte (mismo aspecto que el SION de GOD'S FAM). Nunca recibe clics. */
 .sion-orb { position: fixed; z-index: 900; display: flex; flex-direction: column; align-items: center; pointer-events: none; transform-origin: 50% 40%; will-change: transform, opacity }
 .sion-orb.in { animation: sion-orb-in .5s cubic-bezier(.18, .9, .32, 1.18) both }

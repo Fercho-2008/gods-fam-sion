@@ -39,6 +39,8 @@ export const SettingsSchema = z.object({
       showText: z.boolean().default(true),
       /** sin ninguna letra junto a la esfera flotante (ni lo que dice ni «Escuchando…») */
       noLabel: z.boolean().default(false),
+      /** modo ligero: la esfera a 15 fotogramas y la base quieta (por si el PC va justo). Apagado por defecto. */
+      light: z.boolean().default(false),
       textSize: z.number().int().min(11).max(26).default(15)
     })
     .prefault({}),

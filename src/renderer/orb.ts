@@ -131,22 +131,16 @@ export const mixColors = (t: number): OrbColors => (t <= 0 ? RED : t >= 1 ? GOLD
 /** Acerca suavemente `cur` a `target` (0 rojo … 1 dorado) en ~0,4 s. */
 export const easeGold = (cur: number, target: number, dt: number) => cur + (target - cur) * Math.min(1, dt * 6)
 
-/**
- * Fotogramas por segundo: 30 cuando hay voz o cambia de color; 20 en reposo (se nota poco y gasta un tercio menos);
- * `economy()` (tope del 10 % superado) baja a 10.
- */
-export function orbFps(active: boolean, economy: boolean): number {
-  if (economy) return 10
-  // 30 siempre: más fluida (petición del usuario)
-  void active
-  return 30
+/** Fotogramas por segundo: 30 como mínimo (petición del usuario); solo el «modo ligero» de Ajustes (apagado por defecto) baja a 15. */
+export function orbFps(light: boolean): number {
+  return light ? 15 : 30
 }
 
 export interface OrbOptions {
   /** hay voz, piensa o escucha: animación a 30 fps */
   active?: () => boolean
-  /** tope del 10 % superado: 10 fps */
-  economy?: () => boolean
+  /** modo ligero (Ajustes): menos fotogramas y la base quieta */
+  light?: () => boolean
   /** sin conexión: esfera apagada a medias */
   dim?: () => boolean
 }
@@ -163,7 +157,8 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
     raf = requestAnimationFrame(frame)
     const goal = gold() ? 1 : 0
     const active = (opt.active?.() ?? false) || Math.abs(goal - g) > 0.01 || anim.waves.length > 0
-    const fps = orbFps(active, opt.economy?.() ?? false)
+    const light = opt.light?.() ?? false
+    const fps = orbFps(light)
     if (last && ms - last < 1000 / fps - 2) return
     const dt = last ? Math.min(0.1, (ms - last) / 1000) : 1 / 30
     last = ms
@@ -180,19 +175,26 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
       stage.width = W
       stage.height = H
     } else sx.clearRect(0, 0, W, H)
-    const size = Math.min(W, H * 1.02), cx = W / 2, cy = H * 0.44, by = cy + size * 0.34
-    sx.globalAlpha = dim ? 0.4 : 0.92 // un pelín más oscura que antes
-    base(sx, cx, by, size, col, ms / 1000)
-    const beam = sx.createLinearGradient(0, by, 0, cy)
-    beam.addColorStop(0, rgb(col.main, 0.26)); beam.addColorStop(1, rgb(col.main, 0))
-    sx.globalCompositeOperation = 'lighter'
-    sx.fillStyle = beam; sx.beginPath(); sx.moveTo(cx - size * 0.17, by); sx.lineTo(cx + size * 0.17, by); sx.lineTo(cx + size * 0.08, cy); sx.lineTo(cx - size * 0.08, cy); sx.fill()
-    sx.globalCompositeOperation = 'source-over'
-    sx.drawImage(off, cx - size * 0.5, cy - size * 0.5, size, size)
+    const size = Math.min(W, H * 1.02)
+    drawScene(sx, off, W / 2, H * 0.44, size, col, light ? 0 : ms / 1000, dim ? 0.4 : 0.92)
     sx.globalAlpha = 1
   }
   raf = requestAnimationFrame(frame)
   return () => cancelAnimationFrame(raf)
+}
+
+/** Base 3D + haz de luz + esfera (ya dibujada en `off`), centrada en (cx, cy). La misma en el centro y entre pestañas. */
+export function drawScene(sx: CanvasRenderingContext2D, off: HTMLCanvasElement, cx: number, cy: number, size: number, col: OrbColors, t: number, alpha: number) {
+  const by = cy + size * 0.34
+  sx.globalAlpha = alpha
+  base(sx, cx, by, size, col, t)
+  const beam = sx.createLinearGradient(0, by, 0, cy)
+  beam.addColorStop(0, rgb(col.main, 0.26)); beam.addColorStop(1, rgb(col.main, 0))
+  sx.globalCompositeOperation = 'lighter'
+  sx.fillStyle = beam; sx.beginPath(); sx.moveTo(cx - size * 0.17, by); sx.lineTo(cx + size * 0.17, by); sx.lineTo(cx + size * 0.08, cy); sx.lineTo(cx - size * 0.08, cy); sx.fill()
+  sx.globalCompositeOperation = 'source-over'
+  sx.drawImage(off, cx - size * 0.5, cy - size * 0.5, size, size)
+  sx.globalAlpha = 1
 }
 
 /**

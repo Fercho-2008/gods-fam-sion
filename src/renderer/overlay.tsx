@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { MODE_LABEL, isActive, isWake, type Mode } from '../shared/overlay'
-import { easeGold, mixColors, OrbAnim, ORB_W, RED } from './orb'
+import { easeGold, mixColors, OrbAnim, orbFps, ORB_W, RED } from './orb'
 import './overlay.css'
 
 const EASE = 'cubic-bezier(0.3, 0.1, 0.2, 1)'
@@ -43,7 +43,7 @@ function Aura({ mode, tint, flash }: { mode: Mode; tint: number; flash: number }
   )
 }
 
-function PopOrb({ mode, text, size, textSize, level, bare }: { mode: Mode; text: string; size: number; textSize: number; level: () => number; bare?: boolean }) {
+function PopOrb({ mode, text, size, textSize, level, bare, light }: { mode: Mode; text: string; size: number; textSize: number; level: () => number; bare?: boolean; light?: boolean }) {
   const show = isActive(mode)
   const [mounted, setMounted] = useState(show)
   const ref = useRef<HTMLCanvasElement>(null)
@@ -64,35 +64,46 @@ function PopOrb({ mode, text, size, textSize, level, bare }: { mode: Mode; text:
     cv.width = cv.height = px
     const k = px / ORB_W
     const anim = new OrbAnim()
+    // la esfera se dibuja aparte y luego se copia con la letra encima
+    const off = document.createElement('canvas')
+    off.width = off.height = ORB_W
+    const ox = off.getContext('2d')!
+    const fps = orbFps(!!light)
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     let raf = 0, last = 0, smooth = 0, lastScale = 1, gold = 0
     const frame = (ms: number) => {
       raf = requestAnimationFrame(frame)
-      if (last && ms - last < 1000 / 24 - 2) return // máx. 24 fps (tope del 10 %, medido el 31-12-2026)
+      if (last && ms - last < 1000 / fps - 2) return
       const dt = last ? Math.min(0.1, (ms - last) / 1000) : 1 / 30
       last = ms
       const m = modeRef.current
       const target = m === 'listening' || m === 'speaking' ? Math.min(1, level() * 1.6) : m === 'thinking' || m === 'transcribing' ? 0.25 : 0.08
       smooth += (target - smooth) * (1 - Math.pow(target > smooth ? 0.4 : 0.82, dt * 30))
-      x.setTransform(k, 0, 0, k, 0, 0)
       gold = easeGold(gold, m === 'thinking' || m === 'transcribing' ? 1 : 0, dt)
       const col = mixColors(gold)
-      anim.draw(x, reduced ? dt * 0.25 : dt, reduced ? smooth * 0.4 : smooth, col)
+      anim.draw(ox, reduced ? dt * 0.25 : dt, reduced ? smooth * 0.4 : smooth, col)
       const scale = reduced ? 1 : 1 + Math.min(1, smooth) * 0.22
       if (Math.abs(scale - lastScale) > 0.004) {
         lastScale = scale
         cv.style.transform = `scale(${scale.toFixed(3)})`
       }
-      x.font = 'bold 30px "Segoe UI", Arial'
-      x.textAlign = 'center'
-      x.fillStyle = 'rgba(6,6,8,.85)'
-      x.fillText('S.I.O.N.', ORB_W / 2 + 2, ORB_W - 50)
-      x.fillStyle = `rgb(${col.second.join(',')})`
-      x.fillText('S.I.O.N.', ORB_W / 2, ORB_W - 52)
-    }
+      x.setTransform(1, 0, 0, 1, 0, 0)
+      x.clearRect(0, 0, px, px)
+      x.setTransform(k, 0, 0, k, 0, 0)
+      // entre pestañas, solo la esfera (sin la base ni los anillos de abajo: petición del usuario)
+      const cy = ORB_W / 2
+      x.globalAlpha = 0.92; x.drawImage(off, 0, 0); x.globalAlpha = 1
+      // «S.I.O.N.» con la misma letra que en el centro (Sora fina, plateada y ensanchada)
+      x.save(); x.translate(ORB_W / 2, cy); x.scale(1.32, 1)
+      x.font = '300 46px Sora, Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'
+      const tg = x.createLinearGradient(0, -24, 0, 24)
+      tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.5, '#d9d9de'); tg.addColorStop(0.55, '#9a9aa3'); tg.addColorStop(1, '#f2f2f5')
+      x.shadowColor = `rgba(${col.main.join(',')},0.7)`; x.shadowBlur = 14
+      x.fillStyle = tg; x.fillText('S.I.O.N.', 0, 0)
+      x.restore()    }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [mounted, size, level])
+  }, [mounted, size, level, light])
   const label = bare ? '' : text || MODE_LABEL[mode]
   return (
     <div className={'sion-orb pos-bc' + (show ? ' in' : mounted ? ' out' : ' asleep')} style={{ width: size }} aria-hidden={!mounted}>
@@ -103,7 +114,7 @@ function PopOrb({ mode, text, size, textSize, level, bare }: { mode: Mode; text:
 }
 
 /** Capa completa: tinte + bordes + esfera. `flash` cambia al despertar para repetir el destello. */
-export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb, bare }: { mode: Mode; text: string; tint: number; size: number; textSize?: number; level: () => number; /** solo tinte (la esfera ya se ve en el programa) */ noOrb?: boolean; /** sin letra junto a la esfera */ bare?: boolean }) {
+export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb, bare, light }: { mode: Mode; text: string; tint: number; size: number; textSize?: number; level: () => number; /** solo tinte (la esfera ya se ve en el programa) */ noOrb?: boolean; /** sin letra junto a la esfera */ bare?: boolean; /** modo ligero */ light?: boolean }) {
   const [flash, setFlash] = useState(0)
   const prev = useRef<Mode>('idle')
   useEffect(() => {
@@ -113,7 +124,7 @@ export function Overlay({ mode, text, tint, size, textSize = 15, level, noOrb, b
   return (
     <>
       <Aura mode={mode} tint={tint} flash={flash} />
-      {!noOrb && <PopOrb mode={mode} text={text} size={size} textSize={textSize} level={level} bare={bare} />}
+      {!noOrb && <PopOrb mode={mode} text={text} size={size} textSize={textSize} level={level} bare={bare} light={light} />}
     </>
   )
 }

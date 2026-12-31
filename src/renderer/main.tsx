@@ -27,6 +27,8 @@ const levelNow = () => level.v
 const said = { text: '' }
 /** Tope del 10 %: el proceso principal avisa cada 5 s; en modo ahorro la esfera baja a 10 fotogramas/s. */
 const cap = { economy: false }
+/** modo ligero de Ajustes (lo lee la esfera en cada fotograma) */
+const ui = { light: false }
 window.sion.onCap((s) => {
   cap.economy = s.economy
 })
@@ -85,7 +87,7 @@ function CapPanel() {
           <p>
             Media de los últimos 30 segundos. Procesador: <b>{pct(s?.avg.cpu ?? null)}</b> · memoria: <b>{pct(s?.avg.ram ?? null)}</b>
             {s?.ramMB ? ` (${s.ramMB} MB)` : ''} · gráfica: <b>{s && s.avg.gpu === null && s.avg.cpu !== null ? 'sin medir' : pct(s?.avg.gpu ?? null)}</b>.
-            {s?.economy ? ' Se ha pasado del tope: la esfera se mueve más despacio hasta que baje.' : ''}
+            {s?.economy ? ' Se ha pasado del tope. Si el ordenador va justo, active el modo ligero en Ajustes.' : ''}
           </p>
         </div>
       </div>
@@ -138,6 +140,10 @@ function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSetti
             <option value="estado">Solo «Escuchando…», «Pensando…», «Respondiendo…»</option>
             <option value="nada">Ninguna: solo la esfera</option>
           </select>
+        </label>
+        <label className="chk wide">
+          <input type="checkbox" checked={orb.light} onChange={(e) => set({ light: e.target.checked })} />
+          Modo ligero: menos animación (la esfera a 15 imágenes por segundo y la base quieta). Úselo si el ordenador va justo.
         </label>
       </div>
     </section>
@@ -212,7 +218,7 @@ function Stage({ core, activity, mode }: { core: CoreState; activity: string; mo
       () => ['pensando', 'ejecutando', 'autorizacion'].includes(st.current.core),
       {
         active: () => st.current.core !== 'reposo' && st.current.core !== 'sin-conexion' || level.v > 0.02,
-        economy: () => cap.economy,
+        light: () => ui.light,
         dim: () => st.current.core === 'sin-conexion'
       }
     )
@@ -855,6 +861,7 @@ function App() {
   const [mode, setMode] = useState<Mode>('idle')
   const [voice, setVoice] = useState<VoiceInfo | null>(null)
   const [orb, setOrb] = useState<OrbSettings | null>(null)
+  ui.light = !!orb?.light
   const [focused, setFocused] = useState(document.hasFocus())
   const [orbLabel, setOrbLabel] = useState('')
   const [wakeSt, setWakeSt] = useState<{ enabled: boolean; model: boolean } | null>(null)
@@ -1045,7 +1052,7 @@ function App() {
         by <b>Feray Asanov</b> · <span className="ver">versión {version}</span>
       </span>
       {/* con la ventana delante, la esfera sale aquí; si no, la saca la ventana flotante encima de todo */}
-      {orb?.show && focused && <Overlay mode={mode} text={orb.showText ? orbLabel : ''} bare={orb.noLabel} textSize={orb.textSize} tint={orb.tint} size={orb.size} level={levelNow} noOrb={tab === 'centro'} />}
+      {orb?.show && focused && <Overlay mode={mode} text={orb.showText ? orbLabel : ''} bare={orb.noLabel} light={orb.light} textSize={orb.textSize} tint={orb.tint} size={orb.size} level={levelNow} noOrb={tab === 'centro'} />}
     </div>
   )
 }

@@ -17,6 +17,7 @@ export interface OverlayState {
   size: number
   showText: boolean
   noLabel?: boolean
+  light?: boolean
   textSize: number
 }
 
