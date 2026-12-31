@@ -3,7 +3,7 @@
  * (`guarded`); las que envían contenido al cerebro online (leer, mirar) preguntan la primera vez.
  */
 import { nativeImage, shell } from 'electron'
-import { execFile, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { cpus, freemem, networkInterfaces, totalmem, uptime } from 'node:os'
 import { extname, join } from 'node:path'
@@ -24,6 +24,8 @@ export interface ActionDeps {
   /** nombre del cerebro que leerá el texto / verá la imagen (para la pregunta de permiso) */
   askName: () => string
   seeName: () => string
+  /** navegador elegido en Ajustes ('auto' = el de Windows) */
+  browser: () => string
 }
 
 const WHERE_TEXT: Record<Where, string> = { documentos: 'Documentos', escritorio: 'el Escritorio', descargas: 'Descargas', imagenes: 'Imágenes', musica: 'Música', videos: 'Vídeos', todo: 'sus carpetas' }
@@ -67,6 +69,38 @@ export async function firstVideo(resultsUrl: string, f: typeof fetch = fetch): P
     return null
   }
 }
+const BROWSER_NAME: Record<string, string> = { brave: 'Brave', chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox', opera: 'Opera' }
+const BROWSER_FILE: Record<string, string> = { brave: 'brave.exe', chrome: 'chrome.exe', edge: 'msedge.exe', firefox: 'firefox.exe', opera: 'opera.exe' }
+const exeCache = new Map<string, string | null>()
+/** Ruta del navegador: «App Paths» de Windows (lo registra cada instalador) y, si no, sus carpetas habituales. */
+export function browserExe(id: string): string | null {
+  if (exeCache.has(id)) return exeCache.get(id)!
+  const file = BROWSER_FILE[id]
+  let found: string | null = null
+  if (file) {
+    for (const hive of ['HKCU', 'HKLM']) {
+      try {
+        const out = execFileSync('reg', ['query', `${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${file}`, '/ve'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+        const p = out.match(/REG_SZ\s+(.+)/)?.[1]?.trim().replace(/^"|"$/g, '')
+        if (p && existsSync(p)) { found = p; break }
+      } catch { /* no está en esa rama */ }
+    }
+    if (!found) {
+      const L = process.env.LOCALAPPDATA ?? '', P = process.env.ProgramFiles ?? 'C:\\Program Files', P86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
+      const guess: Record<string, string[]> = {
+        brave: [`${L}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${P}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${P86}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`],
+        chrome: [`${P}\\Google\\Chrome\\Application\\chrome.exe`, `${P86}\\Google\\Chrome\\Application\\chrome.exe`, `${L}\\Google\\Chrome\\Application\\chrome.exe`],
+        edge: [`${P86}\\Microsoft\\Edge\\Application\\msedge.exe`, `${P}\\Microsoft\\Edge\\Application\\msedge.exe`],
+        firefox: [`${P}\\Mozilla Firefox\\firefox.exe`, `${P86}\\Mozilla Firefox\\firefox.exe`],
+        opera: [`${L}\\Programs\\Opera\\opera.exe`]
+      }
+      found = (guess[id] ?? []).find((g) => existsSync(g)) ?? null
+    }
+  }
+  exeCache.set(id, found)
+  return found
+}
+
 export function parseFirstVideo(html: string): string | null {
   return html.match(/"videoRenderer":\{"videoId":"([\w-]{11})"/)?.[1] ?? html.match(/\/watch\?v=([\w-]{11})/)?.[1] ?? null
 }
@@ -283,10 +317,14 @@ export function makeActions(d: ActionDeps) {
         } else say = `No he podido elegir el vídeo; le dejo los resultados de «${q}» en YouTube.`
       }
     }
+    const want = cmd.browser ?? d.browser()
     return guarded('web.open', url, '', async () => {
-      if (process.env.SION_TEST_NO_BROWSER) console.log('[prueba] abriría ' + url)
+      const exe = want !== 'auto' ? browserExe(want) : null
+      if (process.env.SION_TEST_NO_BROWSER) console.log('[prueba] abriría ' + url + ' con ' + (exe ?? 'el navegador de Windows'))
+      else if (exe) spawn(exe, [url], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
       else await shell.openExternal(url)
-      return { ok: true, say }
+      const miss = want !== 'auto' && !exe ? ` No encuentro ${BROWSER_NAME[want] ?? want} instalado: lo abro con el navegador de Windows.` : ''
+      return { ok: true, say: say + miss }
     })
   }
   async function info(what: Extract<Command, { kind: 'info' }>['what']): Promise<string> {

@@ -27,7 +27,7 @@ export type Command =
   | { kind: 'info'; what: InfoWhat }
   | { kind: 'newFolder'; name: string; where?: Where }
   | { kind: 'lock' }
-  | { kind: 'web'; op: WebOp; query?: string; site?: string }
+  | { kind: 'web'; op: WebOp; query?: string; site?: string; browser?: BrowserId }
   | { kind: 'media'; op: MediaOp; value?: number }
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
@@ -35,6 +35,8 @@ export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'mus
 export const SETTINGS = ['modoOscuro', 'luzNocturna', 'brillo', 'wifi', 'bluetooth', 'noMolestar'] as const
 export const SETTINGS_PAGES = ['pantalla', 'sonido', 'wifi', 'bluetooth', 'actualizaciones', 'bateria', 'aplicaciones', 'almacenamiento', 'impresoras', 'fondo', 'red', 'privacidad', 'raton', 'teclado', 'hora'] as const
 export const WEB_OPS = ['play', 'youtube', 'search', 'open'] as const
+export const BROWSER_IDS = ['brave', 'chrome', 'edge', 'firefox', 'opera'] as const
+export type BrowserId = (typeof BROWSER_IDS)[number]
 export const MEDIA_OPS = ['up', 'down', 'set', 'mute', 'unmute', 'pause', 'play', 'next', 'prev'] as const
 export type MediaOp = (typeof MEDIA_OPS)[number]
 export type WebOp = (typeof WEB_OPS)[number]
@@ -72,7 +74,7 @@ export const ACTION_CATALOG = [
   'Archivos (solo en las carpetas del usuario): {"kind":"find","name":"palabras del nombre"(opcional),"type":"pdf|imagen|documento|hoja|presentacion|video|audio|texto|cualquiera"(opcional),"where":"documentos|escritorio|descargas|imagenes|musica|videos|todo"(opcional),"recent":true(opcional, los últimos)} buscar y decir cuáles hay · {"kind":"openFile","name":"…","type":…,"where":…} abrir el que mejor encaje · {"kind":"openFolder","where":"…"} abrir la carpeta · {"kind":"read","name":"…","type":…,"where":…,"question":"qué quiere saber"(opcional)} leer un PDF/Word/texto y contestar o resumir · {"kind":"newFolder","name":"…","where":"…"} crear carpeta. openFile y read buscan SOLOS (sin name y con "recent":true, el último): para «léeme», «resume» o «abre el último…» usa SOLO openFile o read, nunca find antes.',
   'Ver: {"kind":"look","target":"screen|file","name":"…"(si es archivo),"where":…,"question":"…"(opcional)} mirar la pantalla o una imagen y decir qué hay.',
   'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
-  'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página.',
+  'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra; úsalo para CUALQUIER petición de poner música o canciones (de un artista, un estilo…), nunca search (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página. Si dice con qué navegador («en Brave», «con Chrome»), añade "browser":"brave|chrome|edge|firefox|opera".',
   'Lo que suena en el navegador (YouTube): {"kind":"media","op":"up|down|set|mute|unmute|pause|play|next|prev","value":0-100 (con set)} sube/baja el volumen del vídeo, lo silencia, lo pausa, lo reanuda o pasa al siguiente. Si el usuario nombra un vídeo, una canción, un título, la música o YouTube, usa SIEMPRE media, NUNCA volume (volume es el de todo Windows y solo para «el volumen del PC/general»). «Sube/baja» sin número = op up/down, nunca set al máximo.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
@@ -100,7 +102,7 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('info'), what: z.enum(INFO) }),
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
   z.object({ kind: z.literal('lock') }),
-  z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional() }),
+  z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional(), browser: z.enum(BROWSER_IDS).optional() }),
   z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional() })
 ])
 
@@ -204,7 +206,20 @@ const NUM: Record<string, number> = { diez: 10, veinte: 20, treinta: 30, cuarent
 /** «Apunta que mañana hay ensayo a las 7» → «Mañana hay ensayo a las 7» (se guarda tal cual lo dijo, con mayúsculas). */
 const NOTE_RE = /^\s*(?:(?:oye|hey|hola)\s+)?(?:s\.?\s?i\.?\s?o\.?\s?n\.?|si[oó]n|zion)?[\s,]*(?:por favor[\s,]*)?(?:ap[uú]nta(?:me)?|an[oó]ta(?:me)?|toma nota(?: de)?|(?:escribe|escr[ií]beme|crea|guarda|haz|hazme|pon) una nota(?: que diga| con)?|nota(?: nueva)?|recu[eé]rdame que|ap[uú]ntalo:?)\s*(?:que\s+|:\s*|,\s*)?(.+?)\s*$/i
 
+/** «… en Brave», «… con Chrome», «… desde el navegador Edge» al final de una orden de Internet. */
+const BROWSER_TAIL = /\s+(?:en|con|desde|usando|por)\s+(?:el\s+)?(?:navegador\s+)?(brave|google chrome|chrome|microsoft edge|edge|firefox|opera)\s*[.!?]*$/i
+
 export function parseCommand(text: string): Command | null {
+  const m = text.match(BROWSER_TAIL)
+  if (m) {
+    const c = parseCore(text.slice(0, m.index))
+    const b = m[1].toLowerCase().replace(/^google |^microsoft /, '') as BrowserId
+    if (c?.kind === 'web') return { ...c, browser: b }
+  }
+  return parseCore(text)
+}
+
+function parseCore(text: string): Command | null {
   const t = normalize(text)
   // notas: el texto puede ser largo
   if (/^(lee|leeme|dime|repasa) (mis|las) notas$|^(que|cuales) notas tengo$|^que tengo apuntado$/.test(t)) return { kind: 'notes', op: 'read' }
@@ -242,6 +257,10 @@ export function parseCommand(text: string): Command | null {
   if (/^(reanuda|reanudalo|continua|sigue|dale al play|vuelve a ponerlo|quita la pausa)( (el |la )?(video|cancion|musica|youtube|reproductor))?$/.test(t)) return { kind: 'media', op: 'play' }
   if (/^((pasa|pon|salta) (a )?(la |el )?(siguiente|otra|otro) ?(cancion|video|tema)?|siguiente (cancion|video|tema)|la siguiente|cambia de (cancion|video))$/.test(t)) return { kind: 'media', op: 'next' }
   if (/^((pon|vuelve a) (la |el )?(anterior) ?(cancion|video)?|(cancion|video) anterior)$/.test(t)) return { kind: 'media', op: 'prev' }
+
+  // «ponme una canción de Marcos Witt», «quiero escuchar algo de Hillsong» → YouTube (no Google)
+  const art = t.match(/^(?:pon|ponme|reproduce|reproduceme|quiero (?:oir|escuchar)|me apetece (?:oir|escuchar)|pon algo|ponme algo) (?:una |alguna |algo |un )?(?:cancion|canciones|musica|tema|temas|algo|alabanza|alabanzas)? ?de (.+?)(?: en youtube)?$/)
+  if (art && art[1].length > 1) return { kind: 'web', op: 'play', query: art[1] }
 
   // ---- Internet (antes del límite de palabras: los títulos de canciones son largos) ----
   let w = t.match(/^(?:pon|ponme|reproduce|reproduceme|toca|quiero (?:oir|escuchar|ver)) (?:la cancion |el video |el tema |la musica de |musica de |algo de |canciones de )?(.+?) (?:en|de) youtube$/)

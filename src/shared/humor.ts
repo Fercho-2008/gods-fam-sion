@@ -56,7 +56,7 @@ export const QUIPS: Record<string, Pool> = {
     'Bajado. Los vecinos le envían su gratitud, por telepatía.'
   ],
   mute: ['Silencio absoluto. Qué maravilla.', 'Sin sonido. Igual que mis opiniones cuando nadie las pide.'],
-  pause: ['Pausado. El mundo puede esperar.', 'En pausa. Aproveche para respirar.', 'Pausado, señor. Hasta la música necesita un descanso.'],
+  pause: ['El mundo puede esperar.', 'Aproveche para respirar.', 'Hasta la música necesita un descanso.'],
   next: ['Siguiente. Esa no le convencía, se notaba.', 'Pasamos página. Sin rencores con la anterior.', 'Siguiente. La anterior no lo sabrá nunca.'],
   time: [
     'Hora perfecta para ser productivo. O para un café, no juzgo.',

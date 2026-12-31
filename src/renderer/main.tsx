@@ -95,6 +95,35 @@ function CapPanel() {
   )
 }
 
+const BROWSER_LABEL: Record<string, string> = { auto: 'El predeterminado de Windows', brave: 'Brave', chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox', opera: 'Opera' }
+/** Con qué navegador abre S.I.O.N. YouTube, las búsquedas y las páginas. */
+function BrowserPanel() {
+  const [st, setSt] = useState<{ browser: string; installed: string[] } | null>(null)
+  useEffect(() => void window.sion.webBrowser().then(setSt), [])
+  if (!st) return null
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Navegador para YouTube e Internet</h2>
+        <span className="ok">{BROWSER_LABEL[st.browser]}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Dónde abre S.I.O.N. las canciones, búsquedas y páginas</b>
+          <p>También puede decirlo en la orden: «pon Tu hijo soy en YouTube con Brave».</p>
+        </div>
+        <div className="vact">
+          <select value={st.browser} onChange={(e) => void window.sion.setWebBrowser(e.target.value).then(setSt)}>
+            {['auto', ...st.installed].map((b) => (
+              <option key={b} value={b}>{BROWSER_LABEL[b]}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 /** Ajustes de la esfera emergente y el tinte. */
 function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSettings) => void }) {
   if (!orb) return null
@@ -805,6 +834,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       </section>
       <QuickEditor quick={quick} onSave={onQuick} />
       <VoicePanel voice={voice} onVoice={onVoice} />
+      <BrowserPanel />
       {wake && (
         <section className="p voicep">
           <header className="ph">

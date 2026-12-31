@@ -7,7 +7,7 @@ import { createSplash, SPLASH_MIN_MS } from './splash'
 import { findApp, initApps, loadStoreApps } from './apps'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
-import { makeActions } from './actions'
+import { browserExe, makeActions } from './actions'
 import { appsStatus, pcHealth, resetAppsCache, startMenuNames } from './health'
 import { TaskBoard } from '@shared/tasks'
 import { SionMonitor } from './monitor'
@@ -345,6 +345,7 @@ app.whenReady().then(() => {
     toolsScript: join(app.getAppPath(), 'resources', 'win', 'sion-tools.ps1'),
     ask: askBrain,
     askName: () => PROVIDERS[settings.brain.active].name,
+    browser: () => settings.web.browser,
     // la pregunta de permiso nombra a todos los que podrían recibir la imagen
     seeName: () => {
       const names = visionBrains().map((v) => PROVIDERS[v.id].name)
@@ -411,6 +412,15 @@ app.whenReady().then(() => {
   // ---- «Oye Sion» ----
   const modelFile = join(app.getAppPath(), 'resources', 'sion', 'modelo-es.tar.gz')
   ipcMain.handle('wake:get', () => ({ enabled: settings.wake.enabled, model: existsSync(modelFile) }))
+  // ---- navegador para YouTube e Internet ----
+  const BrowserZ = z.enum(['auto', 'brave', 'chrome', 'edge', 'firefox', 'opera'])
+  const browsers = () => ({ browser: settings.web.browser, installed: (['brave', 'chrome', 'edge', 'firefox', 'opera'] as const).filter((b) => !!browserExe(b)) })
+  ipcMain.handle('web:get', () => browsers())
+  ipcMain.handle('web:set', (_e, b: unknown) => {
+    settings.web.browser = BrowserZ.parse(b)
+    saveSettings()
+    return browsers()
+  })
   ipcMain.handle('wake:set', (_e, on: unknown) => {
     settings.wake.enabled = z.boolean().parse(on)
     saveSettings()

@@ -19,8 +19,15 @@ describe('internet', () => {
     expect(parseCommand('abre YouTube')).toEqual({ kind: 'web', op: 'open', site: 'youtube' })
     expect(parseCommand('abre gmail')).toEqual({ kind: 'web', op: 'open', site: 'gmail' })
     expect(parseCommand('abre OBS')).toMatchObject({ kind: 'open' })
-    expect(parseCommand('entra a Youtube desde Google Chrome')).toEqual({ kind: 'web', op: 'open', site: 'youtube' })
-    expect(parseCommand('abre youtube en chrome')).toEqual({ kind: 'web', op: 'open', site: 'youtube' })
+    expect(parseCommand('entra a Youtube desde Google Chrome')).toEqual({ kind: 'web', op: 'open', site: 'youtube', browser: 'chrome' })
+    expect(parseCommand('abre youtube en chrome')).toEqual({ kind: 'web', op: 'open', site: 'youtube', browser: 'chrome' })
+  })
+  it('con el navegador que diga', () => {
+    expect(parseCommand('pon tu hijo soy en youtube con brave')).toEqual({ kind: 'web', op: 'play', query: 'tu hijo soy', browser: 'brave' })
+    expect(parseCommand('busca sublime gracia en youtube en Brave')).toEqual({ kind: 'web', op: 'youtube', query: 'sublime gracia', browser: 'brave' })
+    expect(parseCommand('abre brave')).toMatchObject({ kind: 'open' })
+    expect(parseCommand('ponme una canción de Marcos Witt en Brave')).toEqual({ kind: 'web', op: 'play', query: 'marcos witt', browser: 'brave' })
+    expect(parseCommand('quiero escuchar algo de Hillsong')).toEqual({ kind: 'web', op: 'play', query: 'hillsong' })
   })
   it('el cerebro dice que lo hace pero no manda la orden', () => {
     expect(claimsAction('Reproduzco «Tu Hijo Soy» en YouTube, señor.')).toBe(true)
