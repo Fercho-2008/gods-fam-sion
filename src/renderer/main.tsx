@@ -286,6 +286,13 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       await speakText(text, (e) => push({ role: 'assistant', content: e, error: true }))
     }
     setMode('idle')
+    awaitAnswer(text)
+  }
+  /** Si S.I.O.N. ha preguntado algo y «Oye Sion» está encendido, escucha la respuesta sin tener que llamarle otra vez. */
+  function awaitAnswer(text: string) {
+    if (!wakeOn || !wake.current?.running || !/\?/.test(text.split(/(?<=[.!?])\s+/).slice(-2).join(' '))) return
+    setMode('listening')
+    wake.current.listenNow()
   }
 
   async function answer(id: string, yes: boolean, remember: boolean) {
@@ -350,6 +357,10 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         setMode('speaking')
         await speakText(r.text, (e) => push({ role: 'assistant', content: e, error: true }))
       }
+      setMode('idle')
+      awaitAnswer(r.text)
+      void window.sion.brainStatus().then(onStatus)
+      return
     } else {
       onError()
       setMsgs([...history, { role: 'assistant', content: r.error, error: true, suggest: r.suggest }])
@@ -417,6 +428,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   }, [wakeOn, voice?.ears])
   useEffect(() => {
     wake.current?.setBusy(mode !== 'idle' && mode !== 'listening')
+    if (mode === 'listening' || mode === 'transcribing' || mode === 'thinking') window.sion.warmVoice()
   }, [mode])
 
   useEffect(() => {
@@ -557,7 +569,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       <div className={`talkline ${mode}`}>
         <Wave />
         <span className="tl">
-          {mode === 'listening' ? 'Escuchando… suelte para enviar' : mode === 'transcribing' ? 'Entendiendo…' : mode === 'thinking' ? 'Pensando…' : mode === 'speaking' ? 'Respondiendo' : 'Mantener para hablar con Sion'}
+          {mode === 'listening' ? (ptt.current.recording ? 'Escuchando… suelte para enviar' : 'Escuchando… hable ahora') : mode === 'transcribing' ? 'Entendiendo…' : mode === 'thinking' ? 'Pensando…' : mode === 'speaking' ? 'Respondiendo' : 'Mantener para hablar con Sion'}
         </span>
         <small className="dev">
           {mics === null ? '' : mics > 0 ? `Micrófono: ${mics === 1 ? 'conectado' : `${mics} conectados`}` : 'Sin micrófono'}
@@ -592,7 +604,10 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
           aria-label="Escriba su petición a S.I.O.N."
           rows={1}
           maxLength={4000}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            if (!text) window.sion.warmVoice()
+            setText(e.target.value)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()

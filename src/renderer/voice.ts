@@ -46,11 +46,12 @@ export async function speakText(text: string, onError: (e: string) => void): Pro
   if (!parts.length) return
   const ac = audio()
   if (ac.state === 'suspended') await ac.resume()
-  let next = window.sion.speak(parts[0])
+  // pide dos frases a la vez (la voz las prepara en paralelo) y luego siempre una por delante
+  const asked: Promise<Awaited<ReturnType<typeof window.sion.speak>>>[] = parts.slice(0, 2).map((p) => window.sion.speak(p))
   for (let i = 0; i < parts.length; i++) {
-    const r = await next
+    const r = await asked[i]
     if (token !== speakToken) return
-    if (i + 1 < parts.length) next = window.sion.speak(parts[i + 1])
+    if (i + 2 < parts.length) asked[i + 2] = window.sion.speak(parts[i + 2])
     if (!r.ok) return onError(r.error)
     const buf = await ac.decodeAudioData(r.mp3.slice().buffer)
     if (token !== speakToken) return

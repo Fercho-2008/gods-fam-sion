@@ -39,6 +39,8 @@ export class WakeListener {
   private heard = false // habló después de la llamada
   private quietFrames = 0
   private sinceWake = 0
+  /** fotogramas de espera sin voz antes de rendirse (10 ≈ 2,5 s tras «Oye Sion»; más al esperar una respuesta) */
+  private patience = 10
   busy = false
 
   constructor(private ev: WakeEvents) {}
@@ -111,7 +113,24 @@ export class WakeListener {
     this.heard = false
     this.quietFrames = 0
     this.sinceWake = 0
+    this.patience = 10
     this.ev.onWake()
+  }
+
+  /**
+   * S.I.O.N. acaba de hacer una pregunta: escucha la respuesta SIN «Oye Sion» durante unos segundos
+   * (si no contesta, vuelve a esperar la llamada).
+   */
+  listenNow(seconds = 7): void {
+    if (!this.stream) return
+    this.busy = false
+    this.cmd = []
+    this.cmdLen = 0
+    this.clearBuf()
+    this.heard = false
+    this.quietFrames = 0
+    this.sinceWake = 0
+    this.patience = Math.round((seconds * RATE) / FRAME)
   }
 
   private clearBuf(): void {
@@ -134,12 +153,12 @@ export class WakeListener {
         this.heard = true
         this.quietFrames = 0
       } else this.quietFrames++
-      const done = (this.heard && this.quietFrames >= 5) || (!this.heard && this.sinceWake >= 10) || this.cmdLen >= MAX_COMMAND
+      const done = (this.heard && this.quietFrames >= 5) || (!this.heard && this.sinceWake >= this.patience) || this.cmdLen >= MAX_COMMAND
       if (done) {
         const pcm = this.cmd
         this.cmd = null
         level.v = 0
-        this.ev.onCommand(this.heard || this.cmdLen > RATE * 2 ? toWav(pcm) : null)
+        this.ev.onCommand(this.heard || (this.patience === 10 && this.cmdLen > RATE * 2) ? toWav(pcm) : null)
         this.newRec()
       }
       return

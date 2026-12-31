@@ -271,6 +271,10 @@ app.whenReady().then(() => {
     saveSettings()
     return settings.voice.speak
   })
+  // la voz se despierta en cuanto el usuario empieza a hablar o escribir (así no tarda en contestar)
+  ipcMain.on('voice:warm', () => {
+    if (settings.voice.speak) tts.warm()
+  })
   ipcMain.handle('voice:speak', async (_e, textRaw: unknown) => {
     const r = await tts.speak(z.string().min(1).max(1000).parse(textRaw))
     return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3) } : r

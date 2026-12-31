@@ -88,6 +88,7 @@ const api = {
   command: (text: string, title?: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title),
   answer: (id: string, yes: boolean, remember: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
+  warmVoice: (): void => ipcRenderer.send('voice:warm'),
   setWake: (on: boolean): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:set', on),
   wakeModel: (): Promise<Uint8Array | null> => ipcRenderer.invoke('wake:model'),
   orbSettings: (): Promise<OrbSettings> => ipcRenderer.invoke('orb:get'),

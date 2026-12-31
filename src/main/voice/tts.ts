@@ -8,7 +8,7 @@ import { EDGE_TTS_PIN, VOICE } from '@shared/voice'
  * Motor de voz: un proceso Python con edge-tts dentro de %APPDATA%\GodsFamSion\voz\venv.
  * Solo se arranca al hablar y se cierra tras 3 minutos sin uso (0 MB cuando no habla).
  */
-const IDLE_MS = 3 * 60_000
+const IDLE_MS = 10 * 60_000
 
 export interface VoiceStatus {
   ready: boolean
@@ -92,8 +92,26 @@ export class Tts {
     })
   }
 
+  /** frases ya dichas (las preguntas y avisos se repiten mucho): salen al momento, sin conectarse */
+  private cache = new Map<string, Buffer>()
+
   async speak(text: string): Promise<{ ok: true; mp3: Buffer } | { ok: false; error: string }> {
     if (!existsSync(this.venvPython)) return { ok: false, error: 'La voz no está preparada (Ajustes → Voz).' }
+    const hit = this.cache.get(text)
+    if (hit) {
+      this.cache.delete(text)
+      this.cache.set(text, hit)
+      return { ok: true, mp3: hit }
+    }
+    const r = await this.synth(text)
+    if (r.ok && text.length <= 160) {
+      this.cache.set(text, r.mp3)
+      if (this.cache.size > 60) this.cache.delete(this.cache.keys().next().value!)
+    }
+    return r
+  }
+
+  private synth(text: string): Promise<{ ok: true; mp3: Buffer } | { ok: false; error: string }> {
     this.start()
     if (this.idle) clearTimeout(this.idle)
     this.idle = setTimeout(() => this.stop(), IDLE_MS)
