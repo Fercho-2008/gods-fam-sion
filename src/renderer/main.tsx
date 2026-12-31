@@ -450,6 +450,12 @@ function ProviderCard({ p, active, onStatus }: { p: BrainStatus['providers'][num
         <span>Peticiones hoy</span>
         <b>{p.today}</b>
       </div>
+      <div className="prow">
+        <span>Le quedan hoy</span>
+        <b title={p.quota ? 'Según ' + p.name + ' en su última respuesta' : ''}>
+          {p.quota ? `${p.quota.remaining.toLocaleString('es-ES')} de ${p.quota.limit.toLocaleString('es-ES')}` : p.id === 'groq' ? 'se sabrá tras la próxima respuesta' : `${p.name} no lo dice`}
+        </b>
+      </div>
       <a className="link" href={p.keyUrl} target="_blank" rel="noreferrer">
         Sacar la clave gratuita
       </a>

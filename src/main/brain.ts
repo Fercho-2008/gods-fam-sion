@@ -1,7 +1,17 @@
 import { PROVIDERS, brainError, buildMessages, pickModel, type ChatMessage, type ProviderId } from '@shared/brains'
 
 /** Resultado de hablar con un cerebro. Nunca lanza: devuelve el error en palabras claras. */
-export type BrainResult = { ok: true; text: string; model: string; ms: number } | { ok: false; error: string; status: number }
+export type BrainResult = { ok: true; text: string; model: string; ms: number; quota?: Quota } | { ok: false; error: string; status: number; quota?: Quota }
+
+/** Cuota que el proveedor dice que queda (solo si la manda en las cabeceras: Groq sí; Gemini y NVIDIA no). */
+export interface Quota { remaining: number; limit: number; reset: string; at: string }
+
+export function readQuota(h: Headers): Quota | undefined {
+  const rem = h.get('x-ratelimit-remaining-requests')
+  const lim = h.get('x-ratelimit-limit-requests')
+  if (rem === null || lim === null) return undefined
+  return { remaining: Number(rem), limit: Number(lim), reset: h.get('x-ratelimit-reset-requests') ?? '', at: new Date().toISOString() }
+}
 
 type Fetch = typeof fetch
 
@@ -37,13 +47,14 @@ export async function chat(id: ProviderId, key: string, model: string, history: 
   const t0 = Date.now()
   try {
     const r = await call(`${p.base}/chat/completions`, key, { method: 'POST', body: JSON.stringify({ model, messages: buildMessages(history, now), temperature: 0.7, max_tokens: 600 }) }, f)
-    if (!r.ok) return { ok: false, error: brainError(r.status, p.name), status: r.status }
+    const quota = readQuota(r.headers)
+    if (!r.ok) return { ok: false, error: brainError(r.status, p.name), status: r.status, quota }
     const j = (await r.json()) as { choices?: { message?: { content?: string } }[] }
     let text = j.choices?.[0]?.message?.content ?? ''
     // algunos modelos «piensan» en voz alta entre <think>…</think>: no se enseña
     text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
     if (!text) return { ok: false, error: `${p.name} devolvió una respuesta vacía.`, status: 200 }
-    return { ok: true, text, model, ms: Date.now() - t0 }
+    return { ok: true, text, model, ms: Date.now() - t0, quota }
   } catch {
     return { ok: false, error: brainError(0, p.name), status: 0 }
   }

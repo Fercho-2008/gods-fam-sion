@@ -12,6 +12,8 @@ export type Command =
   | { kind: 'volume'; op: 'up' | 'down' | 'mute' | 'unmute' | 'set'; value?: number }
   | { kind: 'time' }
   | { kind: 'date' }
+  | { kind: 'note'; text: string }
+  | { kind: 'notes'; op: 'read' | 'open' }
 
 /** minúsculas, sin acentos (salvo ñ), sin signos, sin «por favor» ni el nombre */
 export function normalize(t: string): string {
@@ -56,8 +58,19 @@ function cleanApp(s: string): string {
 
 const NUM: Record<string, number> = { diez: 10, veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, cero: 0 }
 
+/** «Apunta que mañana hay ensayo a las 7» → «Mañana hay ensayo a las 7» (se guarda tal cual lo dijo, con mayúsculas). */
+const NOTE_RE = /^\s*(?:(?:oye|hey|hola)\s+)?(?:s\.?\s?i\.?\s?o\.?\s?n\.?|si[oó]n|zion)?[\s,]*(?:por favor[\s,]*)?(?:ap[uú]nta(?:me)?|an[oó]ta(?:me)?|toma nota(?: de)?|(?:escribe|escr[ií]beme|crea|guarda|haz|hazme|pon) una nota(?: que diga| con)?|nota(?: nueva)?|recu[eé]rdame que|ap[uú]ntalo:?)\s*(?:que\s+|:\s*|,\s*)?(.+?)\s*$/i
+
 export function parseCommand(text: string): Command | null {
   const t = normalize(text)
+  // notas: el texto puede ser largo
+  if (/^(lee|leeme|dime|repasa) (mis|las) notas$|^(que|cuales) notas tengo$|^que tengo apuntado$/.test(t)) return { kind: 'notes', op: 'read' }
+  if (/^(abre|abreme|h?abre|ensename|muestrame) (mis|las) notas$/.test(t)) return { kind: 'notes', op: 'open' }
+  const nm = text.match(NOTE_RE)
+  if (nm && nm[1].replace(/[.\s]/g, '').length >= 2) {
+    const body = nm[1].replace(/^[«"“]|[»"”]$/g, '').trim()
+    return { kind: 'note', text: body.charAt(0).toUpperCase() + body.slice(1) }
+  }
   if (!t || t.split(' ').length > 9) return null
 
   if (/^(que hora es|me dices la hora|dime la hora|la hora)$/.test(t)) return { kind: 'time' }
@@ -75,13 +88,13 @@ export function parseCommand(text: string): Command | null {
   }
 
   // abrir
-  let m = t.match(/^(abre|abreme|abrir|abrime|lanza|inicia|arranca|ejecuta|enciende) (.+)$/)
+  let m = t.match(/^(h?abre|h?abreme|h?abrir|h?abrime|h?abra|h?abrame|abrime|lanza|inicia|arranca|ejecuta|enciende|pon en marcha) (.+)$/)
   if (m) {
     const r = placeOf(m[2])
     return r.app ? { kind: 'open', app: r.app, place: r.place } : null
   }
   // cerrar
-  m = t.match(/^(cierra|cierrame|cerrar|quita|sal de) (.+)$/)
+  m = t.match(/^(cierra|cierrame|cierre|cierrelo|cerrar|sal de) (.+)$/)
   if (m) {
     const app = cleanApp(m[2])
     return app && !/^(sonido|volumen|silencio)$/.test(app) ? { kind: 'close', app } : null
@@ -130,6 +143,11 @@ export function matchScore(query: string, name: string): number {
 /** Nombres que la gente dice para programas de Windows que no siempre tienen acceso directo. */
 export const BUILTIN_APPS: Record<string, { label: string; exe: string; proc?: string }> = {
   'bloc de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
+  'bloque de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
+  'bloque notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
+  'bloc notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
+  'blog de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
+  'block de notas': { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   notepad: { label: 'Bloc de notas', exe: 'notepad.exe', proc: 'notepad' },
   calculadora: { label: 'Calculadora', exe: 'calc.exe', proc: 'calculatorapp' },
   explorador: { label: 'Explorador de archivos', exe: 'explorer.exe', proc: 'explorer' },

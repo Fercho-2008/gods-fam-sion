@@ -8,11 +8,13 @@ import { spawn } from 'node:child_process'
 import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
 import { decide } from '@shared/guardian'
 import type { ActionLog, LoggedAction } from './actionLog'
+import type { Notes } from './notes'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, placeWindow, procOf, setVolume, type AppEntry } from './apps'
 
 export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 
 interface Deps {
+  notes: Notes
   log: () => ActionLog | null
   approved: () => string[]
   remember: (key: string) => void
@@ -75,6 +77,25 @@ export function makeCommands(d: Deps) {
         return { handled: true, ok: true, say: `Son las ${now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.` }
       case 'date':
         return { handled: true, ok: true, say: `Hoy es ${now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` }
+      case 'note': {
+        const v = decide({ action: 'notes.write' }, { approved: new Set(d.approved()) })
+        if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+        d.notes.add(cmd.text, now)
+        record('notes.write', cmd.text.slice(0, 120), 'allow', 'ok', d.notes.file)
+        return { handled: true, ok: true, say: `Apuntado: «${cmd.text}».` }
+      }
+      case 'notes': {
+        if (cmd.op === 'open') {
+          const last = d.notes.last(1)
+          if (!last.length) return { handled: true, ok: true, say: 'Todavía no tiene notas. Dígame «Apunta…» y la guardo.' }
+          const err = await shell.openPath(d.notes.file)
+          return { handled: true, ok: !err, say: err ? 'No he podido abrir sus notas: ' + err : 'Le abro sus notas.' }
+        }
+        const last = d.notes.last(5)
+        if (!last.length) return { handled: true, ok: true, say: 'Todavía no tiene notas. Dígame «Apunta…» y la guardo.' }
+        const lines = last.map((l) => l.replace(/^\[[^\]]+\]\s*/, '')).reverse()
+        return { handled: true, ok: true, say: (last.length === 1 ? 'Su última nota: ' : `Sus últimas ${last.length} notas, de la más reciente a la más antigua: `) + lines.join('. ').replace(/\.\./g, '.') + (/[.!?]$/.test(lines.at(-1)!) ? '' : '.') }
+      }
       case 'volume': {
         await setVolume(cmd.op, cmd.value ?? 0)
         record('system.status', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', '')

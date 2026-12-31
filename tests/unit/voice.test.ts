@@ -19,6 +19,9 @@ describe('texto para leer en voz alta', () => {
     expect(parts.every((p) => p.length <= 121)).toBe(true)
     expect(splitSentences('¿Qué tal? Bien, gracias. ¡Estupendo!').join(' ')).toContain('¿Qué tal?')
   })
+  it('comillas y emojis no se leen', () => {
+    expect(speakable('Busque “Bloc de notas” 😀 en Inicio')).toBe('Busque Bloc de notas en Inicio')
+  })
   it('voz elegida por el usuario: Álvaro 2', () => {
     expect(VOICE).toEqual({ voice: 'es-ES-AlvaroNeural', rate: '+5%', pitch: '-10Hz' })
   })

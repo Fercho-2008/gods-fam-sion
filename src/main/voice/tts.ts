@@ -107,7 +107,9 @@ export class Tts {
         clearTimeout(t)
         res(r)
       })
-      this.proc!.stdin.write(JSON.stringify({ id, text, ...VOICE }) + '\n')
+      // solo ASCII por la tubería (lo demás como \uXXXX): no depende de la codificación de Windows
+      const line = JSON.stringify({ id, text: (text as string & { toWellFormed(): string }).toWellFormed(), ...VOICE }).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+      this.proc!.stdin.write(line + '\n')
     })
   }
 

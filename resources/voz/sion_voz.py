@@ -24,6 +24,8 @@ async def speak(req):
 
 
 def main():
+    # en Windows la entrada llegaba en cp1252: rompía comillas “ ” y acentos. Siempre UTF-8.
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps({"ready": True}), flush=True)
     for line in sys.stdin:

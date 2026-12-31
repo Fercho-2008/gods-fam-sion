@@ -14,6 +14,8 @@ export function speakable(text: string): string {
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/https?:\/\/[^\s)]+/g, 'el enlace')
     .replace(/[*_#`>|~]/g, '')
+    .replace(/[“”«»"]/g, '')
+    .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '') // emojis: no se leen
     // «S.I.O.N.» (o «SION» en mayúsculas) se lee como una palabra: «Sion», no letra a letra
     // el punto final se conserva solo si cierra la frase (detrás viene mayúscula o nada)
     .replace(/\bS\.\s?I\.\s?O\.\s?N(\.?)/gi, (_m, dot: string, at: number, all: string) => {

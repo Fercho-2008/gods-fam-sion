@@ -6,6 +6,7 @@ import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
 import { initApps, loadStoreApps } from './apps'
 import { makeCommands } from './commands'
+import { Notes } from './notes'
 import { parseCommand } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +14,7 @@ import { z } from 'zod'
 import { PROVIDERS, nextProvider, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
-import { chat, checkKey } from './brain'
+import { chat, checkKey, type Quota } from './brain'
 import { dataDir } from './paths'
 import { SecretStore } from './secrets'
 import { VERSION } from './version'
@@ -36,6 +37,9 @@ function saveSettings(): void {
   renameSync(tmp, settingsFile)
 }
 
+/** Lo que cada proveedor dijo que queda en su última respuesta (Groq lo dice; Gemini y NVIDIA no). */
+const quotas: Partial<Record<ProviderId, Quota>> = {}
+
 function brainStatus() {
   const day = today()
   return {
@@ -47,7 +51,8 @@ function brainStatus() {
       keyUrl: PROVIDERS[id].keyUrl,
       hint: secrets.hint(id),
       model: settings.brain.models[id] ?? null,
-      today: settings.usage.day === day ? (settings.usage.n[id] ?? 0) : 0
+      today: settings.usage.day === day ? (settings.usage.n[id] ?? 0) : 0,
+      quota: quotas[id] ?? null
     }))
   }
 }
@@ -64,6 +69,7 @@ function createWindow(): void {
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
+  win.removeMenu() // sin la barra «File Edit View Window» de Electron (en inglés y sin uso)
   // pantalla de inicio (como GOD'S FAM): se ve al menos SPLASH_MIN_MS; SION_NO_SPLASH=1 la quita (pruebas)
   const splash = process.env.SION_NO_SPLASH ? null : createSplash(join(__dirname, '../../resources'), join(__dirname, '../renderer'))
   const t0 = Date.now()
@@ -148,6 +154,7 @@ app.whenReady().then(() => {
     settings = countRequest(settings, id)
     saveSettings()
     const r = await chat(id, key, model, history)
+    if (r.quota) quotas[id] = r.quota
     if (r.ok) return { ...r, provider: id }
     // no se cambia de proveedor solo: se PROPONE otro y el usuario decide
     return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) }
@@ -185,6 +192,7 @@ app.whenReady().then(() => {
   initApps(dir, join(app.getAppPath(), 'resources'))
   setTimeout(() => void loadStoreApps(), 8000) // en segundo plano, cuando ya ha arrancado
   const commands = makeCommands({
+    notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,
     approved: () => settings.approved,
     remember: (k) => {

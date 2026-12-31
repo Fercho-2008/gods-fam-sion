@@ -7,6 +7,9 @@ describe('órdenes simples sin IA', () => {
     expect(parseCommand('Oye Sion, ábreme el programa de GOD\'S FAM, por favor')).toMatchObject({ kind: 'open', app: "god's fam" })
     expect(parseCommand('abre Chrome a la izquierda')).toEqual({ kind: 'open', app: 'chrome', place: 'left' })
     expect(parseCommand('Abre el bloc de notas')).toMatchObject({ kind: 'open', app: 'bloc de notas' })
+    // como lo escribe a veces Whisper
+    expect(parseCommand('Habré el bloque notas.')).toMatchObject({ kind: 'open', app: 'bloque notas' })
+    expect(parseCommand('Abra el blog de notas')).toMatchObject({ kind: 'open', app: 'blog de notas' })
   })
   it('cerrar', () => {
     expect(parseCommand('Cierra Spotify.')).toEqual({ kind: 'close', app: 'spotify' })
@@ -26,6 +29,16 @@ describe('órdenes simples sin IA', () => {
     expect(parseCommand('Silencia')).toEqual({ kind: 'volume', op: 'mute' })
     expect(parseCommand('¿Qué hora es?')).toEqual({ kind: 'time' })
     expect(parseCommand('¿Qué día es hoy?')).toEqual({ kind: 'date' })
+  })
+  it('notas', () => {
+    expect(parseCommand('Apunta que mañana hay ensayo a las 7.')).toEqual({ kind: 'note', text: 'Mañana hay ensayo a las 7.' })
+    expect(parseCommand('Oye Sion, escribe una nota: comprar cables HDMI')).toEqual({ kind: 'note', text: 'Comprar cables HDMI' })
+    expect(parseCommand('toma nota de llamar a Juan el lunes')).toEqual({ kind: 'note', text: 'Llamar a Juan el lunes' })
+    expect(parseCommand('Anótame pilas para los micros')).toEqual({ kind: 'note', text: 'Pilas para los micros' })
+    expect(parseCommand('Lee mis notas')).toEqual({ kind: 'notes', op: 'read' })
+    expect(parseCommand('¿Qué tengo apuntado?')).toEqual({ kind: 'notes', op: 'read' })
+    expect(parseCommand('Abre mis notas')).toEqual({ kind: 'notes', op: 'open' })
+    expect(parseCommand('¿Qué es una nota musical?')).toBeNull()
   })
   it('lo demás va al cerebro', () => {
     for (const t of ['¿Qué es un centro de mando?', 'Pon una canción alegre para el culto del domingo que viene', 'Hola', 'Cuéntame un chiste', 'pon el coro', 'quita el sonido de fondo de la grabación de ayer por la tarde porque se oye fatal'])

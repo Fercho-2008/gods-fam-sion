@@ -9,6 +9,8 @@ export interface ProviderStatus {
   hint: string | null
   model: string | null
   today: number
+  /** lo que el proveedor dijo que queda (solo Groq lo manda) */
+  quota: { remaining: number; limit: number; reset: string; at: string } | null
 }
 export interface BrainStatus {
   active: ProviderId
