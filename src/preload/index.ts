@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ProviderId } from '../shared/brains'
 
+/** Micrófono y altavoz elegidos (vacío = el de Windows). */
+export interface AudioDevices {
+  micId: string
+  micLabel: string
+  outId: string
+  outLabel: string
+}
+
 export interface ProviderStatus {
   id: ProviderId
   name: string
@@ -99,6 +107,8 @@ const api = {
   humor: (): Promise<string> => ipcRenderer.invoke('humor:get'),
   setHumor: (l: string): Promise<string> => ipcRenderer.invoke('humor:set', l),
   humorGf: (on?: boolean): Promise<boolean> => ipcRenderer.invoke('humor:gf', on),
+  audio: (): Promise<AudioDevices> => ipcRenderer.invoke('audio:get'),
+  setAudio: (a: AudioDevices): Promise<AudioDevices> => ipcRenderer.invoke('audio:set', a),
   updateState: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:get'),
   checkUpdate: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:check'),
   onUpdate: (cb: (s: UpdateInfo) => void): (() => void) => {

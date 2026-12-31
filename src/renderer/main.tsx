@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AppStatus, BrainStatus, CapState, QuickAction, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
+import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
 import { Overlay } from './overlay'
@@ -406,6 +407,15 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   const [preparing, setPreparing] = useState(false)
   const [text, setText] = useState('')
   const [mics, setMics] = useState<number | null>(null)
+  // micrófono elegido: al cambiarlo, «Oye Sion» vuelve a abrir el micrófono con el nuevo
+  const [micKey, setMicKey] = useState('')
+  useEffect(() => {
+    void window.sion.audio().then((a) => {
+      setAudioCfg(a)
+      setMicKey(a.micId + a.micLabel)
+    })
+    return onAudioCfg(() => setMicKey(audioCfg.micId + audioCfg.micLabel))
+  }, [])
   const [big, setBig] = useState(false)
   const busy = mode === 'thinking' || mode === 'transcribing'
   const list = useRef<HTMLDivElement>(null)
@@ -576,7 +586,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       void w.stop()
       wake.current = null
     }
-  }, [wakeOn, voice?.ears])
+  }, [wakeOn, voice?.ears, micKey])
   useEffect(() => {
     wake.current?.setBusy(mode !== 'idle' && mode !== 'listening')
     if (mode === 'listening' || mode === 'transcribing' || mode === 'thinking') window.sion.warmVoice()
@@ -833,6 +843,101 @@ function ProviderCard({ p, active, onStatus }: { p: BrainStatus['providers'][num
   )
 }
 
+/** Micrófono y altavoz de S.I.O.N. (vacío = los de Windows). */
+function AudioPanel() {
+  const [devs, setDevs] = useState<{ mics: MediaDeviceInfo[]; outs: MediaDeviceInfo[] } | null>(null)
+  const [cfg, setCfg] = useState({ ...audioCfg })
+  const [lv, setLv] = useState<number | null>(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    const load = () => void listDevices().then(setDevs)
+    load()
+    navigator.mediaDevices?.addEventListener('devicechange', load)
+    const off = onAudioCfg(() => setCfg({ ...audioCfg }))
+    return () => {
+      navigator.mediaDevices?.removeEventListener('devicechange', load)
+      off()
+    }
+  }, [])
+  if (!devs) return null
+  const save = (c: typeof cfg) => void window.sion.setAudio(c).then((a) => setAudioCfg(a))
+  const name = (d: MediaDeviceInfo, i: number, what: string) => d.label || `${what} ${i + 1}`
+  const has = (list: MediaDeviceInfo[], id: string, label: string) => !id || list.some((d) => d.deviceId === id || (label && d.label === label))
+  const micGone = !has(devs.mics, cfg.micId, cfg.micLabel)
+  const outGone = !has(devs.outs, cfg.outId, cfg.outLabel)
+  const pick = (list: MediaDeviceInfo[], id: string, label: string) => list.find((d) => d.deviceId === id)?.deviceId ?? list.find((d) => label && d.label === label)?.deviceId ?? ''
+  // prueba del micrófono: se abre 5 s (solo al pulsar el botón) y se ve el nivel
+  const testMic = async () => {
+    setMsg('')
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints({ channelCount: 1 }) })
+      const ac = new AudioContext()
+      const an = ac.createAnalyser()
+      an.fftSize = 512
+      ac.createMediaStreamSource(st).connect(an)
+      const buf = new Uint8Array(an.fftSize)
+      const t0 = Date.now()
+      const tick = () => {
+        an.getByteTimeDomainData(buf)
+        let sum = 0
+        for (const b of buf) sum += ((b - 128) / 128) ** 2
+        setLv(Math.min(1, Math.sqrt(sum / buf.length) * 3.2))
+        if (Date.now() - t0 < 5000) setTimeout(tick, 50)
+        else {
+          st.getTracks().forEach((t) => t.stop())
+          void ac.close()
+          setLv(null)
+        }
+      }
+      tick()
+    } catch {
+      setMsg('No he podido abrir ese micrófono. ¿Está conectado?')
+    }
+  }
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Micrófono y altavoz</h2>
+        <span className={micGone || outGone ? 'dim' : 'ok'}>{micGone || outGone ? 'Uno no está conectado: uso el de Windows' : 'Listo'}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Micrófono</b>
+          <p>El que usan «Mantener para hablar» y «Oye Sion». Si no está conectado, uso el de Windows.</p>
+        </div>
+        <div className="vact">
+          <select value={pick(devs.mics, cfg.micId, cfg.micLabel)} onChange={(e) => {
+            const d = devs.mics.find((x) => x.deviceId === e.target.value)
+            save({ ...cfg, micId: d?.deviceId ?? '', micLabel: d?.label ?? '' })
+          }}>
+            <option value="">El de Windows (predeterminado)</option>
+            {devs.mics.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{name(d, i, 'Micrófono')}</option>)}
+          </select>
+          <button disabled={lv !== null} onClick={() => void testMic()}>{lv !== null ? 'Hable…' : 'Probar'}</button>
+          {lv !== null && <span className="mlv"><i style={{ width: `${Math.round(lv * 100)}%` }} /></span>}
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Altavoz</b>
+          <p>Por donde habla S.I.O.N. (altavoces, cascos…). Si no está conectado, uso el de Windows.</p>
+        </div>
+        <div className="vact">
+          <select value={pick(devs.outs, cfg.outId, cfg.outLabel)} onChange={(e) => {
+            const d = devs.outs.find((x) => x.deviceId === e.target.value)
+            save({ ...cfg, outId: d?.deviceId ?? '', outLabel: d?.label ?? '' })
+          }}>
+            <option value="">El de Windows (predeterminado)</option>
+            {devs.outs.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{name(d, i, 'Altavoz')}</option>)}
+          </select>
+          <button onClick={() => void speakText('Así me oye por aquí.', (e) => setMsg(e))}>Probar</button>
+        </div>
+      </div>
+      {msg && <p className="note err">{msg}</p>}
+    </section>
+  )
+}
+
 function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -941,6 +1046,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
         </ul>
       </section>
       <QuickEditor quick={quick} onSave={onQuick} />
+      <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <BrowserPanel />

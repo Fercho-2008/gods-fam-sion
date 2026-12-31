@@ -7,6 +7,7 @@
  */
 import { WAKE_MIN_CONF, isWakeCall, wakeGrammar } from '../shared/wake'
 import { level } from './voice'
+import { micConstraints } from './audioDevices'
 
 const RATE = 16000
 const FRAME = 4096 // 256 ms
@@ -63,7 +64,7 @@ export class WakeListener {
           URL.revokeObjectURL(url)
         }
       }
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints({ channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }) })
     } catch (e) {
       this.ev.onError(e instanceof Error && e.message === 'model' ? 'Falta el modelo para «Oye Sion».' : 'No puedo abrir el micrófono para «Oye Sion».')
       await this.stop()

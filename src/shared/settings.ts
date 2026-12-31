@@ -29,6 +29,8 @@ export const SettingsSchema = z.object({
   humor: z.object({ level: z.enum(['nada', 'poco', 'normal', 'mucho']).default('mucho'), /** bromear también al manejar GOD'S FAM (nunca con versículos) */ godsfam: z.boolean().default(true) }).prefault({}),
   /** «Oye Sion»: deja el micrófono abierto escuchando la llamada (en este PC). Apagado hasta que el usuario lo encienda. */
   wake: z.object({ enabled: z.boolean().default(false) }).prefault({}),
+  /** micrófono y altavoz elegidos (vacío = el predeterminado de Windows); por id y por nombre */
+  audio: z.object({ micId: z.string().max(300).default(''), micLabel: z.string().max(300).default(''), outId: z.string().max(300).default(''), outLabel: z.string().max(300).default('') }).prefault({}),
   /** Acciones «aprendidas» que el usuario ya aprobó con «no volver a preguntar» (p. ej. 'apps.close:spotify'). */
   approved: z.array(z.string().max(200)).max(500).default([]),
   /** Esfera emergente y tinte de pantalla al activarse (como en GOD'S FAM). Activado por defecto. */

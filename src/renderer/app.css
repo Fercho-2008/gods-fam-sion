@@ -375,3 +375,7 @@ button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile) { border
 
 /* deslizadores de Ajustes (velocidad y tono de la voz) en dorado */
 input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer }
+
+/* nivel del micrófono al probarlo (Ajustes > Micrófono y altavoz) */
+.mlv { display: inline-block; width: 90px; height: 6px; background: rgba(0, 0, 0, .5); border: 1px solid rgba(var(--a), .35); border-radius: 3px; overflow: hidden }
+.mlv i { display: block; height: 100%; background: rgb(var(--g)); transition: width 50ms linear }

@@ -313,6 +313,14 @@ app.whenReady().then(() => {
     saveSettings()
     return t
   })
+  ipcMain.handle('audio:get', () => settings.audio)
+  ipcMain.handle('audio:set', (_e, v: unknown) => {
+    const s = z.string().max(300)
+    settings.audio = z.object({ micId: s, micLabel: s, outId: s, outLabel: s }).parse(v)
+    saveSettings()
+    log?.add({ action: 'device.microphone', detail: 'Micrófono: ' + (settings.audio.micLabel || 'el de Windows') + ' · altavoz: ' + (settings.audio.outLabel || 'el de Windows'), verdict: 'confirm', approvedBy: 'user', result: 'ok', message: '' })
+    return settings.audio
+  })
   ipcMain.handle('humor:get', () => settings.humor.level)
   ipcMain.handle('humor:gf', (_e, on: unknown) => {
     if (typeof on === 'boolean') {

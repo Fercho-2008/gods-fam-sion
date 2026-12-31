@@ -1,4 +1,5 @@
 import { splitSentences } from '../shared/voice'
+import { applySink, micConstraints } from './audioDevices'
 
 /** Volumen actual (0–1) que mueve la esfera y las barras: de la voz de S.I.O.N. o del micrófono. */
 export const level = { v: 0, source: 'none' as 'none' | 'sion' | 'mic' }
@@ -60,6 +61,7 @@ async function speakInner(text: string, onError: (e: string) => void): Promise<v
   // con el programa en segundo plano, Chromium puede dejar el audio «suspendido» y resume() no acabar nunca
   if (ac.state === 'suspended') await atMost(ac.resume(), 1500)
   if (ac.state !== 'running') return onError('Windows no deja sonar el audio ahora mismo; la respuesta está escrita.')
+  await atMost(applySink(ac), 1500) // por el altavoz elegido en Ajustes
   // pide dos frases a la vez (la voz las prepara en paralelo) y luego siempre una por delante
   const asked: Promise<Awaited<ReturnType<typeof window.sion.speak>>>[] = parts.slice(0, 2).map((p) => window.sion.speak(p))
   for (let i = 0; i < parts.length; i++) {
@@ -107,7 +109,7 @@ export class PushToTalk {
     if (this.on) return
     stopSpeaking()
     this.on = true
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: await micConstraints({ echoCancellation: true, noiseSuppression: true, channelCount: 1 }) })
     if (!this.on) return this.release() // soltó antes de que se abriera el micrófono
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
     this.rec = new MediaRecorder(this.stream, { mimeType: mime, audioBitsPerSecond: 32000 })

@@ -16,6 +16,9 @@ describe("órdenes para GOD'S FAM", () => {
     expect(parseCommand('en gods fam pon el fondo de montañas')).toEqual({ kind: 'gf', text: 'pon el fondo de montañas' })
     expect(parseCommand("qué hay en directo en GOD'S FAM")).toMatchObject({ kind: 'gf', op: 'status' })
   })
+  it('el CHECK de GOD\'S FAM', () => {
+    for (const q of ['haz el check', 'haz un chequeo antes del culto', 'check de GOD\'S FAM', '¿Está todo listo para el culto?', 'comprueba que todo va bien']) expect(parseCommand(q)).toEqual({ kind: 'gf', text: 'haz el check' })
+  })
   it('abrir o cerrar GOD\'S FAM sigue siendo de S.I.O.N.', () => {
     expect(parseCommand("abre GOD'S FAM")).toMatchObject({ kind: 'open' })
     expect(parseCommand('cierra gods fam')).toMatchObject({ kind: 'close' })
