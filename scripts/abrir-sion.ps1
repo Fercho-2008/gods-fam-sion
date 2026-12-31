@@ -1,9 +1,57 @@
-# Abre GOD'S FAM SION desde el código (mientras no haya instalador): compila si hace falta y abre la app.
-$ErrorActionPreference = 'Stop'
-$raiz = Split-Path -Parent $PSScriptRoot
-$node = 'C:\Users\82sev\tools\node-v22.23.5-win-x64'
-if (Test-Path $node) { $env:Path = "$node;$env:Path" }
-Set-Location $raiz
-if (-not (Test-Path 'node_modules')) { npm install --no-audit --no-fund }
-npm run build | Out-Null
-& "$raiz\node_modules\electron\dist\electron.exe" .
+# Abre S.I.O.N. en modo desarrollo desde la carpeta del proyecto, siempre con la última versión subida a GitHub.
+#  1. Si hay Internet y no hay cambios locales sin guardar, trae lo último de GitHub (git pull).
+#  2. Si cambiaron las dependencias, las instala.  3. Si cambió el código, recompila.  4. Abre la app.
+# Sin Internet abre la última versión que ya haya en el ordenador. Los datos (%APPDATA%\GodsFamSion) no se tocan nunca.
+# OJO: comparte los datos con el S.I.O.N. instalado y solo puede haber uno abierto (si el instalado está abierto, se enfoca ese).
+$ErrorActionPreference = 'Continue'
+$repo = Split-Path -Parent $PSScriptRoot
+Set-Location $repo
+$Host.UI.RawUI.WindowTitle = 'S.I.O.N. (desarrollo) - preparando'
+
+foreach ($p in @("$env:USERPROFILE\tools\mingit\cmd", "$env:USERPROFILE\tools\node-v22.23.5-win-x64")) {
+  if ((Test-Path $p) -and ($env:Path -notlike "*$p*")) { $env:Path = "$p;$env:Path" }
+}
+
+function Say($m) { Write-Host "  $m" }
+Write-Host "`n  S.I.O.N. (desarrollo)`n  One family. One purpose. One worship.`n"
+
+# 1. Actualizar desde GitHub
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $dirty = git status --porcelain --untracked-files=no
+  if ($dirty) {
+    Say 'Hay cambios locales sin subir: se abre la versión de esta carpeta sin actualizar.'
+  } else {
+    Say 'Buscando la última versión...'
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 pull --ff-only -q 2>$null
+    if ($LASTEXITCODE -eq 0) { Say "Versión al día ($(git rev-parse --short HEAD))." } else { Say 'Sin conexión: se abre la versión que ya tienes.' }
+  }
+}
+
+# 2. Dependencias (solo si cambió package-lock.json)
+$lockHash = (Get-FileHash package-lock.json).Hash
+$lockMark = 'node_modules\.sion-lock'
+if (-not (Test-Path 'node_modules\electron\dist\electron.exe') -or -not (Test-Path $lockMark) -or (Get-Content $lockMark) -ne $lockHash) {
+  Say 'Instalando componentes (solo la primera vez o tras una actualización)...'
+  npm install --no-audit --no-fund
+  if ($LASTEXITCODE -eq 0) { Set-Content $lockMark $lockHash }
+}
+
+# 2b. Modelo de «Oye Sion» (solo si falta; se descarga una vez y se comprueba su huella)
+if ((Test-Path 'scripts\sion-modelo.mjs') -and -not (Test-Path 'resources\sion\modelo-es.tar.gz')) {
+  Say 'Descargando el modelo de «Oye Sion» (solo la primera vez)...'
+  node scripts/sion-modelo.mjs
+  if ($LASTEXITCODE -ne 0) { Say 'Sin conexión: «Oye Sion» no estará disponible hasta la próxima vez.' }
+}
+
+# 3. Compilar (solo si cambió el código)
+$rev = if (Get-Command git -ErrorAction SilentlyContinue) { git rev-parse HEAD } else { 'sin-git' }
+$buildMark = 'out\.sion-build'
+if (-not (Test-Path 'out\main\index.js') -or -not (Test-Path $buildMark) -or (Get-Content $buildMark) -ne $rev -or (git status --porcelain)) {
+  Say 'Preparando la nueva versión (unos segundos)...'
+  npm run build | Out-Null
+  if ($LASTEXITCODE -eq 0) { Set-Content $buildMark $rev } else { Say 'No se pudo compilar; se intenta abrir la versión anterior.' }
+}
+
+# 4. Abrir
+Say 'Abriendo...'
+Start-Process -FilePath "$repo\node_modules\electron\dist\electron.exe" -ArgumentList '.' -WorkingDirectory $repo
