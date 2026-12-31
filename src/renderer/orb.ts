@@ -207,6 +207,12 @@ function base(x: CanvasRenderingContext2D, cx: number, by: number, size: number,
   const sh = x.createRadialGradient(0, 0, 0, 0, 0, size * 0.5)
   sh.addColorStop(0, 'rgba(0,0,0,0.6)'); sh.addColorStop(0.6, 'rgba(0,0,0,0.25)'); sh.addColorStop(1, 'rgba(0,0,0,0)')
   x.fillStyle = sh; x.beginPath(); x.arc(0, 0, size * 0.5, 0, TAU); x.fill(); x.restore()
+  // aros 3D alrededor del disco: la mitad de atrás se dibuja antes del disco (queda tapada)
+  const bands = [
+    { R: size * 0.33, h: size * 0.022, dy: -size * 0.012, n: 60, on: 5, speed: 0.18, a: 1 },
+    { R: size * 0.42, h: size * 0.012, dy: size * 0.004, n: 72, on: 2, speed: -0.11, a: 0.45 }
+  ]
+  bands.forEach((b) => band(x, cx, by, col, t, b, false))
   // canto del disco (grosor): banda entre la elipse de arriba y la de abajo, oscura con un reflejo rojo en el centro
   const side = x.createLinearGradient(cx - R, 0, cx + R, 0)
   side.addColorStop(0, 'rgba(14,3,3,0.97)'); side.addColorStop(0.3, 'rgba(70,10,8,0.97)'); side.addColorStop(0.5, rgb(col.main, 0.75)); side.addColorStop(0.7, 'rgba(70,10,8,0.97)'); side.addColorStop(1, 'rgba(14,3,3,0.97)')
@@ -233,14 +239,37 @@ function base(x: CanvasRenderingContext2D, cx: number, by: number, size: number,
   x.strokeStyle = rgb(col.main, 0.35); x.lineWidth = 1; ell(R, r, 0, Math.PI, TAU); x.stroke()
   x.strokeStyle = rgb(col.second, 0.85); x.lineWidth = 2.2; ell(R, r, 0, 0.15, Math.PI - 0.15); x.stroke()
   x.strokeStyle = rgb(col.main, 0.7); x.lineWidth = 1.5; ell(R, r, th, 0.1, Math.PI - 0.1); x.stroke()
-  // anillos holográficos que flotan alrededor, en perspectiva; uno con tramos que giran
-  for (let i = 0; i < 3; i++) {
-    const k = 1.25 + i * 0.32, c = i % 2 ? col.second : col.main, dy = -i * size * 0.006
-    x.strokeStyle = rgb(c, 0.12 - i * 0.02); x.lineWidth = 1; ell(R * k, r * k, dy, Math.PI, TAU); x.stroke()
-    x.strokeStyle = rgb(c, 0.5 - i * 0.12); x.lineWidth = 1.8 - i * 0.4; ell(R * k, r * k, dy, 0, Math.PI); x.stroke()
-  }
-  x.setLineDash([size * 0.04, size * 0.03]); x.lineDashOffset = -t * size * 0.03
-  x.strokeStyle = rgb(col.second, 0.55); x.lineWidth = 2; ell(R * 1.08, r * 1.08, 0, 0, Math.PI); x.stroke()
-  x.setLineDash([])
+  bands.forEach((b) => band(x, cx, by, col, t, b, true))
   x.globalCompositeOperation = 'source-over'
+}
+
+interface Band { R: number; h: number; dy: number; n: number; on: number; speed: number; a: number }
+/**
+ * Aro sólido en 3D (un cilindro bajo hecho de paneles que gira): cada panel se ilumina según hacia dónde mira
+ * (luz delante a la izquierda), con canto superior brillante. Los paneles se agrupan por tono (pocas órdenes de dibujo).
+ */
+function band(x: CanvasRenderingContext2D, cx: number, by: number, col: OrbColors, t: number, b: Band, frontPass: boolean) {
+  const ry = (b.R * 0.068) / 0.26, y0 = by + b.dy, L = 5, fills = Array.from({ length: L }, () => new Path2D()), rims = new Path2D()
+  const off = t * b.speed, step = TAU / b.n
+  for (let i = 0; i < b.n; i++) {
+    if (i % (b.on + 1) === b.on) continue // hueco entre grupos de paneles
+    const a0 = off + i * step, a1 = a0 + step * 0.92, am = (a0 + a1) / 2, front = Math.sin(am) > 0
+    if (front !== frontPass) continue
+    const x0 = cx + Math.cos(a0) * b.R, x1 = cx + Math.cos(a1) * b.R, t0 = y0 + Math.sin(a0) * ry, t1 = y0 + Math.sin(a1) * ry
+    // tono: delante mira hacia nosotros (claro), atrás vemos la cara interior (oscura); luz que viene de delante-izquierda
+    const lit = front ? 0.35 + 0.65 * Math.max(0, Math.cos(am - 2.1)) : 0.12 + 0.2 * Math.max(0, -Math.cos(am - 2.1))
+    const p = fills[Math.min(L - 1, Math.floor(lit * L))]
+    p.moveTo(x0, t0); p.lineTo(x1, t1); p.lineTo(x1, t1 + b.h); p.lineTo(x0, t0 + b.h); p.closePath()
+    rims.moveTo(x0, t0); rims.lineTo(x1, t1)
+  }
+  x.globalCompositeOperation = 'source-over'
+  for (let k = 0; k < L; k++) {
+    const v = (k + 0.5) / L
+    // del rojo muy oscuro al rojo vivo: se lee como metal pintado, no como una línea de luz
+    x.fillStyle = `rgba(${Math.round(30 + v * (col.main[0] - 30))},${Math.round(6 + v * col.main[1] * 0.6)},${Math.round(6 + v * col.main[2] * 0.5)},${(0.75 + v * 0.25) * b.a})`
+    x.fill(fills[k])
+  }
+  x.globalCompositeOperation = 'lighter'
+  x.strokeStyle = rgb(frontPass ? col.second : col.main, (frontPass ? 0.8 : 0.25) * b.a); x.lineWidth = frontPass ? 1.4 : 1
+  x.stroke(rims)
 }
