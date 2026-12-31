@@ -32,6 +32,12 @@ const pkgFile = join(root, 'package.json')
 const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'))
 pkg.version = version
 writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + '\n')
+// el número también en package-lock.json (si no, el acceso de desarrollo lo ve como «cambio local» y no se actualiza)
+const lockFile = join(root, 'package-lock.json')
+const lock = JSON.parse(readFileSync(lockFile, 'utf8'))
+lock.version = version
+if (lock.packages?.['']) lock.packages[''].version = version
+writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')
 
 // 2) pruebas y compilación (si algo falla, no se publica)
 run('npm run typecheck')
