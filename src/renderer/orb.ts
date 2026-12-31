@@ -7,7 +7,7 @@ type RGB = [number, number, number]
 export interface OrbColors { main: RGB; second: RGB; core: RGB }
 export const RED: OrbColors = { main: [255, 45, 35], second: [255, 190, 70], core: [255, 245, 225] }
 
-const ORB_W = 600
+export const ORB_W = 600
 const C = ORB_W / 2
 const F = 700
 const TAU = Math.PI * 2
@@ -50,7 +50,7 @@ const ICO = (() => {
   return { v: v.map((q) => [...q, Math.random()] as [number, number, number, number]), e: [...edges].map((s) => s.split('_').map(Number) as [number, number]) }
 })()
 
-class OrbAnim {
+export class OrbAnim {
   yaw = 0; inner = 0; o1 = 0; o2 = 0; scan = 0; t = 0; slow = 0; cooldown = 0
   waves: { r: number; a: number }[] = []
   draw(x: CanvasRenderingContext2D, dt: number, lvl: number, col: OrbColors) {

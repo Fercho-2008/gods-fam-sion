@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electr
 import { EDGE_TTS_PIN } from '@shared/voice'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
+import { FloatHost } from './floatHost'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -165,6 +166,25 @@ app.whenReady().then(() => {
     saveSettings()
     return transcribe(audio, z.string().max(80).parse(mimeRaw), key)
   })
+
+  // ---- esfera emergente y tinte ----
+  const float = new FloatHost(() => win)
+  const OrbZ = z.object({ show: z.boolean(), tint: z.number().min(0.3).max(1.6), size: z.number().int().min(160).max(400) })
+  ipcMain.handle('orb:get', () => settings.orb)
+  ipcMain.handle('orb:set', (_e, raw: unknown) => {
+    settings.orb = OrbZ.parse(raw)
+    saveSettings()
+    return settings.orb
+  })
+  const OverlayZ = z.object({ mode: z.enum(['idle', 'listening', 'transcribing', 'thinking', 'speaking']), text: z.string().max(200), level: z.number().min(0).max(1) })
+  ipcMain.on('overlay:state', (e, raw: unknown) => {
+    if (e.sender !== win?.webContents) return
+    const r = OverlayZ.safeParse(raw)
+    if (r.success) float.update({ ...r.data, ...settings.orb })
+  })
+  app.on('browser-window-focus', () => float.refresh())
+  app.on('browser-window-blur', () => setTimeout(() => float.refresh(), 50))
+  app.on('before-quit', () => float.close())
 
   // micrófono: solo audio y solo para la propia ventana (se graba mientras el usuario pulsa «Hablar»)
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {

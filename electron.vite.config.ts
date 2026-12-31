@@ -9,11 +9,11 @@ const alias = { '@shared': resolve(__dirname, 'src/shared') }
 
 export default defineConfig({
   main: { resolve: { alias }, define, build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts') } } } },
-  preload: { resolve: { alias }, build: { rollupOptions: { input: { index: resolve(__dirname, 'src/preload/index.ts') } } } },
+  preload: { resolve: { alias }, build: { rollupOptions: { input: { index: resolve(__dirname, 'src/preload/index.ts'), float: resolve(__dirname, 'src/preload/float.ts') } } } },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias },
     plugins: [react()],
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/renderer/index.html') } } }
+    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/renderer/index.html'), float: resolve(__dirname, 'src/renderer/float.html') } } }
   }
 })

@@ -39,7 +39,9 @@ button { font: inherit; cursor: pointer }
 
 /* centro de mando */
 .centro { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 8px; min-height: 0 }
+.centro[hidden] { display: none }
 .stage { overflow: hidden; min-height: 0 }
+.vact select { padding: 4px 6px; background: rgba(0, 0, 0, .45); color: var(--txt); border: 1px solid rgba(var(--a), .35); font: inherit }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100% }
 .stage .name { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); text-align: center; padding: 6px 18px; background: radial-gradient(ellipse, rgba(0, 0, 0, .55), transparent 70%); pointer-events: none }
 .stage .name b { display: block; font: 300 54px "Segoe UI Light", "Segoe UI", sans-serif; letter-spacing: .14em; padding-left: .14em; color: #fff; -webkit-text-stroke: .6px rgba(0, 0, 0, .6); text-shadow: 0 2px 3px #000, 0 0 8px rgba(0, 0, 0, .95), 0 0 22px rgba(0, 0, 0, .8), 0 0 26px rgba(var(--a), .7) }

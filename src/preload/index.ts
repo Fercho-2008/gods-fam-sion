@@ -27,6 +27,11 @@ export interface VoiceInfo {
   /** hay clave de Groq para el oído */
   ears: boolean
 }
+export interface OrbSettings {
+  show: boolean
+  tint: number
+  size: number
+}
 export interface Turn {
   role: 'user' | 'assistant'
   content: string
@@ -46,6 +51,10 @@ const api = {
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
+  orbSettings: (): Promise<OrbSettings> => ipcRenderer.invoke('orb:get'),
+  setOrb: (o: OrbSettings): Promise<OrbSettings> => ipcRenderer.invoke('orb:set', o),
+  /** estado para la esfera flotante (cuando la ventana no está delante) */
+  overlay: (s: { mode: string; text: string; level: number }): void => ipcRenderer.send('overlay:state', s),
   transcribe: (audio: Uint8Array, mime: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => ipcRenderer.invoke('ears:transcribe', audio, mime)
 }
 

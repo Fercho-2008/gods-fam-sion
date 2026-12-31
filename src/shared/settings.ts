@@ -16,6 +16,14 @@ export const SettingsSchema = z.object({
     .prefault({}),
   /** Leer en voz alta las respuestas. */
   voice: z.object({ speak: z.boolean().default(true) }).prefault({}),
+  /** Esfera emergente y tinte de pantalla al activarse (como en GOD'S FAM). Activado por defecto. */
+  orb: z
+    .object({
+      show: z.boolean().default(true),
+      tint: z.number().min(0.3).max(1.6).default(1),
+      size: z.number().int().min(160).max(400).default(280)
+    })
+    .prefault({}),
   /** Peticiones gastadas hoy por proveedor: { día: 'AAAA-MM-DD', n: { nvidia: 3 } } */
   usage: z.object({ day: z.string().default(''), n: z.record(z.string(), z.number()).default({}) }).prefault({})
 })

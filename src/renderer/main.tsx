@@ -2,6 +2,60 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { BrainStatus, SionApi, Turn, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
+import type { OrbSettings } from '../preload/index'
+import { isActive, type Mode } from '../shared/overlay'
+import { Overlay } from './overlay'
+
+const levelNow = () => level.v
+
+/** Ajustes de la esfera emergente y el tinte. */
+function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSettings) => void }) {
+  if (!orb) return null
+  const set = (o: Partial<OrbSettings>) => void window.sion.setOrb({ ...orb, ...o }).then(onOrb)
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Esfera y tinte de pantalla</h2>
+        <span className={orb.show ? 'ok' : 'dim'}>{orb.show ? 'Activado' : 'Desactivado'}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Al activarse S.I.O.N.</b>
+          <p>La pantalla se tiñe un instante de rojo, una luz recorre los bordes y aparece la esfera abajo, en cualquier pestaña. Si la ventana de S.I.O.N. no está delante, sale encima de los demás programas (sin tapar los clics).</p>
+        </div>
+        <div className="vact">
+          <label className="chk">
+            <input type="checkbox" checked={orb.show} onChange={(e) => set({ show: e.target.checked })} />
+            Mostrar esfera y tinte
+          </label>
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Intensidad del tinte y tamaño de la esfera</b>
+        </div>
+        <div className="vact">
+          <label className="chk">
+            Tinte
+            <select value={orb.tint} disabled={!orb.show} onChange={(e) => set({ tint: Number(e.target.value) })}>
+              <option value={0.5}>Suave</option>
+              <option value={1}>Normal</option>
+              <option value={1.5}>Fuerte</option>
+            </select>
+          </label>
+          <label className="chk">
+            Esfera
+            <select value={orb.size} disabled={!orb.show} onChange={(e) => set({ size: Number(e.target.value) })}>
+              <option value={200}>Pequeña</option>
+              <option value={280}>Normal</option>
+              <option value={360}>Grande</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+  )
+}
 import { KEY_GUIDE, type ProviderId } from '../shared/brains'
 import { startOrb } from './orb'
 import './app.css'
@@ -19,7 +73,6 @@ interface Msg extends Turn {
   suggest?: ProviderId | null
 }
 
-type Mode = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
 const MODE_TEXT: Record<Mode, string> = { idle: 'EN LÍNEA', listening: 'ESCUCHANDO', transcribing: 'ENTENDIENDO', thinking: 'PENSANDO', speaking: 'HABLANDO' }
 
 /** Barras de sonido: se mueven con la voz de S.I.O.N. o con el micrófono. */
@@ -394,7 +447,7 @@ function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: 
   )
 }
 
-function Settings({ status, onStatus, voice, onVoice }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
+function Settings({ status, onStatus, voice, onVoice, orb, onOrb }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void }) {
   if (!status) return null
   return (
     <div className="settings">
@@ -444,6 +497,7 @@ function Settings({ status, onStatus, voice, onVoice }: { status: BrainStatus | 
         </ul>
       </section>
       <VoicePanel voice={voice} onVoice={onVoice} />
+      <OrbPanel orb={orb} onOrb={onOrb} />
     </div>
   )
 }
@@ -454,6 +508,29 @@ function App() {
   const [status, setStatus] = useState<BrainStatus | null>(null)
   const [mode, setMode] = useState<Mode>('idle')
   const [voice, setVoice] = useState<VoiceInfo | null>(null)
+  const [orb, setOrb] = useState<OrbSettings | null>(null)
+  const [focused, setFocused] = useState(document.hasFocus())
+  useEffect(() => {
+    void window.sion.orbSettings().then(setOrb)
+    const f = () => setFocused(true)
+    const b = () => setFocused(false)
+    window.addEventListener('focus', f)
+    window.addEventListener('blur', b)
+    return () => {
+      window.removeEventListener('focus', f)
+      window.removeEventListener('blur', b)
+    }
+  }, [])
+  // estado para la esfera flotante: al cambiar de modo y, mientras está activa, el volumen ~15 veces/s
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  useEffect(() => {
+    const label = { idle: '', listening: 'Escuchando…', transcribing: 'Entendiendo…', thinking: 'Pensando…', speaking: 'Respondiendo…' }[mode]
+    window.sion.overlay({ mode, text: label, level: 0 })
+    if (!isActive(mode)) return
+    const t = setInterval(() => window.sion.overlay({ mode: modeRef.current, text: label, level: Math.min(1, level.v) }), 66)
+    return () => clearInterval(t)
+  }, [mode])
   useEffect(() => {
     void window.sion.info().then((i) => setVersion(i.version))
     void window.sion.brainStatus().then(setStatus)
@@ -492,14 +569,14 @@ function App() {
         </nav>
         <span className="ver">versión {version}</span>
       </header>
-      {tab === 'centro' ? (
-        <main className="centro">
-          <Stage mode={mode} />
-          <Chat status={status} voice={voice} onVoice={setVoice} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
-        </main>
-      ) : (
-        <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} />
-      )}
+      {/* el centro de mando sigue vivo en otras pestañas: la conversación y Ctrl+Espacio funcionan en todas */}
+      <main className="centro" hidden={tab !== 'centro'}>
+        {tab === 'centro' && <Stage mode={mode} />}
+        <Chat status={status} voice={voice} onVoice={setVoice} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
+      </main>
+      {tab === 'ajustes' && <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} />}
+      {/* con la ventana delante, la esfera sale aquí; si no, la saca la ventana flotante encima de todo */}
+      {orb?.show && focused && <Overlay mode={mode} text="" tint={orb.tint} size={orb.size} level={levelNow} />}
       <footer className="foot">
         <img src="./logo-godsfam.png" alt="" />
         <div>

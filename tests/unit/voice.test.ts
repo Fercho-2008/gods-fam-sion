@@ -41,6 +41,11 @@ describe('oído (Whisper de Groq, respuestas simuladas)', () => {
     const f = (async () => new Response(JSON.stringify({ text: 'Subtítulos realizados por la comunidad de Amara.org' }), { status: 200 })) as unknown as typeof fetch
     expect((await transcribe(audio, 'audio/webm', 'k', f)).ok).toBe(false)
   })
+  it('frases fantasma de Whisper', async () => {
+    const { isPhantom } = await import('../../src/main/voice/ears')
+    for (const t of ['¡Suscríbete al canal!', 'Gracias.', 'Subtítulos por la comunidad de Amara.org', '¡Gracias por ver!', 'Música']) expect(isPhantom(t)).toBe(true)
+    for (const t of ['Abre OBS', 'Gracias por la ayuda con el culto', '¿Qué tiempo hace?']) expect(isPhantom(t)).toBe(false)
+  })
   it('error de clave = mensaje claro', async () => {
     const f = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch
     const r = await transcribe(audio, 'audio/webm', 'k', f)

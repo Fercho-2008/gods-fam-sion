@@ -1,0 +1,117 @@
+/**
+ * Esfera emergente + tinte (misma idea y aspecto que el SION de GOD'S FAM: SionOrb + SionAura).
+ * Solo opacidad y transform (lo mueve la tarjeta gráfica); la esfera solo se dibuja mientras se ve.
+ */
+import { useEffect, useRef, useState } from 'react'
+import { MODE_LABEL, isActive, isWake, type Mode } from '../shared/overlay'
+import { OrbAnim, ORB_W, RED } from './orb'
+import './overlay.css'
+
+const EASE = 'cubic-bezier(0.3, 0.1, 0.2, 1)'
+const MOVES: Record<string, Keyframe[]> = {
+  t: [{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }],
+  r: [{ transform: 'translateY(-100%)' }, { transform: 'translateY(250%)' }],
+  b: [{ transform: 'translateX(250%) scaleX(-1)' }, { transform: 'translateX(-100%) scaleX(-1)' }],
+  l: [{ transform: 'translateY(250%) scaleY(-1)' }, { transform: 'translateY(-100%) scaleY(-1)' }]
+}
+const rgb = (c: number[]) => `${c[0]}, ${c[1]}, ${c[2]}`
+
+function Aura({ mode, tint, flash }: { mode: Mode; tint: number; flash: number }) {
+  const box = useRef<HTMLDivElement>(null)
+  const tintEl = useRef<HTMLElement>(null)
+  const edges = useRef<Record<string, HTMLElement | null>>({})
+  useEffect(() => {
+    if (!flash) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    box.current?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.06 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], { duration: 2600, easing: 'ease-out' })
+    tintEl.current?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], { duration: 2600, easing: 'ease-out' })
+    if (!reduced) for (const [k, el] of Object.entries(edges.current)) el?.animate(MOVES[k], { duration: 1500, easing: EASE })
+  }, [flash])
+  const style = { '--au-a': rgb(RED.main), '--au-b': rgb(RED.second), '--au-k': String(tint) } as React.CSSProperties
+  return (
+    <>
+      <div className={'sion-aura-hold' + (mode === 'listening' ? ' on' : '')} style={style} aria-hidden="true" />
+      <div ref={box} className="sion-aura" style={style} aria-hidden="true">
+        <i ref={tintEl} className="sion-aura-tint" />
+        {(['t', 'r', 'b', 'l'] as const).map((k) => (
+          <i key={k} className={'sion-aura-edge e-' + k}>
+            <b ref={(el) => void (edges.current[k] = el)} />
+          </i>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function PopOrb({ mode, text, size, level }: { mode: Mode; text: string; size: number; level: () => number }) {
+  const show = isActive(mode)
+  const [mounted, setMounted] = useState(show)
+  const ref = useRef<HTMLCanvasElement>(null)
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  useEffect(() => {
+    if (show) setMounted(true)
+    else {
+      const t = setTimeout(() => setMounted(false), 380)
+      return () => clearTimeout(t)
+    }
+  }, [show])
+  useEffect(() => {
+    if (!mounted) return
+    const cv = ref.current!
+    const x = cv.getContext('2d')!
+    const px = Math.round(size * Math.min(2, window.devicePixelRatio || 1))
+    cv.width = cv.height = px
+    const k = px / ORB_W
+    const anim = new OrbAnim()
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    let raf = 0, last = 0, smooth = 0, lastScale = 1
+    const frame = (ms: number) => {
+      raf = requestAnimationFrame(frame)
+      if (last && ms - last < 1000 / 30) return // máx. 30 fps (tope de recursos)
+      const dt = last ? Math.min(0.1, (ms - last) / 1000) : 1 / 30
+      last = ms
+      const m = modeRef.current
+      const target = m === 'listening' || m === 'speaking' ? Math.min(1, level() * 1.6) : m === 'thinking' || m === 'transcribing' ? 0.25 : 0.08
+      smooth += (target - smooth) * (1 - Math.pow(target > smooth ? 0.4 : 0.82, dt * 30))
+      x.setTransform(k, 0, 0, k, 0, 0)
+      anim.draw(x, reduced ? dt * 0.25 : dt, reduced ? smooth * 0.4 : smooth, RED)
+      const scale = reduced ? 1 : 1 + Math.min(1, smooth) * 0.22
+      if (Math.abs(scale - lastScale) > 0.004) {
+        lastScale = scale
+        cv.style.transform = `scale(${scale.toFixed(3)})`
+      }
+      x.font = 'bold 30px "Segoe UI", Arial'
+      x.textAlign = 'center'
+      x.fillStyle = 'rgba(6,6,8,.85)'
+      x.fillText('S.I.O.N.', ORB_W / 2 + 2, ORB_W - 50)
+      x.fillStyle = `rgb(${RED.second.join(',')})`
+      x.fillText('S.I.O.N.', ORB_W / 2, ORB_W - 52)
+    }
+    raf = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(raf)
+  }, [mounted, size, level])
+  const label = text || MODE_LABEL[mode]
+  return (
+    <div className={'sion-orb pos-bc' + (show ? ' in' : mounted ? ' out' : ' asleep')} style={{ width: size }} aria-hidden={!mounted}>
+      <canvas ref={ref} style={{ width: size, height: size }} />
+      {mounted && label && <div className="sion-orb-text">{label}</div>}
+    </div>
+  )
+}
+
+/** Capa completa: tinte + bordes + esfera. `flash` cambia al despertar para repetir el destello. */
+export function Overlay({ mode, text, tint, size, level }: { mode: Mode; text: string; tint: number; size: number; level: () => number }) {
+  const [flash, setFlash] = useState(0)
+  const prev = useRef<Mode>('idle')
+  useEffect(() => {
+    if (isWake(prev.current, mode)) setFlash((f) => f + 1)
+    prev.current = mode
+  }, [mode])
+  return (
+    <>
+      <Aura mode={mode} tint={tint} flash={flash} />
+      <PopOrb mode={mode} text={text} size={size} level={level} />
+    </>
+  )
+}
