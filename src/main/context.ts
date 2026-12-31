@@ -6,6 +6,7 @@
 import { listWindows, setAppVolume } from './apps'
 import { describeGf } from './commands'
 import type { GodsFam } from './godsfam'
+import { isGfWindow } from './gfLaunch'
 
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 const BROWSER_NAMES: Record<string, string> = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', firefox: 'Firefox', opera: 'Opera' }
@@ -26,7 +27,8 @@ export async function pcContext(d: { ownPids: () => number[]; gf?: GodsFam }, no
   ])
   const lines: string[] = []
   if (wins) {
-    const list = wins.filter((w) => !own.includes(w.pid) && !/^(Program Manager|Configuración|Settings)$/.test(w.title)).slice(0, 14)
+    // las ventanas de S.I.O.N. (también otra copia suya) no cuentan: «GOD'S FAM SION» NO es GOD'S FAM
+    const list = wins.filter((w) => !own.includes(w.pid) && !/^(Program Manager|Configuración|Settings)$/.test(w.title) && !/sion|s\.i\.o\.n/i.test(w.title)).slice(0, 14)
     lines.push(
       list.length
         ? 'Ventanas abiertas: ' + list.map((w) => `«${w.title.slice(0, 70)}» (${BROWSER_NAMES[w.proc.toLowerCase()] ?? w.proc}${w.min ? ', minimizada' : ''})`).join('; ') + '.'
@@ -42,6 +44,8 @@ export async function pcContext(d: { ownPids: () => number[]; gf?: GodsFam }, no
         : 'Ningún navegador está sonando: «sube/baja el volumen» sin más es el volumen de Windows (volume).'
     )
   }
+  const gfWin = wins ? wins.some((w) => !own.includes(w.pid) && isGfWindow(w.title, w.proc)) : null
+  if (gfWin === false) lines.push("GOD'S FAM NO está abierto (no hay ninguna ventana suya). Si piden abrirlo, usa la acción de abrir; no digas que ya está abierto.")
   if (d.gf?.installed()) {
     if (gf) lines.push(`GOD'S FAM está abierto. ${describeGf(gf)}`)
     else if (gfOn) lines.push("GOD'S FAM no responde ahora mismo (puede que esté cerrado): si piden algo de proyección, la acción gf lo abre sola.")

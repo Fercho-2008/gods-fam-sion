@@ -14,6 +14,7 @@ import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
 import type { Pilot } from './pilot'
 import type { Obs } from './obs'
+import { gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
@@ -496,22 +497,55 @@ export function makeCommands(d: Deps) {
           return { handled: true, ok: true, say: `${entry.name} ya estaba abierto: se lo traigo${cmd.place ? ' ' + PLACE_TEXT[cmd.place] : ''}.` }
         }
         const prev = new Set((await listWindows()).map((x) => x.h))
-        const err = await launch(entry)
+        // GOD'S FAM: puede haber varias copias (una instalada vieja que no lee los datos nuevos): se abre la más nueva
+        const isGf = /god.?s\s*fam/i.test(entry.name) && !/sion/i.test(entry.name)
+        let note = ''
+        let err = ''
+        if (isGf) {
+          const copies = await gfCopies().catch(() => [] as GfCopy[])
+          const best = copies[0]
+          const inst = copies.find((x) => x.kind === 'instalado')
+          if (best && process.env.SION_TEST_GF_DRYRUN) return { handled: true, ok: true, say: `(prueba) Abriría GOD'S FAM ${best.version} (${best.kind}): ${best.path}` }
+          if (best) {
+            err = await shell.openPath(best.path)
+            if (inst && best !== inst && newer(best.version, inst.version)) note = ` El GOD'S FAM instalado es el ${inst.version}, más viejo: abro el del escritorio (${best.version}). Conviene actualizar el instalado.`
+          } else err = await launch(entry)
+        } else err = await launch(entry)
         if (err) {
           record('apps.open', entry.name, 'allow', 'error', err)
           return { handled: true, ok: false, say: `No he podido abrir ${entry.name}: ${err}` }
         }
-        record('apps.open', entry.name, 'allow', 'ok', '')
-        const win = waitWindow(cmd.app, proc, own, prev)
+        // COMPROBAR antes de decir que está hecho: que su ventana salga de verdad (GOD'S FAM tarda más: puede actualizarse al abrir)
+        const win = isGf
+          ? (async () => {
+              for (let i = 0; i < 120; i++) {
+                await sleep(500)
+                const w = (await listWindows()).find((x) => !prev.has(x.h) && !own.includes(x.pid) && isGfWindow(x.title, x.proc))
+                if (w) return w
+              }
+              return null
+            })()
+          : waitWindow(cmd.app, proc, own, prev)
         launched.set(appKey(entry.name), { at: Date.now(), win })
-        if (cmd.place) {
-          const w = await win
-          if (w) await placeWindow(w.h, cmd.place)
-          return { handled: true, ok: true, say: w ? `Abro ${entry.name} ${PLACE_TEXT[cmd.place]}.` : `Abro ${entry.name}, pero no he visto su ventana para colocarla.` }
+        const w = await win
+        if (!w) {
+          record('apps.open', entry.name, 'allow', 'error', 'no ha salido ninguna ventana')
+          return { handled: true, ok: false, say: `He intentado abrir ${entry.name}, pero su ventana no ha salido.${isGf ? ' Puede que se haya cerrado con un error al arrancar.' : ''}` }
         }
-        return { handled: true, ok: true, say: `Abro ${entry.name}.` }
-      }
-      case 'place': {
+        if (isGf) {
+          // la versión vieja sale y se cierra con un error: se mira que siga abierta y sin error
+          await sleep(3000)
+          const still = (await listWindows()).find((x) => x.pid === w.pid && isGfWindow(x.title, x.proc))
+          const errWin = (await listWindows()).find((x) => x.pid === w.pid && /error/i.test(x.title))
+          if (!still || errWin) {
+            record('apps.open', entry.name, 'allow', 'error', errWin ? errWin.title : 'se ha cerrado')
+            return { handled: true, ok: false, say: `GOD'S FAM ha salido pero ${errWin ? 'con un error («' + errWin.title + '»)' : 'se ha cerrado nada más abrir'}.${note || ' Puede que esta copia sea más vieja que sus datos.'}` }
+          }
+        }
+        record('apps.open', entry.name, 'allow', 'ok', 'ventana comprobada' + (note ? ' · copia del escritorio' : ''))
+        if (cmd.place) await placeWindow(w.h, cmd.place)
+        return { handled: true, ok: true, say: `${entry.name} abierto${cmd.place ? ' ' + PLACE_TEXT[cmd.place] : ''}.${note}` }
+      }      case 'place': {
         const v = decide({ action: 'windows.arrange' }, { approved: new Set(d.approved()) })
         if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
         const r = await place(cmd.app, cmd.place)
