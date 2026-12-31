@@ -51,6 +51,7 @@ export interface VoiceInfo {
 /** Lo que S.I.O.N. ha aprendido a hacer dentro de un programa (Ajustes > Lo que ha aprendido). */
 export interface RecipeInfo { key: string; app: string; goal: string; steps: { act: string; n: string; t: string; text?: string }[]; uses: number; at: string }
 /** OBS en Ajustes: la contraseña nunca vuelve a la interfaz, solo si hay una guardada. */
+export interface GmailInfo { configured: boolean; connected: boolean; account: string }
 export interface WaInfo { contacts: { name: string; phone: string }[]; prefix: string }
 export interface ObsInfo { enabled: boolean; port: number; hasPassword: boolean }
 export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
@@ -116,6 +117,10 @@ const api = {
   obs: (): Promise<ObsInfo> => ipcRenderer.invoke('obs:get'),
   setObs: (v: { enabled?: boolean; port?: number; password?: string }): Promise<ObsInfo> => ipcRenderer.invoke('obs:set', v),
   testObs: (): Promise<{ ok: boolean; say: string; scenes?: string[] }> => ipcRenderer.invoke('obs:test'),
+  gmail: (): Promise<GmailInfo> => ipcRenderer.invoke('gmail:get'),
+  gmailClient: (v: { client: string; secret?: string }): Promise<GmailInfo> => ipcRenderer.invoke('gmail:client', v),
+  gmailConnect: (): Promise<GmailInfo & { ok: boolean; say: string }> => ipcRenderer.invoke('gmail:connect'),
+  gmailDisconnect: (): Promise<GmailInfo> => ipcRenderer.invoke('gmail:disconnect'),
   wa: (): Promise<WaInfo> => ipcRenderer.invoke('wa:get'),
   waSave: (c: { name: string; phone: string }): Promise<WaInfo> => ipcRenderer.invoke('wa:save', c),
   waRemove: (name: string): Promise<WaInfo> => ipcRenderer.invoke('wa:remove', name),

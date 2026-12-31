@@ -15,6 +15,7 @@ import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './
 import type { Pilot } from './pilot'
 import type { Obs } from './obs'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
+import { GmailError, type Gmail, type MailSummary } from './gmail'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
@@ -42,6 +43,8 @@ interface Deps {
   pilot?: Pilot
   /** OBS por su WebSocket (apagado salvo que el usuario lo active en Ajustes). */
   obs?: Obs
+  /** Gmail (API oficial) y quien resume los correos (el cerebro, con los correos marcados como «no fiables»). */
+  mail?: { gmail: Gmail; summarize(mails: string): Promise<string | null> }
   /** WhatsApp Web: contactos de este ordenador y el envío (solo tras la doble confirmación). */
   whatsapp?: {
     contacts(): WaContact[]
@@ -178,6 +181,74 @@ export function makeCommands(d: Deps) {
           return guarded('obs.stream', detail, q, async () => obs.run(cmd))
         }
         return guarded('obs.control', detail, '', async () => obs.run(cmd))
+      }
+      case 'mail': {
+        const m = d.mail
+        if (!m) return { handled: true, ok: false, say: 'Todavía no sé usar Gmail en este ordenador.' }
+        const fail = (e: unknown): CmdReply => ({ handled: true, ok: false, say: e instanceof GmailError ? e.message : 'Gmail ha fallado: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) })
+        if (!m.gmail.configured() || !m.gmail.connected()) return fail(new GmailError(m.gmail.configured() ? 'Falta autorizar Gmail: en Ajustes → Gmail pulse «Conectar con Google».' : 'Gmail no está configurado. Siga la guía de Ajustes → Tutoriales → «Conectar Gmail» (unos 10 minutos, una sola vez).'))
+        const who = (x: MailSummary) => x.from.replace(/\s*\(.*?\)\s*/g, ' ').trim()
+        if (cmd.op === 'unread' || cmd.op === 'search' || cmd.op === 'summary') {
+          const q = cmd.op === 'search' ? (cmd.query ?? '').trim() || 'in:inbox' : 'is:unread in:inbox'
+          let r: Awaited<ReturnType<Gmail['list']>>
+          try {
+            r = await m.gmail.list(q, cmd.op === 'summary' ? 10 : 6)
+          } catch (e) {
+            return fail(e)
+          }
+          record('mail.read', `${cmd.op} ${q}`.slice(0, 200), 'allow', 'ok', `${r.mails.length} correos`)
+          if (!r.mails.length) return { handled: true, ok: true, say: cmd.op === 'search' ? `No encuentro correos con «${q}».` : 'No tiene correos sin leer. Bandeja limpia, señor.' }
+          if (cmd.op === 'summary') {
+            const txt = r.mails.map((x, i) => `${i + 1}. De: ${who(x)} <${x.fromAddr}> · Asunto: ${x.subject} · ${x.snippet}`).join('\n')
+            const s = await m.summarize(txt).catch(() => null)
+            if (s) return { handled: true, ok: true, say: s }
+          }
+          const n = r.mails.length
+          const head = cmd.op === 'search' ? `Encuentro ${n === 1 ? 'un correo' : n + ' correos'} con «${q}»` : `Tiene ${r.total > n ? 'más de ' + n : n === 1 ? 'un' : n} correo${n === 1 && r.total <= n ? '' : 's'} sin leer`
+          return { handled: true, ok: true, say: `${head}: ` + r.mails.map((x) => `de ${who(x)}, «${x.subject}»`).join('; ') + '.' }
+        }
+        // enviar: DOBLE confirmación (decisión del usuario), enseñando la dirección EXACTA, el asunto y el texto
+        const text = (cmd.text ?? '').trim()
+        if (!cmd.to?.trim()) return { handled: true, ok: false, say: '¿A quién le mando el correo?' }
+        if (!text) return { handled: true, ok: false, say: `¿Qué le digo en el correo?` }
+        const v = decide({ action: 'mail.send' }, { approved: new Set(d.approved()) })
+        if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+        let to: { name: string; addr: string } | null
+        try {
+          to = await m.gmail.resolveTo(cmd.to)
+        } catch (e) {
+          return fail(e)
+        }
+        if (!to) return { handled: true, ok: false, say: `No sé qué dirección es «${cmd.to}»: no encuentro correos con ese nombre (o hay varios). Dígame su dirección de correo.` }
+        const subject = (cmd.subject ?? '').trim() || text.split(/\s+/).slice(0, 6).join(' ')
+        const detail = `Correo a ${to.addr}: ${subject}`.slice(0, 300)
+        const id = randomUUID()
+        const dest = to.name !== to.addr ? `${to.name} (${to.addr})` : to.addr
+        pending.set(id, {
+          run: async () => {
+            const id2 = randomUUID()
+            pending.set(id2, {
+              run: async () => {
+                try {
+                  await m.gmail.send(to!.addr, subject, text)
+                  return { ok: true, say: `Correo enviado a ${dest}.` }
+                } catch (e) {
+                  return { ok: false, say: e instanceof GmailError ? e.message : 'No he podido enviarlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) }
+                }
+              },
+              key: 'mail.send',
+              action: 'mail.send',
+              detail,
+              at: Date.now()
+            })
+            return { ok: true, say: '', confirm: { id: id2, once: true, question: `Segunda confirmación: ¿seguro que envío este correo a ${to!.addr}? Una vez enviado no se puede deshacer.` } }
+          },
+          key: 'mail.send',
+          action: 'mail.send',
+          detail,
+          at: Date.now()
+        })
+        return { handled: true, confirm: { id, once: true, question: `Voy a enviar un correo a ${dest}. Asunto: «${subject}». Texto: «${text.length > 400 ? text.slice(0, 400) + '…' : text}». ¿Lo envío?` } }
       }
       case 'waContact': {
         const wa = d.whatsapp

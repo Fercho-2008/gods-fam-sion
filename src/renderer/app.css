@@ -432,3 +432,5 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 .wap .wa-list li span { color: #cfc6b4; font-variant-numeric: tabular-nums }
 .wap .wa-plus { color: rgb(var(--g)); font-weight: 700 }
 .hint.bad { color: #ff8a7a }
+.gmailp .gm-key { flex-wrap: wrap; justify-content: flex-end } .gmailp input.gm-client { width: 260px } .gmailp input.gm-secret { width: 150px }
+.tutp .tut-steps .link { color: #f3d79a; text-decoration: underline; padding: 0; background: none; border: 0; cursor: pointer; font: inherit }

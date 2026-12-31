@@ -51,6 +51,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'apps.uninstall': { id: 'apps.uninstall', level: 'ask', label: 'Desinstalar un programa' },
   'windows.settings': { id: 'windows.settings', level: 'ask', label: 'Cambiar un ajuste de Windows' },
   'script.run': { id: 'script.run', level: 'ask', label: 'Ejecutar un comando o script' },
+  'mail.read': { id: 'mail.read', level: 'free', label: 'Leer y resumir sus correos de Gmail (una vez conectado por usted)' },
   'mail.draft': { id: 'mail.draft', level: 'free', label: 'Redactar un correo' },
   'mail.send': { id: 'mail.send', level: 'double', label: 'Enviar un correo' },
   'whatsapp.contact': { id: 'whatsapp.contact', level: 'free', label: 'Guardar el número de un contacto de WhatsApp (solo en este ordenador)' },

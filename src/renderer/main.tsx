@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
@@ -133,10 +133,10 @@ const HUMOR_LABEL: Record<string, string> = { nada: 'Sin humor (serio)', poco: '
 /** Humor de S.I.O.N. y forma de hablar (velocidad y tono de la voz). */
 /** Tutoriales paso a paso (Ajustes → Tutoriales): conectar GOD'S FAM y OBS, con «Comprobar ahora». */
 function TutorialsPanel() {
-  const [open, setOpen] = useState<'' | 'gf' | 'obs'>('')
+  const [open, setOpen] = useState<'' | 'gf' | 'obs' | 'gmail' | 'wa'>('')
   const [check, setCheck] = useState<{ ok: boolean; say: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const pick = (t: 'gf' | 'obs') => (setOpen(open === t ? '' : t), setCheck(null))
+  const pick = (t: 'gf' | 'obs' | 'gmail' | 'wa') => (setOpen(open === t ? '' : t), setCheck(null))
   const run = async (f: () => Promise<{ ok: boolean; say: string }>) => {
     setBusy(true)
     setCheck(null)
@@ -144,6 +144,7 @@ function TutorialsPanel() {
     setBusy(false)
   }
   const goObs = () => document.querySelector('.obsp')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const goTo = (sel: string) => document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return (
     <section className="p voicep tutp">
       <header className="ph">
@@ -155,6 +156,12 @@ function TutorialsPanel() {
         </button>
         <button role="tab" aria-selected={open === 'obs'} className={open === 'obs' ? 'tut-tab on' : 'tut-tab'} onClick={() => pick('obs')}>
           Conectar OBS
+        </button>
+        <button role="tab" aria-selected={open === 'gmail'} className={open === 'gmail' ? 'tut-tab on' : 'tut-tab'} onClick={() => pick('gmail')}>
+          Conectar Gmail
+        </button>
+        <button role="tab" aria-selected={open === 'wa'} className={open === 'wa' ? 'tut-tab on' : 'tut-tab'} onClick={() => pick('wa')}>
+          Usar WhatsApp
         </button>
       </div>
       {!open && <p className="hint">Elija una guía. Cada una se hace una sola vez en cada ordenador.</p>}
@@ -205,6 +212,91 @@ function TutorialsPanel() {
             <dd>Se cambió el PIN o se quitó el permiso a S.I.O.N. en la ventana «Sunday» de GOD'S FAM. Vuelva a dejarle entrar allí.</dd>
             <dt>«Esta versión solo me deja pasar diapositivas…»</dt>
             <dd>Actualice GOD'S FAM (paso 1).</dd>
+          </dl>
+        </div>
+      )}
+
+      {open === 'gmail' && (
+        <div className="tut">
+          <p>
+            Para que S.I.O.N. lea, resuma y envíe sus correos, Google pide que usted cree una «llave» propia, gratis. Se hace una vez (unos 10 minutos)
+            con la cuenta de Gmail que quiera usar. S.I.O.N. nunca ve su contraseña de Google.
+          </p>
+          <ol className="tut-steps">
+            <li>
+              Entre en <b>console.cloud.google.com</b> con su cuenta de Gmail. Arriba, en el selector de proyectos, pulse <b>«Proyecto nuevo»</b>, llámelo
+              «SION» y créelo. No pide tarjeta.
+            </li>
+            <li>
+              En el buscador de arriba escriba <b>«Gmail API»</b>, ábrala y pulse <b>«Habilitar»</b>.
+            </li>
+            <li>
+              Vaya a <b>«Pantalla de consentimiento de OAuth»</b> (en las versiones nuevas: «Google Auth Platform»). Tipo de usuario <b>«Externo»</b>, nombre
+              «SION» y su correo donde lo pida.
+            </li>
+            <li>
+              En <b>«Público»</b> pulse <b>«Publicar app»</b> (pasar a «En producción»). Si la deja «En prueba», Google quita el permiso cada 7 días.
+            </li>
+            <li>
+              En <b>«Clientes»</b> (o «Credenciales» → «Crear credenciales»), cree un <b>«ID de cliente de OAuth»</b> de tipo <b>«App de escritorio»</b> y pulse{' '}
+              <b>«Descargar JSON»</b>.
+            </li>
+            <li>
+              En <button className="link" onClick={() => goTo('.gmailp')}>Ajustes → Gmail</button> pegue el contenido de ese archivo (ábralo con el Bloc de
+              notas) y pulse <b>«Guardar»</b> y luego <b>«Conectar con Google»</b>.
+            </li>
+            <li>
+              Se abre Google en su navegador. Elija su cuenta. Saldrá <b>«Google no ha verificado esta aplicación»</b>: es normal, porque la app es suya. Pulse{' '}
+              <b>«Configuración avanzada» → «Ir a SION»</b>, marque los permisos y pulse <b>«Continuar»</b>.
+            </li>
+          </ol>
+          <p className="hint">Los nombres de los botones de Google pueden cambiar un poco con el tiempo; el orden de los pasos es el mismo.</p>
+          <h3>Qué puede decirle</h3>
+          <ul className="tut-say">
+            <li>«¿Tengo correos nuevos?»</li>
+            <li>«Resúmeme mis correos»</li>
+            <li>«Busca los correos de Juan sobre el ensayo»</li>
+            <li>«Manda un correo a juan@gmail.com diciendo que el ensayo es a las 7»</li>
+          </ul>
+          <h3>Si algo falla</h3>
+          <dl className="tut-fix">
+            <dt>«Gmail no está configurado»</dt>
+            <dd>Faltan los pasos 1 a 6.</dd>
+            <dt>«Falta autorizar Gmail» o «Google ha quitado el permiso»</dt>
+            <dd>Pulse otra vez «Conectar con Google» en Ajustes → Gmail. Si pasa cada semana, haga el paso 4.</dd>
+            <dt>«No sé qué dirección es…»</dt>
+            <dd>Diga la dirección de correo completa. Con un nombre, S.I.O.N. la busca en los correos que ya se han escrito.</dd>
+          </dl>
+        </div>
+      )}
+
+      {open === 'wa' && (
+        <div className="tut">
+          <p>S.I.O.N. escribe por WhatsApp Web en su navegador. No hay que instalar nada.</p>
+          <ol className="tut-steps">
+            <li>
+              Abra <b>web.whatsapp.com</b> en su navegador (el elegido en Ajustes → Internet) y vincúlelo con el móvil: en el móvil, WhatsApp →{' '}
+              <b>Dispositivos vinculados → Vincular un dispositivo</b> y escanee el código. Solo la primera vez.
+            </li>
+            <li>
+              Guarde sus contactos en <button className="link" onClick={() => goTo('.wap')}>Ajustes → WhatsApp</button>, o dígaselo hablando: «el número de
+              Juan es 600 11 22 33». Se quedan solo en este ordenador.
+            </li>
+            <li>Pídale el mensaje. Antes de enviarlo le enseña a quién va y el texto exacto, y le pregunta dos veces.</li>
+          </ol>
+          <h3>Qué puede decirle</h3>
+          <ul className="tut-say">
+            <li>«Manda un WhatsApp a Juan diciendo que llego tarde»</li>
+            <li>«Escríbele a mi madre que ya estoy en la iglesia»</li>
+          </ul>
+          <h3>Si algo falla</h3>
+          <dl className="tut-fix">
+            <dt>«WhatsApp Web no tiene la sesión iniciada»</dt>
+            <dd>Haga el paso 1 en ese navegador.</dd>
+            <dt>«No tengo el número de…»</dt>
+            <dd>Haga el paso 2.</dd>
+            <dt>«No he podido pulsar Enviar»</dt>
+            <dd>El mensaje queda escrito en WhatsApp Web: púlselo usted. WhatsApp puede haber cambiado su página.</dd>
           </dl>
         </div>
       )}
@@ -289,6 +381,88 @@ function TutorialsPanel() {
 }
 
 /** OBS por su servidor WebSocket: activar, contraseña (cifrada) y probar. Apagado por defecto. */
+/** Ajustes → Gmail: llave propia de Google (cifrada en este PC) y permiso por la ventana oficial de Google. */
+function GmailPanel() {
+  const [info, setInfo] = useState<GmailInfo | null>(null)
+  const [client, setClient] = useState('')
+  const [secret, setSecret] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; say: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => void window.sion.gmail().then(setInfo), [])
+  if (!info) return null
+  const json = client.trim().startsWith('{')
+  const save = async () => {
+    setMsg(null)
+    try {
+      setInfo(await window.sion.gmailClient({ client, secret: json ? undefined : secret }))
+      setClient('')
+      setSecret('')
+      setMsg({ ok: true, say: 'Guardado y cifrado. Ahora pulse «Conectar con Google».' })
+    } catch (e) {
+      setMsg({ ok: false, say: String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    }
+  }
+  const connect = async () => {
+    setBusy(true)
+    setMsg({ ok: true, say: 'Se ha abierto Google en su navegador: elija su cuenta y dé permiso…' })
+    const r = await window.sion.gmailConnect()
+    setInfo(r)
+    setMsg({ ok: r.ok, say: r.say })
+    setBusy(false)
+  }
+  return (
+    <section className="p voicep gmailp">
+      <header className="ph">
+        <h2>Gmail</h2>
+        <span className={info.connected ? 'ok' : 'off'}>{info.connected ? 'Conectado' : info.configured ? 'Sin autorizar' : 'Sin configurar'}</span>
+      </header>
+      <p className="hint">
+        Leer, resumir y enviar correos con la conexión oficial de Google. Enviar siempre pregunta dos veces. Guía paso a paso en Tutoriales → «Conectar Gmail».
+      </p>
+      {info.connected && (
+        <div className="vrow">
+          <div>
+            <b>Cuenta</b>
+            <p>{info.account || 'Conectada'}</p>
+          </div>
+          <div className="vact">
+            <button className="ghost" onClick={() => void window.sion.gmailDisconnect().then((i) => (setInfo(i), setMsg(null)))}>
+              Desconectar
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="vrow">
+        <div>
+          <b>Llave de Google</b>
+          <p>{info.configured ? 'Guardada y cifrada. Pegue otra solo si la ha cambiado.' : 'Pegue el contenido del archivo .json que descargó de Google (o el ID y el secreto).'}</p>
+        </div>
+        <div className="vact gm-key">
+          <input className="gm-client" value={client} placeholder="Contenido del .json o ID de cliente" autoComplete="off" onChange={(e) => setClient(e.target.value)} />
+          {!json && <input className="gm-secret" type="password" value={secret} placeholder="Secreto" autoComplete="off" onChange={(e) => setSecret(e.target.value)} />}
+          <button onClick={() => void save()} disabled={!client.trim()}>
+            Guardar
+          </button>
+        </div>
+      </div>
+      {info.configured && (
+        <div className="vrow">
+          <div>
+            <b>Permiso</b>
+            <p>Se abre la página oficial de Google para que usted lo autorice.</p>
+          </div>
+          <div className="vact">
+            <button onClick={() => void connect()} disabled={busy}>
+              {busy ? 'Esperando a Google…' : info.connected ? 'Volver a conectar' : 'Conectar con Google'}
+            </button>
+          </div>
+        </div>
+      )}
+      {msg && <p className={msg.ok ? 'hint' : 'hint bad'}>{msg.say}</p>}
+    </section>
+  )
+}
+
 /** Ajustes → WhatsApp: los contactos a los que S.I.O.N. puede escribir (solo en este ordenador). */
 function WhatsAppPanel() {
   const [info, setInfo] = useState<WaInfo | null>(null)
@@ -1429,6 +1603,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
       <ObsPanel />
+      <GmailPanel />
       <WhatsAppPanel />
       <BrowserPanel />
       <UpdatePanel version={version} />

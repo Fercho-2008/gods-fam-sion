@@ -51,8 +51,28 @@ ordenador, solo cuando se le pide algo, y cierra la conexión a los 2 minutos. C
 | Emitir en directo / parar (siempre pregunta antes) | ✅ (simulado) |
 | Con un OBS de verdad | ❔ sin probar (este PC no tiene OBS) |
 
+## WhatsApp (31-12-2026, por WhatsApp Web en su navegador)
+Contactos solo en este PC (Ajustes → WhatsApp o «el número de Juan es…»). Enviar: enseña a quién y el texto exacto, pregunta
+**dos veces** (nunca se recuerda) y pulsa «Enviar» por dentro, sin mover el ratón. Código: `src/main/whatsapp.ts`.
+
+| Orden | Estado |
+|---|---|
+| «Manda un WhatsApp a Juan diciendo…», doble confirmación, «no» cancela | ✅ en la app real con Brave de verdad y una imitación de WhatsApp Web (no se envió nada a nadie) |
+| Sin sesión (código QR) o número no válido: avisa y no envía | ✅ (imitación) |
+| Con su WhatsApp Web de verdad | ❔ sin probar (hay que vincularlo con el móvil) |
+
+## Gmail (31-12-2026, API oficial de Google)
+Llave propia del usuario (proyecto gratis en Google Cloud, guía en Tutoriales), cifrada en este PC; permiso por la ventana
+oficial de Google (OAuth con PKCE). Permisos: leer y enviar, nada de borrar. Código: `src/main/gmail.ts`.
+
+| Orden | Estado |
+|---|---|
+| Correos sin leer, resumirlos, buscar | ✅ contra un Google simulado (pruebas automáticas) |
+| Enviar (dirección exacta a la vista, doble confirmación; con un nombre busca la dirección en sus correos) | ✅ (simulado) |
+| Con su cuenta de Google de verdad | ❔ sin probar (falta que el usuario cree la llave) |
+
 ## Tutoriales (Ajustes → Tutoriales)
-Guías paso a paso para conectar GOD'S FAM (con «Comprobar ahora») y OBS (con un dibujo de su ventana, con los nombres
+Guías paso a paso para conectar GOD'S FAM (con «Comprobar ahora»), OBS, Gmail y WhatsApp (con un dibujo de su ventana, con los nombres
 exactos de OBS en español, sacados de su traducción oficial).
 
 ## Buscar en Internet (31-12-2026)
