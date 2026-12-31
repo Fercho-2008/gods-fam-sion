@@ -1,8 +1,13 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { z } from 'zod'
+import { PROVIDERS, nextProvider, type ProviderId } from '@shared/brains'
+import { countRequest, parseSettings, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
+import { chat, checkKey } from './brain'
 import { dataDir } from './paths'
+import { SecretStore } from './secrets'
 import { VERSION } from './version'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
@@ -10,6 +15,34 @@ if (!app.requestSingleInstanceLock()) app.quit()
 
 let win: BrowserWindow | null = null
 let log: ActionLog | null = null
+let secrets: SecretStore
+let settings: Settings
+let settingsFile = ''
+
+const ProviderZ = z.enum(['nvidia', 'gemini', 'groq'])
+const HistoryZ = z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) })).max(200)
+
+function saveSettings(): void {
+  const tmp = settingsFile + '.tmp'
+  writeFileSync(tmp, JSON.stringify(settings, null, 1))
+  renameSync(tmp, settingsFile)
+}
+
+function brainStatus() {
+  const day = today()
+  return {
+    active: settings.brain.active,
+    order: settings.brain.order,
+    providers: (Object.keys(PROVIDERS) as ProviderId[]).map((id) => ({
+      id,
+      name: PROVIDERS[id].name,
+      keyUrl: PROVIDERS[id].keyUrl,
+      hint: secrets.hint(id),
+      model: settings.brain.models[id] ?? null,
+      today: settings.usage.day === day ? (settings.usage.n[id] ?? 0) : 0
+    }))
+  }
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -24,7 +57,7 @@ function createWindow(): void {
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
   win.once('ready-to-show', () => win?.show())
-  // nada de navegar fuera de la app: los enlaces se abren en el navegador del sistema
+  // la interfaz no navega fuera: los enlaces https se abren en el navegador del sistema
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -47,8 +80,61 @@ app.whenReady().then(() => {
   const dir = dataDir()
   mkdirSync(dir, { recursive: true })
   log = new ActionLog(join(dir, 'sion.db'))
-  ipcMain.handle('app:info', () => ({ version: VERSION, dataDir: dir }))
+  secrets = new SecretStore(join(dir, 'keys.json'), {
+    available: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (t) => safeStorage.encryptString(t),
+    decrypt: (b) => safeStorage.decryptString(b)
+  })
+  settingsFile = join(dir, 'settings.json')
+  settings = parseSettings(existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {})
+
+  ipcMain.handle('app:info', () => ({ version: VERSION, dataDir: dir, userName: settings.userName }))
   ipcMain.handle('log:recent', () => log?.recent(50) ?? [])
+  ipcMain.handle('brain:status', () => brainStatus())
+
+  // guardar una clave: primero se comprueba con el proveedor; solo si vale se guarda (cifrada)
+  ipcMain.handle('brain:setKey', async (_e, idRaw: unknown, keyRaw: unknown) => {
+    const id = ProviderZ.parse(idRaw)
+    const key = z.string().min(8).max(400).parse(keyRaw).trim()
+    const r = await checkKey(id, key)
+    if (!r.ok) return { ok: false, error: r.error }
+    secrets.set(id, key)
+    settings.brain.models[id] = r.model
+    // la primera clave que se guarda pasa a ser el cerebro en uso (el usuario no ha elegido otro con clave)
+    if (!secrets.has(settings.brain.active)) settings.brain.active = id
+    saveSettings()
+    return { ok: true, model: r.model, status: brainStatus() }
+  })
+  ipcMain.handle('brain:removeKey', (_e, idRaw: unknown) => {
+    const id = ProviderZ.parse(idRaw)
+    secrets.remove(id)
+    delete settings.brain.models[id]
+    saveSettings()
+    return brainStatus()
+  })
+  ipcMain.handle('brain:setActive', (_e, idRaw: unknown) => {
+    settings.brain.active = ProviderZ.parse(idRaw)
+    saveSettings()
+    return brainStatus()
+  })
+
+  ipcMain.handle('brain:chat', async (_e, histRaw: unknown) => {
+    const history = HistoryZ.parse(histRaw)
+    const id = settings.brain.active
+    const key = secrets.get(id)
+    const model = settings.brain.models[id]
+    if (!key || !model) {
+      const alt = nextProvider(settings.brain.order, id, (p) => secrets.has(p))
+      return { ok: false, error: `No hay clave de ${PROVIDERS[id].name}. Póngala en Ajustes.`, suggest: alt }
+    }
+    settings = countRequest(settings, id)
+    saveSettings()
+    const r = await chat(id, key, model, history)
+    if (r.ok) return { ...r, provider: id }
+    // no se cambia de proveedor solo: se PROPONE otro y el usuario decide
+    return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) }
+  })
+
   createWindow()
 })
 

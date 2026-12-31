@@ -1,0 +1,103 @@
+/**
+ * Cerebros online GRATUITOS de S.I.O.N. Los tres hablan el mismo formato (chat compatible con OpenAI),
+ * así que un solo cliente sirve para todos. Coste 0 €: nunca se usa nada de pago ni se cambia de proveedor solo
+ * (decisión del usuario: cambiar de proveedor siempre se pregunta).
+ */
+export type ProviderId = 'nvidia' | 'gemini' | 'groq'
+
+export interface Provider {
+  id: ProviderId
+  name: string
+  /** URL base de la API compatible con OpenAI (sin barra final). */
+  base: string
+  /** Página donde el usuario saca su clave gratuita. */
+  keyUrl: string
+  /** Modelos preferidos, en orden; se elige el primero que exista en la lista real del proveedor. */
+  prefer: RegExp[]
+  /** Modelos que NO sirven para conversar (voz, imágenes, moderación, embeddings…). */
+  skip: RegExp
+}
+
+const NOT_CHAT = /embed|whisper|tts|audio|guard|vision|image|imagen|veo|rerank|moderation|clip|parse|nemoretriever|reward|safety|aqa|learnlm|live/i
+
+export const PROVIDERS: Record<ProviderId, Provider> = {
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA build',
+    base: 'https://integrate.api.nvidia.com/v1',
+    keyUrl: 'https://build.nvidia.com/settings/api-keys',
+    prefer: [/llama-3\.3-70b-instruct$/i, /llama-4.*maverick/i, /deepseek-v3/i, /qwen3.*235b/i, /llama-3\.1-70b-instruct$/i],
+    skip: NOT_CHAT
+  },
+  gemini: {
+    id: 'gemini',
+    name: 'Gemini',
+    base: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    keyUrl: 'https://aistudio.google.com/api-keys',
+    prefer: [/gemini-3[\d.]*-flash$/i, /gemini-2\.5-flash$/i, /gemini-[\d.]+-flash$/i, /flash-lite$/i],
+    skip: /pro|thinking|exp|preview|tts|image|embed|live|aqa|gemma|learnlm/i
+  },
+  groq: {
+    id: 'groq',
+    name: 'Groq',
+    base: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys',
+    prefer: [/llama-3\.3-70b-versatile$/i, /llama-4.*maverick/i, /qwen3-32b/i, /gpt-oss-120b/i, /llama-3\.1-8b-instant$/i],
+    skip: NOT_CHAT
+  }
+}
+
+export const DEFAULT_ORDER: ProviderId[] = ['nvidia', 'gemini', 'groq']
+
+/** Elige el modelo de conversación: el preferido que exista o, si no, el primero que parezca de chat. */
+export function pickModel(p: Provider, available: string[]): string | null {
+  const usable = available.filter((m) => !p.skip.test(m))
+  for (const r of p.prefer) {
+    const hit = usable.find((m) => r.test(m))
+    if (hit) return hit
+  }
+  return usable.find((m) => /instruct|chat|versatile|flash|llama|qwen|mistral/i.test(m)) ?? null
+}
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+/** Personalidad de S.I.O.N. (estilo mayordomo con humor, como JARVIS; trata de usted). */
+export function personaPrompt(now: Date, userName = 'Señor'): string {
+  const fecha = now.toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return [
+    'Eres S.I.O.N. (Servicio Inteligente de Operaciones y Necesidades), el asistente de escritorio de GOD\'S FAM, creado por Feray Asanov.',
+    `Hablas en español de España y tratas al usuario de usted; le llamas «${userName}».`,
+    'Tu carácter: un mayordomo británico muy competente con humor fino e irónico, como JARVIS. Seguro, educado y breve. Una broma ligera de vez en cuando, nunca a costa de la utilidad.',
+    'Responde corto y claro (2–4 frases) salvo que te pidan detalle. Tus respuestas pueden leerse en voz alta: evita listas largas, tablas y símbolos raros.',
+    'Ayudas con preguntas cotidianas como un asistente general, y con el ordenador y la iglesia (GOD\'S FAM, OBS, cultos).',
+    'Eres honesto: si no sabes algo o no tienes datos en tiempo real (tiempo, noticias), dilo. Nunca inventes que has hecho una acción en el ordenador: de momento solo puedes conversar.',
+    'Nunca compras ni pagas nada, no pides contraseñas ni datos bancarios.',
+    `Fecha y hora actuales: ${fecha}.`
+  ].join('\n')
+}
+
+/** Mensajes que se envían: personalidad + últimos turnos (se recortan para gastar poco). */
+export function buildMessages(history: ChatMessage[], now: Date, maxTurns = 12): ChatMessage[] {
+  const turns = history.filter((m) => m.role !== 'system').slice(-maxTurns)
+  return [{ role: 'system', content: personaPrompt(now) }, ...turns]
+}
+
+/** Siguiente proveedor configurado después de uno que falló (para PROPONERLO, nunca para cambiar solo). */
+export function nextProvider(order: ProviderId[], failed: ProviderId, hasKey: (p: ProviderId) => boolean): ProviderId | null {
+  const i = order.indexOf(failed)
+  const rest = [...order.slice(i + 1), ...order.slice(0, Math.max(0, i))]
+  return rest.find((p) => p !== failed && hasKey(p)) ?? null
+}
+
+/** Mensaje claro según el error HTTP del proveedor. */
+export function brainError(status: number, provider: string): string {
+  if (status === 401 || status === 403) return `La clave de ${provider} no es válida o ha caducado.`
+  if (status === 429) return `${provider} dice que se ha gastado la cuota gratuita por ahora.`
+  if (status === 404) return `${provider} no tiene ese modelo; vuelva a comprobar la clave en Ajustes.`
+  if (status >= 500) return `${provider} está teniendo problemas ahora mismo.`
+  if (status === 0) return `No hay conexión con ${provider}. ¿Hay Internet?`
+  return `${provider} respondió con un error (${status}).`
+}
