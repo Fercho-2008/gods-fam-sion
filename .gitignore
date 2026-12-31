@@ -20,3 +20,6 @@ config/api_keys*.json
 # modelos de voz y descargas
 *.onnx
 *.gguf
+
+# modelo de voz para «Oye Sion» (se prepara con scripts/sion-modelo.mjs)
+resources/sion/modelo-es.tar.gz

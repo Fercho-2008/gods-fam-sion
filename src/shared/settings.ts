@@ -16,6 +16,8 @@ export const SettingsSchema = z.object({
     .prefault({}),
   /** Leer en voz alta las respuestas. */
   voice: z.object({ speak: z.boolean().default(true) }).prefault({}),
+  /** «Oye Sion»: deja el micrófono abierto escuchando la llamada (en este PC). Apagado hasta que el usuario lo encienda. */
+  wake: z.object({ enabled: z.boolean().default(false) }).prefault({}),
   /** Esfera emergente y tinte de pantalla al activarse (como en GOD'S FAM). Activado por defecto. */
   orb: z
     .object({

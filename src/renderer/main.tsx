@@ -5,6 +5,8 @@ import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
 import { Overlay } from './overlay'
+import { WakeListener } from './wake'
+import { stripWake } from '../shared/wake'
 
 const levelNow = () => level.v
 
@@ -145,7 +147,7 @@ function Stage({ mode }: { mode: Mode }) {
   )
 }
 
-function Chat({ status, voice, onVoice, mode, setMode, onOpenSettings, onStatus }: { status: BrainStatus | null; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; mode: Mode; setMode: (m: Mode) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
+function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, onStatus }: { status: BrainStatus | null; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; wakeOn: boolean; mode: Mode; setMode: (m: Mode) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [preparing, setPreparing] = useState(false)
   const [text, setText] = useState('')
@@ -201,6 +203,40 @@ function Chat({ status, voice, onVoice, mode, setMode, onOpenSettings, onStatus 
     }
     void send([...msgsRef.current, { role: 'user', content: r.text, meta: 'por voz' }])
   }
+  // ---- «Oye Sion» (escucha local; solo se envía la frase tras la llamada) ----
+  const wake = useRef<WakeListener | null>(null)
+  useEffect(() => {
+    if (!wakeOn || !voice?.ears) return
+    const w = new WakeListener({
+      onWake: () => {
+        stopSpeaking()
+        setMode('listening')
+      },
+      onCommand: async (wav) => {
+        if (!wav) return setMode('idle')
+        setMode('transcribing')
+        const r = await window.sion.transcribe(wav, 'audio/wav')
+        const said = r.ok ? stripWake(r.text) : ''
+        if (!said) {
+          setMode('idle')
+          if (!r.ok) setMsgs((m) => [...m, { role: 'assistant', content: r.error, error: true }])
+          return
+        }
+        void send([...msgsRef.current, { role: 'user', content: said, meta: '«Oye Sion»' }])
+      },
+      onError: (msg) => setMsgs((m) => [...m, { role: 'assistant', content: msg, error: true }])
+    })
+    wake.current = w
+    void w.start()
+    return () => {
+      void w.stop()
+      wake.current = null
+    }
+  }, [wakeOn, voice?.ears])
+  useEffect(() => {
+    wake.current?.setBusy(mode !== 'idle' && mode !== 'listening')
+  }, [mode])
+
   const talkRef = useRef({ talkStart, talkEnd })
   talkRef.current = { talkStart, talkEnd }
   useEffect(() => {
@@ -447,7 +483,7 @@ function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: 
   )
 }
 
-function Settings({ status, onStatus, voice, onVoice, orb, onOrb }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void }) {
+function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void; wake: { enabled: boolean; model: boolean } | null; onWake: (w: { enabled: boolean; model: boolean }) => void }) {
   if (!status) return null
   return (
     <div className="settings">
@@ -497,6 +533,29 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb }: { status: Br
         </ul>
       </section>
       <VoicePanel voice={voice} onVoice={onVoice} />
+      {wake && (
+        <section className="p voicep">
+          <header className="ph">
+            <h2>«Oye Sion»</h2>
+            <span className={wake.enabled ? 'ok' : 'dim'}>{!wake.model ? 'Falta el modelo de voz' : wake.enabled ? 'Escuchando la llamada' : 'Apagado'}</span>
+          </header>
+          <div className="vrow">
+            <div>
+              <b>Activar S.I.O.N. diciendo «Oye Sion»</b>
+              <p>
+                Vale también «Hey Sion», «Hola Sion»… El micrófono queda abierto, pero la llamada se reconoce <b>en este ordenador</b>: no se envía nada hasta que dice «Oye Sion».
+                Entonces se envía solo esa frase a Whisper (Groq) para entenderla. Necesita la clave de Groq.
+              </p>
+            </div>
+            <div className="vact">
+              <label className="chk">
+                <input type="checkbox" checked={wake.enabled} disabled={!wake.model} onChange={(e) => void window.sion.setWake(e.target.checked).then(onWake)} />
+                Escuchar «Oye Sion»
+              </label>
+            </div>
+          </div>
+        </section>
+      )}
       <OrbPanel orb={orb} onOrb={onOrb} />
     </div>
   )
@@ -510,8 +569,10 @@ function App() {
   const [voice, setVoice] = useState<VoiceInfo | null>(null)
   const [orb, setOrb] = useState<OrbSettings | null>(null)
   const [focused, setFocused] = useState(document.hasFocus())
+  const [wakeSt, setWakeSt] = useState<{ enabled: boolean; model: boolean } | null>(null)
   useEffect(() => {
     void window.sion.orbSettings().then(setOrb)
+    void window.sion.wakeStatus().then(setWakeSt)
     const f = () => setFocused(true)
     const b = () => setFocused(false)
     window.addEventListener('focus', f)
@@ -572,9 +633,9 @@ function App() {
       {/* el centro de mando sigue vivo en otras pestañas: la conversación y Ctrl+Espacio funcionan en todas */}
       <main className="centro" hidden={tab !== 'centro'}>
         {tab === 'centro' && <Stage mode={mode} />}
-        <Chat status={status} voice={voice} onVoice={setVoice} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
+        <Chat status={status} voice={voice} onVoice={setVoice} wakeOn={!!wakeSt?.enabled && !!wakeSt.model} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
       </main>
-      {tab === 'ajustes' && <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} />}
+      {tab === 'ajustes' && <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} wake={wakeSt} onWake={setWakeSt} />}
       {/* con la ventana delante, la esfera sale aquí; si no, la saca la ventana flotante encima de todo */}
       {orb?.show && focused && <Overlay mode={mode} text="" tint={orb.tint} size={orb.size} level={levelNow} />}
       <footer className="foot">

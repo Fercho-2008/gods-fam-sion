@@ -167,6 +167,17 @@ app.whenReady().then(() => {
     return transcribe(audio, z.string().max(80).parse(mimeRaw), key)
   })
 
+  // ---- «Oye Sion» ----
+  const modelFile = join(app.getAppPath(), 'resources', 'sion', 'modelo-es.tar.gz')
+  ipcMain.handle('wake:get', () => ({ enabled: settings.wake.enabled, model: existsSync(modelFile) }))
+  ipcMain.handle('wake:set', (_e, on: unknown) => {
+    settings.wake.enabled = z.boolean().parse(on)
+    saveSettings()
+    log?.add({ action: 'device.microphone', detail: 'Oye Sion ' + (settings.wake.enabled ? 'encendido' : 'apagado'), verdict: 'confirm', approvedBy: 'user', result: 'ok', message: '' })
+    return { enabled: settings.wake.enabled, model: existsSync(modelFile) }
+  })
+  ipcMain.handle('wake:model', () => (existsSync(modelFile) ? new Uint8Array(readFileSync(modelFile)) : null))
+
   // ---- esfera emergente y tinte ----
   const float = new FloatHost(() => win)
   const OrbZ = z.object({ show: z.boolean(), tint: z.number().min(0.3).max(1.6), size: z.number().int().min(160).max(400) })

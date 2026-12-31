@@ -51,6 +51,9 @@ const api = {
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
+  wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
+  setWake: (on: boolean): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:set', on),
+  wakeModel: (): Promise<Uint8Array | null> => ipcRenderer.invoke('wake:model'),
   orbSettings: (): Promise<OrbSettings> => ipcRenderer.invoke('orb:get'),
   setOrb: (o: OrbSettings): Promise<OrbSettings> => ipcRenderer.invoke('orb:set', o),
   /** estado para la esfera flotante (cuando la ventana no está delante) */
