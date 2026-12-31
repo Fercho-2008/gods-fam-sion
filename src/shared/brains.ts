@@ -49,6 +49,43 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
 
 export const DEFAULT_ORDER: ProviderId[] = ['nvidia', 'gemini', 'groq']
 
+/** Guía paso a paso para sacar cada clave (se enseña en Ajustes). Empieza por Groq: es la más fácil. */
+export const KEY_GUIDE: { id: ProviderId; prefix: string; steps: string[] }[] = [
+  {
+    id: 'groq',
+    prefix: 'gsk_',
+    steps: [
+      'Pulse «Sacar la clave gratuita» en la tarjeta de Groq: se abre su página en el navegador.',
+      'Inicie sesión (puede usar su cuenta de Google). No pide tarjeta.',
+      'Pulse «Create API Key», escriba SION como nombre y pulse «Submit».',
+      'Copie la clave (empieza por gsk_). Solo se enseña una vez.',
+      'Péguela en el cuadro de Groq y pulse «Comprobar y guardar».'
+    ]
+  },
+  {
+    id: 'nvidia',
+    prefix: 'nvapi-',
+    steps: [
+      'Pulse «Sacar la clave gratuita» en la tarjeta de NVIDIA build.',
+      'Inicie sesión o cree una cuenta gratuita de NVIDIA.',
+      'Pulse «Generate API Key» y confirme.',
+      'Copie la clave (empieza por nvapi-).',
+      'Péguela en el cuadro de NVIDIA build y pulse «Comprobar y guardar».'
+    ]
+  },
+  {
+    id: 'gemini',
+    prefix: 'AIza',
+    steps: [
+      'Pulse «Sacar la clave gratuita» en la tarjeta de Gemini.',
+      'Entre con su cuenta de Google y acepte las condiciones de Google AI Studio.',
+      'Pulse «Create API key» (si le pide un proyecto, deje el que propone).',
+      'Copie la clave (empieza por AIza).',
+      'Péguela en el cuadro de Gemini y pulse «Comprobar y guardar».'
+    ]
+  }
+]
+
 /** Elige el modelo de conversación: el preferido que exista o, si no, el primero que parezca de chat. */
 export function pickModel(p: Provider, available: string[]): string | null {
   const usable = available.filter((m) => !p.skip.test(m))

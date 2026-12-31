@@ -346,4 +346,6 @@ Reglas:
 - **SION = Servicio Inteligente de Operaciones y Necesidades** (se muestra bajo la esfera). Bajo «SION» pone «GOD'S FAM».
 - **Firma visible: «by Feray Asanov».**
 - **Activación por voz: «Oye SION», flexible.** Acepta variantes («oye Sion», «hey Sion», «ey Sion», «hola Sion», acentos y pequeños errores de reconocimiento), pero no salta con palabras que solo terminan en «-sión» (televisión, decisión…). También funciona la tecla Ctrl+Espacio.
+- **Instalador (pendiente, más adelante):** hay que crear el instalador de Windows (como el de GOD'S FAM, generado en GitHub Actions).
+  Las claves NO viajan con el instalador ni se exportan (decisión del 31-12-2026): en cada PC se vuelven a poner siguiendo la guía paso a paso de Ajustes.
 - **Logo:** lo proporcionará el usuario (ninguna de las versiones A–D le convenció). Tipografía del nombre en la esfera: pendiente de elegir (`docs/maquetas/tipografias.png`).

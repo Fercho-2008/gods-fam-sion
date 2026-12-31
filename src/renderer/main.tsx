@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { BrainStatus, SionApi, Turn } from '../preload/index'
-import type { ProviderId } from '../shared/brains'
+import { KEY_GUIDE, type ProviderId } from '../shared/brains'
 import { startOrb } from './orb'
 import './app.css'
 
@@ -227,6 +227,39 @@ function Settings({ status, onStatus }: { status: BrainStatus | null; onStatus: 
           <ProviderCard key={p.id} p={p} active={p.id === status.active} onStatus={onStatus} />
         ))}
       </div>
+      <section className="p guide">
+        <header className="ph">
+          <h2>Cómo sacar las claves, paso a paso</h2>
+          <span className="dim">Con una basta para empezar. Empiece por Groq: es la más fácil.</span>
+        </header>
+        <div className="gcols">
+          {status.providers.map((p) => KEY_GUIDE.find((g) => g.id === p.id)!).map((g) => (
+            <div key={g.id} className={status.providers.find((p) => p.id === g.id)?.hint ? 'gdone' : ''}>
+              <h3>
+                {status.providers.find((p) => p.id === g.id)?.name}
+                {status.providers.find((p) => p.id === g.id)?.hint && <span className="ok"> · hecho</span>}
+              </h3>
+              <ol>
+                {g.steps.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+        <ul className="warn">
+          <li>
+            <b>Nunca pegue una clave en un chat, correo o mensaje:</b> solo aquí. Quien la tenga puede gastar su cuota.
+          </li>
+          <li>
+            Si una página le pide <b>tarjeta o un plan de pago, no siga</b>: S.I.O.N. solo usa lo gratuito.
+          </li>
+          <li>
+            <b>En otro ordenador hay que ponerlas otra vez</b>: se guardan cifradas solo para este usuario de Windows en este PC. Puede usar las mismas claves en
+            varios ordenadores (comparten la cuota del día).
+          </li>
+        </ul>
+      </section>
     </div>
   )
 }
