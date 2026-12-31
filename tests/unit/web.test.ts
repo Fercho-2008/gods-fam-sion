@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseCommand } from '@shared/commands'
 import { stripWakeHeard } from '@shared/wake'
+import { claimsAction } from '@shared/brains'
 
 describe('internet', () => {
   it('poner una canción concreta en YouTube', () => {
@@ -18,6 +19,14 @@ describe('internet', () => {
     expect(parseCommand('abre YouTube')).toEqual({ kind: 'web', op: 'open', site: 'youtube' })
     expect(parseCommand('abre gmail')).toEqual({ kind: 'web', op: 'open', site: 'gmail' })
     expect(parseCommand('abre OBS')).toMatchObject({ kind: 'open' })
+    expect(parseCommand('entra a Youtube desde Google Chrome')).toEqual({ kind: 'web', op: 'open', site: 'youtube' })
+    expect(parseCommand('abre youtube en chrome')).toEqual({ kind: 'web', op: 'open', site: 'youtube' })
+  })
+  it('el cerebro dice que lo hace pero no manda la orden', () => {
+    expect(claimsAction('Reproduzco «Tu Hijo Soy» en YouTube, señor.')).toBe(true)
+    expect(claimsAction('Abro YouTube en Chrome.')).toBe(true)
+    expect(claimsAction('ACCIONES: [{"kind":"web"}]')).toBe(true)
+    expect(claimsAction('La capital de Francia es París.')).toBe(false)
   })
 })
 

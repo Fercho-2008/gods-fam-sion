@@ -15,7 +15,7 @@ import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { DEFAULT_ORDER, PROVIDERS, nextProvider, type ProviderId } from '@shared/brains'
+import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimsAction, nextProvider, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
 import { chat, checkKey, vision, VISION_MODELS, type Quota } from './brain'
@@ -231,15 +231,28 @@ app.whenReady().then(() => {
     }
     settings = countRequest(settings, id)
     saveSettings()
-    const r = await chat(id, key, model, history)
+    let r = await chat(id, key, model, history)
     if (r.quota) quotas[id] = r.quota
     if (r.ok) {
       // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
-      const plan = extractPlan(r.text)
+      let plan = extractPlan(r.text)
+      // dice que lo hace («Abro…», «Reproduzco…») o trae ACCIONES mal escritas: no se ha hecho nada.
+      // Se le pide UNA vez que lo repita bien (antes se quedaba en la frase y el usuario esperaba en vano).
+      if (!plan && claimsAction(r.text)) {
+        log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
+        settings = countRequest(settings, id)
+        saveSettings()
+        const again = await chat(id, key, model, [...history, { role: 'assistant', content: r.text }, { role: 'user', content: FIX_PLAN }])
+        const p2 = again.ok ? extractPlan(again.text) : null
+        if (p2 && again.ok) {
+          r = { ...r, ms: r.ms + again.ms, text: again.text }
+          plan = p2
+        } else if (/ACCIONES:/.test(r.text)) return { ...r, ok: true as const, text: 'Lo he entendido, pero no he sabido hacerlo. ¿Me lo dice con otras palabras?', provider: id }
+      }
       if (plan) {
         // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo
         // ANTES de saberlo y podría inventarlo («empieza a las 19:30»). Se dice solo el resultado real.
-        const results = plan.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes'].includes(a.kind))
+        const results = plan.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web'].includes(a.kind))
         const intro = results ? '' : plan.say
         // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
         const uses = plan.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))

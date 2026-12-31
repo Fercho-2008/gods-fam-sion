@@ -153,3 +153,10 @@ export function brainError(status: number, provider: string): string {
   if (status === 0) return `No hay conexión con ${provider}. ¿Hay Internet?`
   return `${provider} respondió con un error (${status}).`
 }
+
+/** ¿La respuesta del cerebro dice que hace algo (o trae un bloque ACCIONES) aunque no haya acciones válidas? */
+export function claimsAction(text: string): boolean {
+  return /ACCIONES:/.test(text) || /^\s*(DECIR:\s*)?(le )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|voy a (abrir|poner|buscar|cerrar|reproducir))\b/i.test(text)
+}
+export const FIX_PLAN =
+  '(Aviso del programa, no del usuario) Tu respuesta no traía un bloque ACCIONES válido, así que NO se ha hecho nada. Si hay que hacer algo, responde otra vez SOLO con el formato exacto: una línea «ACCIONES: [ … ]» con acciones del catálogo (JSON válido) y otra «DECIR: …». Si de verdad no se puede, dilo sin prometer nada.'

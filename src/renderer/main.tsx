@@ -51,6 +51,12 @@ function rich(t: string): ReactNode[] {
     .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part.replace(/\*\*/g, '')))
 }
 
+/** «Pon Tu hijo soy», «la de Way Maker», «Tu hijo soy, de Jaime Murrell» → el título (vacío si cancela). */
+function songAnswer(t: string): string {
+  const s = t.replace(/^\s*(?:vale|pues|venga|s[ií])[\s,]+/i, '').replace(/^\s*(?:pon(?:me)?|reproduce|toca|quiero)\s+/i, '').replace(/^\s*(?:la (?:canci[oó]n )?(?:de|que se llama)|el (?:tema|v[ií]deo) de)\s+/i, '').replace(/\s+(?:en|de) youtube\s*[.!]?$/i, '').replace(/[.!?¡¿«»"]/g, '').trim()
+  return /^(no|nada|ninguna|d[eé]jalo|cancela|mejor no)$/i.test(s) ? '' : s
+}
+
 interface Msg extends Turn {
   meta?: string
   error?: boolean
@@ -319,8 +325,10 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       if (/^(si|vale|claro|adelante|hazlo|si por favor|de acuerdo|ok)\b/.test(t)) return answer(open.confirm, true, /no (me lo )?(vuelvas a preguntar|preguntes mas)/.test(t))
       if (/^(no|mejor no|cancela|dejalo)\b/.test(t)) return answer(open.confirm, false, false)
     }
+    // respuesta a «¿Qué canción le pongo?»: se pone directamente, sin pasar por el cerebro
+    const song = open && /^¿Qué canción le pongo/.test(open.content) ? songAnswer(last) : ''
     // órdenes simples: se hacen en el PC sin gastar peticiones
-    const c = await window.sion.command(last)
+    const c = await window.sion.command(song ? `pon ${song} en youtube` : last)
     if (c.handled) {
       if ('confirm' in c) {
         setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta: 'en este PC · sin IA' }])

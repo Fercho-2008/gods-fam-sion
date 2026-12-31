@@ -229,7 +229,7 @@ export function parseCommand(text: string): Command | null {
   if (w) return { kind: 'web', op: 'youtube', query: w[1] }
   w = t.match(/^(?:busca|buscame|busqueme|googlea) (.+?) en (?:google|internet|la web)$/)
   if (w) return { kind: 'web', op: 'search', query: w[1] }
-  w = t.match(/^(?:abre|abreme|h?abre|ve a|entra en|llevame a) (?:la pagina (?:de )?|la web (?:de )?)?([a-z0-9 ]+?|[a-z0-9-]+\.(?:com|es|org|net|tv|io))$/)
+  w = t.match(/^(?:abre|abreme|h?abre|ve a|vete a|entra en|entra a|metete en|llevame a|pon) (?:la pagina (?:de )?|la web (?:de )?)?([a-z0-9 ]+?|[a-z0-9-]+\.(?:com|es|org|net|tv|io))(?: (?:en|desde|con) (?:el )?(?:google chrome|chrome|navegador|edge|brave))?$/)
   if (w && (SITES[w[1]] || /\.(com|es|org|net|tv|io)$/.test(w[1]))) return { kind: 'web', op: 'open', site: w[1] }
   if (!t || t.split(' ').length > 9) return null
 

@@ -284,7 +284,8 @@ export function makeActions(d: ActionDeps) {
       }
     }
     return guarded('web.open', url, '', async () => {
-      await shell.openExternal(url)
+      if (process.env.SION_TEST_NO_BROWSER) console.log('[prueba] abriría ' + url)
+      else await shell.openExternal(url)
       return { ok: true, say }
     })
   }
