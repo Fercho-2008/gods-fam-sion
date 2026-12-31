@@ -1,0 +1,114 @@
+/**
+ * Seguimiento de tareas REAL para el panel «Tarea activa»: cada paso es una orden que S.I.O.N. ejecuta de verdad
+ * (src/main/commands.ts) y el porcentaje sale de los pasos terminados, nunca de una animación.
+ */
+import { PLACE_TEXT, type Command } from './commands'
+
+export type StepState = 'pending' | 'running' | 'done' | 'error' | 'waiting' | 'skipped'
+export type TaskStatus = 'running' | 'waiting' | 'done' | 'error' | 'stopped'
+export interface TaskStep {
+  label: string
+  state: StepState
+  /** lo que contestó el paso (o el error), para «Detalles» */
+  note?: string
+}
+export interface TaskState {
+  id: string
+  title: string
+  steps: TaskStep[]
+  status: TaskStatus
+  startedAt: number
+  endedAt?: number
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+const q = (s?: string) => (s ? `«${s}»` : '')
+
+/** Texto corto de un paso, en infinitivo («Abrir OBS»): es lo que se enseña en la lista y bajo la esfera. */
+export function stepLabel(c: Command): string {
+  switch (c.kind) {
+    case 'open': return `Abrir ${cap(c.app)}${c.place ? ` (${PLACE_TEXT[c.place]})` : ''}`
+    case 'close': return `Cerrar ${cap(c.app)}`
+    case 'place': return `Colocar ${cap(c.app)}: ${PLACE_TEXT[c.place]}`
+    case 'volume': return c.op === 'set' ? `Volumen al ${c.value} %` : c.op === 'up' ? 'Subir el volumen' : c.op === 'down' ? 'Bajar el volumen' : c.op === 'mute' ? 'Silenciar el sonido' : 'Devolver el sonido'
+    case 'time': return 'Decir la hora'
+    case 'date': return 'Decir la fecha'
+    case 'note': return 'Apuntar una nota'
+    case 'notes': return c.op === 'read' ? 'Leer las notas' : 'Abrir las notas'
+    case 'type': return `Escribir en ${cap(c.app)}`
+    case 'find': return `Buscar ${c.type && c.type !== 'cualquiera' ? c.type : 'archivos'}${c.name ? ' ' + q(c.name) : ''}`
+    case 'openFile': return `Abrir el archivo ${q(c.name) || 'más reciente'}`.trim()
+    case 'openFolder': return `Abrir la carpeta ${cap(c.where)}`
+    case 'read': return `Leer ${q(c.name) || 'el documento'}`
+    case 'look': return c.target === 'screen' ? 'Mirar la pantalla' : `Mirar la imagen ${q(c.name)}`.trim()
+    case 'setting': return `Ajustar ${SETTING_TEXT[c.name]}`
+    case 'settingsPage': return `Abrir Configuración: ${c.page}`
+    case 'info': return `Consultar ${INFO_TEXT[c.what]}`
+    case 'newFolder': return `Crear la carpeta ${q(c.name)}`
+    case 'lock': return 'Bloquear el ordenador'
+  }
+}
+const SETTING_TEXT: Record<string, string> = { modoOscuro: 'el modo oscuro', luzNocturna: 'la luz nocturna', brillo: 'el brillo', wifi: 'el wifi', bluetooth: 'el Bluetooth', noMolestar: '«No molestar»' }
+const INFO_TEXT: Record<string, string> = { bateria: 'la batería', disco: 'el disco', memoria: 'la memoria', procesador: 'el procesador', ip: 'la IP', encendido: 'el tiempo encendido', wifi: 'el wifi' }
+
+/** Progreso real: pasos terminados (bien o mal) entre el total. */
+export function progress(t: TaskState): number {
+  if (!t.steps.length) return 0
+  const done = t.steps.filter((s) => s.state === 'done' || s.state === 'error' || s.state === 'skipped').length
+  return Math.round((done / t.steps.length) * 100)
+}
+
+/** El paso que se está haciendo (o esperando permiso). */
+export const currentStep = (t: TaskState): TaskStep | undefined => t.steps.find((s) => s.state === 'running' || s.state === 'waiting')
+
+/** Tablero de tareas: guarda las últimas y avisa de cada cambio (el proceso principal lo envía a la ventana). */
+export class TaskBoard {
+  private list: TaskState[] = []
+  private stopRequested = new Set<string>()
+  private n = 0
+  constructor(private onChange: (t: TaskState) => void = () => {}, private now: () => number = Date.now, private keep = 30) {}
+
+  create(title: string, cmds: Command[]): TaskState {
+    const t: TaskState = { id: `t${++this.n}-${this.now()}`, title: title.trim().slice(0, 120) || 'Orden', steps: cmds.map((c) => ({ label: stepLabel(c), state: 'pending' })), status: 'running', startedAt: this.now() }
+    this.list.unshift(t)
+    this.list.length = Math.min(this.list.length, this.keep)
+    this.emit(t)
+    return t
+  }
+  get(id: string) {
+    return this.list.find((t) => t.id === id)
+  }
+  all(): TaskState[] {
+    return this.list.map((t) => ({ ...t, steps: t.steps.map((s) => ({ ...s })) }))
+  }
+  step(id: string, i: number, state: StepState, note?: string) {
+    const t = this.get(id)
+    if (!t || !t.steps[i]) return
+    t.steps[i] = { ...t.steps[i], state, ...(note ? { note: note.slice(0, 300) } : {}) }
+    t.status = state === 'waiting' ? 'waiting' : t.status === 'waiting' ? 'running' : t.status
+    this.emit(t)
+  }
+  /** pedir que se pare: el paso en curso termina, los siguientes no se hacen */
+  requestStop(id: string): boolean {
+    const t = this.get(id)
+    if (!t || t.endedAt) return false
+    this.stopRequested.add(id)
+    if (t.status === 'waiting') this.finish(id, 'stopped')
+    return true
+  }
+  shouldStop(id: string) {
+    return this.stopRequested.has(id)
+  }
+  finish(id: string, status: Exclude<TaskStatus, 'running' | 'waiting'>) {
+    const t = this.get(id)
+    if (!t || t.endedAt) return
+    for (const s of t.steps) if (s.state === 'pending' || s.state === 'waiting' || s.state === 'running') s.state = 'skipped'
+    t.status = status
+    t.endedAt = this.now()
+    this.stopRequested.delete(id)
+    this.emit(t)
+  }
+  private emit(t: TaskState) {
+    this.onChange({ ...t, steps: t.steps.map((s) => ({ ...s })) })
+  }
+}

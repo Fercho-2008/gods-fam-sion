@@ -137,7 +137,8 @@ export const easeGold = (cur: number, target: number, dt: number) => cur + (targ
  */
 export function orbFps(active: boolean, economy: boolean): number {
   if (economy) return 10
-  return active ? 24 : 20
+  // en reposo, 15: la esfera va despacio (no debe parecer que trabaja) y gasta menos
+  return active ? 24 : 15
 }
 
 export interface OrbOptions {
@@ -145,6 +146,8 @@ export interface OrbOptions {
   active?: () => boolean
   /** tope del 10 % superado: 10 fps */
   economy?: () => boolean
+  /** sin conexión: esfera apagada a medias */
+  dim?: () => boolean
 }
 
 export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: () => boolean = () => false, opt: OrbOptions = {}): () => void {
@@ -167,7 +170,9 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
     smooth += (target - smooth) * (1 - Math.pow(target > smooth ? 0.4 : 0.82, dt * 30))
     g = easeGold(g, goal, dt)
     const col = mixColors(g)
-    anim.draw(ox, dt, smooth, col)
+    // en reposo gira a la mitad de velocidad: viva, pero sin aparentar actividad
+    anim.draw(ox, active ? dt : dt * 0.5, smooth, col)
+    const dim = opt.dim?.() ?? false
     // cambiar width/height vuelve a crear la memoria del lienzo: solo si cambia el tamaño
     const W = stage.clientWidth, H = stage.clientHeight
     if (stage.width !== W || stage.height !== H) {
@@ -175,6 +180,7 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
       stage.height = H
     } else sx.clearRect(0, 0, W, H)
     const size = Math.min(W, H * 1.02), cx = W / 2, cy = H * 0.44, by = cy + size * 0.4
+    sx.globalAlpha = dim ? 0.4 : 1
     sx.globalCompositeOperation = 'lighter'
     for (let i = 0; i < 5; i++) { sx.strokeStyle = rgb(i % 2 ? col.second : col.main, 0.5 - i * 0.08); sx.lineWidth = i ? 1 : 2; sx.beginPath(); sx.ellipse(cx, by, size * (0.2 + i * 0.09), size * (0.035 + i * 0.016), 0, 0, TAU); sx.stroke() }
     const beam = sx.createLinearGradient(0, by, 0, cy)
@@ -182,6 +188,7 @@ export function startOrb(stage: HTMLCanvasElement, level: () => number, gold: ()
     sx.fillStyle = beam; sx.beginPath(); sx.moveTo(cx - size * 0.2, by); sx.lineTo(cx + size * 0.2, by); sx.lineTo(cx + size * 0.08, cy); sx.lineTo(cx - size * 0.08, cy); sx.fill()
     sx.globalCompositeOperation = 'source-over'
     sx.drawImage(off, cx - size * 0.5, cy - size * 0.5, size, size)
+    sx.globalAlpha = 1
   }
   raf = requestAnimationFrame(frame)
   return () => cancelAnimationFrame(raf)

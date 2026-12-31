@@ -7,6 +7,7 @@ import { shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
 import { decide } from '@shared/guardian'
+import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
@@ -23,9 +24,11 @@ interface Deps {
   approved: () => string[]
   remember: (key: string) => void
   ownPids: () => number[]
+  /** panel «Tarea activa»: cada orden ejecutada aparece como paso real */
+  tasks?: TaskBoard
 }
 
-const pending = new Map<string, { run: () => Promise<{ ok: boolean; say: string }>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[] }>()
+const pending = new Map<string, { run: () => Promise<{ ok: boolean; say: string }>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[]; task?: { id: string; i: number } }>()
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -240,23 +243,46 @@ export function makeCommands(d: Deps) {
    * Varias órdenes seguidas (encadenadas o el plan del cerebro). Si una necesita permiso, se para ahí y lo
    * que falta se hace al contestar «sí» (con «no» no se hace nada más).
    */
-  async function runMany(cmds: Command[], said: string[] = []): Promise<CmdReply> {
+  async function runMany(cmds: Command[], said: string[] = [], title = '', resume?: { id: string; from: number }): Promise<CmdReply> {
+    const tb = d.tasks
+    const task = resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined)
     let allOk = true
     for (let i = 0; i < cmds.length; i++) {
-      const r = await run(cmds[i])
-      if (!r.handled) continue
+      const si = (task?.from ?? 0) + i
+      if (task && tb?.shouldStop(task.id)) {
+        tb.finish(task.id, 'stopped')
+        said.push('Tarea detenida.')
+        return { handled: true, ok: true, say: said.join(' ') }
+      }
+      if (task) tb?.step(task.id, si, 'running')
+      let r: CmdReply
+      try {
+        r = await run(cmds[i])
+      } catch (e) {
+        r = { handled: true, ok: false, say: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200) }
+      }
+      if (!r.handled) {
+        if (task) tb?.step(task.id, si, 'skipped')
+        continue
+      }
       if ('confirm' in r) {
         const p = pending.get(r.confirm.id)
-        if (p) p.then = cmds.slice(i + 1)
-        if (p) p.said = said
+        if (p) {
+          p.then = cmds.slice(i + 1)
+          p.said = said
+          if (task) p.task = { id: task.id, i: si }
+        }
+        if (task) tb?.step(task.id, si, 'waiting', r.confirm.question)
         return { handled: true, confirm: { id: r.confirm.id, question: [...said, r.confirm.question].join(' ') } }
       }
       said.push(r.say)
+      if (task) tb?.step(task.id, si, r.ok ? 'done' : 'error', r.say)
       if (!r.ok) {
         allOk = false
         break // si un paso falla, no se sigue a ciegas
       }
     }
+    if (task) tb?.finish(task.id, allOk ? 'done' : 'error')
     return { handled: true, ok: allOk, say: said.join(' ') }
   }
 
@@ -264,17 +290,24 @@ export function makeCommands(d: Deps) {
   async function answer(id: string, yes: boolean, remember: boolean): Promise<CmdReply> {
     const p = pending.get(id)
     pending.delete(id)
-    if (!p || Date.now() - p.at > 5 * 60_000) return { handled: true, ok: false, say: 'Esa pregunta ya caducó. Pídamelo otra vez.' }
-    if (!yes) {
+    const tb = d.tasks
+    if (!p || Date.now() - p.at > 5 * 60_000) {
+      if (p?.task) tb?.finish(p.task.id, 'stopped')
+      return { handled: true, ok: false, say: 'Esa pregunta ya caducó. Pídamelo otra vez.' }
+    }
+    if (!yes || (p.task && tb?.shouldStop(p.task.id))) {
       d.log()?.add({ action: p.action, detail: p.detail, verdict: 'confirm', approvedBy: 'user', result: 'cancelled', message: 'el usuario dijo que no' })
+      if (p.task) tb?.finish(p.task.id, 'stopped')
       return { handled: true, ok: true, say: p.then?.length ? 'De acuerdo, no lo hago, y dejo el resto.' : 'De acuerdo, no lo hago.' }
     }
     if (remember) d.remember(p.key)
+    if (p.task) tb?.step(p.task.id, p.task.i, 'running')
     const r = await p.run()
     d.log()?.add({ action: p.action, detail: p.detail, verdict: 'confirm', approvedBy: 'user', result: r.ok ? 'ok' : 'error', message: remember ? 'no volver a preguntar' : '' })
-    if (r.ok && p.then?.length) return runMany(p.then, [r.say])
+    if (p.task) tb?.step(p.task.id, p.task.i, r.ok ? 'done' : 'error', r.say)
+    if (r.ok && p.then?.length) return runMany(p.then, [r.say], '', p.task ? { id: p.task.id, from: p.task.i + 1 } : undefined)
+    if (p.task) tb?.finish(p.task.id, r.ok ? 'done' : 'error')
     return { handled: true, ...r }
   }
-
   return { run, runMany, answer }
 }

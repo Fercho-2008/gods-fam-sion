@@ -49,8 +49,29 @@ export interface Turn {
   content: string
 }
 
+export type { TaskState, TaskStep } from '../shared/tasks'
+export type { PcHealth, AppStatus } from '../main/health'
+export type { QuickAction } from '../shared/settings'
+import type { TaskState } from '../shared/tasks'
+import type { PcHealth, AppStatus } from '../main/health'
+import type { QuickAction } from '../shared/settings'
+
 /** Puente cerrado entre la interfaz y el proceso principal. */
 const api = {
+  pcHealth: (): Promise<PcHealth> => ipcRenderer.invoke('pc:health'),
+  appsStatus: (): Promise<AppStatus[]> => ipcRenderer.invoke('apps:status'),
+  startMenuApps: (): Promise<string[]> => ipcRenderer.invoke('apps:startMenu'),
+  addApp: (name: string): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('apps:add', name),
+  removeApp: (id: string): Promise<boolean> => ipcRenderer.invoke('apps:remove', id),
+  quick: (): Promise<QuickAction[]> => ipcRenderer.invoke('quick:get'),
+  setQuick: (q: QuickAction[]): Promise<QuickAction[]> => ipcRenderer.invoke('quick:set', q),
+  tasks: (): Promise<TaskState[]> => ipcRenderer.invoke('tasks:list'),
+  stopTask: (id: string): Promise<boolean> => ipcRenderer.invoke('task:stop', id),
+  onTask: (fn: (t: TaskState) => void): (() => void) => {
+    const h = (_e: unknown, t: TaskState) => fn(t)
+    ipcRenderer.on('task:update', h)
+    return () => ipcRenderer.removeListener('task:update', h)
+  },
   info: (): Promise<{ version: string; dataDir: string; userName: string }> => ipcRenderer.invoke('app:info'),
   recentLog: (): Promise<unknown[]> => ipcRenderer.invoke('log:recent'),
   brainStatus: (): Promise<BrainStatus> => ipcRenderer.invoke('brain:status'),
@@ -63,7 +84,7 @@ const api = {
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
-  command: (text: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text),
+  command: (text: string, title?: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title),
   answer: (id: string, yes: boolean, remember: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),
   setWake: (on: boolean): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:set', on),

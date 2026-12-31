@@ -8,13 +8,15 @@ import { findApp, initApps, loadStoreApps } from './apps'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
 import { makeActions } from './actions'
+import { appsStatus, pcHealth, resetAppsCache, startMenuNames } from './health'
+import { TaskBoard } from '@shared/tasks'
 import { SionMonitor } from './monitor'
 import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { DEFAULT_ORDER, PROVIDERS, nextProvider, type ProviderId } from '@shared/brains'
-import { countRequest, parseSettings, today, type Settings } from '@shared/settings'
+import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
 import { chat, checkKey, vision, VISION_MODELS, type Quota } from './brain'
 import { dataDir } from './paths'
@@ -38,6 +40,11 @@ function saveSettings(): void {
   writeFileSync(tmp, JSON.stringify(settings, null, 1))
   renameSync(tmp, settingsFile)
 }
+
+/** Tareas en curso y recientes (panel «Tarea activa»): cada cambio se envía a las ventanas. */
+const tasks = new TaskBoard((t) => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('task:update', t)
+})
 
 /** Lo que cada proveedor dijo que queda en su última respuesta (Groq lo dice; Gemini y NVIDIA no). */
 const quotas: Partial<Record<ProviderId, Quota>> = {}
@@ -141,6 +148,46 @@ app.whenReady().then(() => {
   monitor.start()
   app.on('before-quit', () => monitor.stop())
   ipcMain.handle('cap:get', () => monitor.state)
+  // ---- centro de mando: datos reales ----
+  ipcMain.handle('pc:health', () => pcHealth())
+  ipcMain.handle('apps:status', () => appsStatus(settings.apps))
+  ipcMain.handle('apps:startMenu', () => startMenuNames())
+  /** añadir un programa: solo si existe en el menú Inicio (así S.I.O.N. sabe abrirlo); se guarda su nombre real */
+  ipcMain.handle('apps:add', (_e, raw: unknown) => {
+    const name = z.string().trim().min(1).max(80).parse(raw)
+    const FIXED: Record<string, string> = { "god's fam": 'godsfam', 'obs studio': 'obs', obs: 'obs', reaper: 'reaper', photoshop: 'photoshop', claude: 'claude', 'google chrome': 'chrome', chrome: 'chrome', 'microsoft edge': 'edge', edge: 'edge' }
+    const back = FIXED[name.toLowerCase()]
+    if (back && settings.apps.hidden.includes(back)) {
+      settings.apps.hidden = settings.apps.hidden.filter((h) => h !== back)
+      saveSettings()
+      resetAppsCache()
+      return { ok: true }
+    }
+    const entry = findApp(name)
+    if (!entry) return { ok: false, error: `No encuentro «${name}» en el menú Inicio. Elija uno de la lista.` }
+    const fixedId = FIXED[entry.name.toLowerCase()]
+    if (fixedId && settings.apps.hidden.includes(fixedId)) settings.apps.hidden = settings.apps.hidden.filter((h) => h !== fixedId)
+    else if (!settings.apps.added.some((a) => a.toLowerCase() === entry.name.toLowerCase())) settings.apps.added.push(entry.name)
+    saveSettings()
+    resetAppsCache()
+    return { ok: true }
+  })
+  ipcMain.handle('apps:remove', (_e, raw: unknown) => {
+    const id = z.string().max(90).parse(raw)
+    if (id.startsWith('+')) settings.apps.added = settings.apps.added.filter((a) => a !== id.slice(1))
+    else if (!settings.apps.hidden.includes(id)) settings.apps.hidden.push(id)
+    saveSettings()
+    resetAppsCache()
+    return true
+  })
+  ipcMain.handle('quick:get', () => settings.quick)
+  ipcMain.handle('quick:set', (_e, raw: unknown) => {
+    settings.quick = z.array(QuickSchema).max(12).parse(raw)
+    saveSettings()
+    return settings.quick
+  })
+  ipcMain.handle('tasks:list', () => tasks.all())
+  ipcMain.handle('task:stop', (_e, id: unknown) => tasks.requestStop(z.string().max(80).parse(id)))
   ipcMain.handle('log:recent', () => log?.recent(50) ?? [])
   ipcMain.handle('brain:status', () => brainStatus())
 
@@ -196,7 +243,8 @@ app.whenReady().then(() => {
         const uses = plan.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
         const actions = uses ? plan.actions.filter((a) => a.kind !== 'find') : plan.actions
         try {
-          const cmd = await commands.runMany(actions, intro ? [intro] : [])
+          const asked = [...history].reverse().find((m) => m.role === 'user')?.content ?? ''
+          const cmd = await commands.runMany(actions, intro ? [intro] : [], asked)
           return { ...r, text: plan.say, provider: id, cmd }
         } catch (e) {
           return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
@@ -322,17 +370,19 @@ app.whenReady().then(() => {
       if (!settings.approved.includes(k)) settings.approved.push(k)
       saveSettings()
     },
-    ownPids: () => app.getAppMetrics().map((m) => m.pid)
+    ownPids: () => app.getAppMetrics().map((m) => m.pid),
+    tasks
   })
-  ipcMain.handle('cmd:run', async (_e, textRaw: unknown) => {
+  ipcMain.handle('cmd:run', async (_e, textRaw: unknown, titleRaw: unknown) => {
     const text = z.string().max(500).parse(textRaw)
+    const title = z.string().max(60).optional().parse(titleRaw ?? undefined)
     const many = parseCompound(text)
     const cmd = many ? null : parseCommand(text)
     if (!many && !cmd) return { handled: false }
     // «abre X» con un X que no es ningún programa: mejor que lo entienda el cerebro (p. ej. «abre notas y…»)
     if ([...(many ?? []), ...(cmd ? [cmd] : [])].some((c) => c.kind === 'open' && !findApp(c.app))) return { handled: false }
     try {
-      return many ? await commands.runMany(many) : await commands.run(cmd!)
+      return await commands.runMany(many ?? [cmd!], [], title ?? text)
     } catch (e) {
       return { handled: true, ok: false, say: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200) }
     }

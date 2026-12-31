@@ -31,7 +31,7 @@ try {
   check(await page.isVisible('.voicep >> text=Necesita la clave de Groq'), 'sin clave de Groq el oído avisa')
   check(await page.isChecked('.voicep >> text=Mostrar esfera y tinte >> input'), 'esfera y tinte activados por defecto')
   if (process.env.SION_SHOT) await page.screenshot({ path: process.env.SION_SHOT.replace(/\.png$/, '-ajustes.png'), fullPage: true })
-  await page.click('.tabs >> text=Centro de mando')
+  await page.click('.tabs button[title="Centro de mando"]')
   await page.waitForSelector('button.hold')
   check(await page.isVisible('button.hold'), 'botón «Mantener para hablar»')
 } catch (e) {

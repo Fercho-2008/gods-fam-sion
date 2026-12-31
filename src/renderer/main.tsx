@@ -1,12 +1,26 @@
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { BrainStatus, CapState, SionApi, Turn, VoiceInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, QuickAction, SionApi, TaskState, Turn, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
 import { Overlay } from './overlay'
 import { WakeListener } from './wake'
 import { stripWake } from '../shared/wake'
+import { KEY_GUIDE, type ProviderId } from '../shared/brains'
+import { CORE_TEXT, coreActivity, coreState, type CoreInput, type CoreState } from '../shared/core'
+import { startOrb } from './orb'
+import { Icon, type IconName } from './ui/icons'
+import { useVisiblePoll } from './ui/hooks'
+import { ActivityPanel, HealthPanel, QuickPanel, TaskPanel } from './ui/panels'
+import { AppsPage, HistoryPage, PendingPage, QuickEditor, TasksPage } from './ui/pages'
+import './app.css'
+
+declare global {
+  interface Window {
+    sion: SionApi
+  }
+}
 
 const levelNow = () => level.v
 /** Lo que S.I.O.N. está diciendo (se enseña junto a la esfera si el ajuste lo permite). */
@@ -16,6 +30,26 @@ const cap = { economy: false }
 window.sion.onCap((s) => {
   cap.economy = s.economy
 })
+
+type Tab = 'centro' | 'apps' | 'tareas' | 'study' | 'habilidades' | 'memoria' | 'historial' | 'ajustes'
+const NAV: { id: Tab; label: string; icon: IconName; soon?: boolean }[] = [
+  { id: 'centro', label: 'Centro de mando', icon: 'centro' },
+  { id: 'apps', label: 'Aplicaciones', icon: 'apps' },
+  { id: 'tareas', label: 'Tareas', icon: 'tareas' },
+  { id: 'historial', label: 'Historial', icon: 'historial' },
+  { id: 'study', label: 'SION Study', icon: 'study', soon: true },
+  { id: 'habilidades', label: 'Habilidades', icon: 'habilidades', soon: true },
+  { id: 'memoria', label: 'Memoria', icon: 'memoria', soon: true },
+  { id: 'ajustes', label: 'Ajustes', icon: 'ajustes' }
+]
+
+interface Msg extends Turn {
+  meta?: string
+  error?: boolean
+  suggest?: ProviderId | null
+  /** pregunta del guardián pendiente (cerrar un programa la primera vez…) */
+  confirm?: string
+}
 
 /** Consumo de S.I.O.N. en este momento (media de 30 s), con el tope del 10 %. */
 function CapPanel() {
@@ -91,28 +125,8 @@ function OrbPanel({ orb, onOrb }: { orb: OrbSettings | null; onOrb: (o: OrbSetti
     </section>
   )
 }
-import { KEY_GUIDE, type ProviderId } from '../shared/brains'
-import { startOrb } from './orb'
-import './app.css'
 
-declare global {
-  interface Window {
-    sion: SionApi
-  }
-}
-
-type Tab = 'centro' | 'ajustes'
-interface Msg extends Turn {
-  meta?: string
-  error?: boolean
-  suggest?: ProviderId | null
-  /** pregunta del guardián pendiente (cerrar un programa la primera vez…) */
-  confirm?: string
-}
-
-const MODE_TEXT: Record<Mode, string> = { idle: 'EN LÍNEA', listening: 'ESCUCHANDO', transcribing: 'ENTENDIENDO', thinking: 'PENSANDO', speaking: 'HABLANDO' }
-
-/** Barras de sonido: se mueven con la voz de S.I.O.N. o con el micrófono. */
+/** Barras de sonido: se mueven con la voz de S.I.O.N. o con el micrófono; en silencio no se redibujan. */
 function Wave() {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -126,9 +140,8 @@ function Wave() {
       smooth += (level.v - smooth) * 0.35
       const cv = ref.current!
       const x = cv.getContext('2d')!
-      const w = cv.clientWidth, h = cv.clientHeight, n = Math.max(24, Math.floor(w / 5))
+      const w = cv.clientWidth, h = cv.clientHeight, n = Math.max(24, Math.floor(w / 6))
       const resized = cv.width !== w || cv.height !== h
-      // en silencio las barras están quietas: no se vuelve a dibujar lo mismo (tope del 10 %)
       if (!resized && smooth < 0.003 && prev < 0.003) return
       if (resized) {
         cv.width = w
@@ -138,8 +151,8 @@ function Wave() {
       for (let i = 0; i < n; i++) {
         const v = Math.abs(Math.sin(i * 0.45 + t * 7) * Math.sin(i * 0.11 - t * 3)) * smooth * (1 - Math.abs(i / n - 0.5) * 1.2)
         const bh = 2 + v * (h - 2)
-        x.globalAlpha = 0.35 + v * 0.65
-        x.fillRect((i * w) / n, (h - bh) / 2, Math.max(1, w / n - 2), bh)
+        x.globalAlpha = 0.3 + v * 0.7
+        x.fillRect((i * w) / n, (h - bh) / 2, Math.max(1, w / n - 3), bh)
       }
     }
     raf = requestAnimationFrame(draw)
@@ -154,51 +167,85 @@ function Clock() {
     const t = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(t)
   }, [])
+  const d = now.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   return (
     <div className="clock">
-      <span>{now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
-      <b>{now.toLocaleTimeString('es-ES')}</b>
+      <span>{d.charAt(0).toUpperCase() + d.slice(1)}</span>
+      <b className="num">{now.toLocaleTimeString('es-ES')}</b>
     </div>
   )
 }
 
-function Stage({ mode }: { mode: Mode }) {
+/** El núcleo: la esfera reacciona al estado real (dorada al pensar, ejecutar o esperar permiso; apagada sin conexión). */
+function Stage({ core, activity, mode }: { core: CoreState; activity: string; mode: Mode }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const thinking = mode === 'thinking' || mode === 'transcribing'
+  const st = useRef({ core, mode })
+  st.current = { core, mode }
   useEffect(() => {
     let t = 0
-    // reposo: respiración suave; pensando: pulsos; hablando/escuchando: el volumen real
     return startOrb(
       ref.current!,
       () => {
         t += 1 / 30
-        return 0.06 + level.v * 0.9 + (thinking ? Math.max(0, Math.sin(t * 5)) * 0.35 : Math.sin(t) * 0.02)
+        const c = st.current.core
+        const busy = c === 'pensando' || c === 'ejecutando'
+        return 0.05 + level.v * 0.9 + (busy ? Math.max(0, Math.sin(t * 5)) * 0.32 : c === 'autorizacion' ? Math.max(0, Math.sin(t * 2.2)) * 0.18 : Math.sin(t) * 0.015)
       },
-      () => thinking,
-      { active: () => thinking || mode !== 'idle' || level.v > 0.02, economy: () => cap.economy }
+      () => ['pensando', 'ejecutando', 'autorizacion'].includes(st.current.core),
+      {
+        active: () => st.current.core !== 'reposo' && st.current.core !== 'sin-conexion' || level.v > 0.02,
+        economy: () => cap.economy,
+        dim: () => st.current.core === 'sin-conexion'
+      }
     )
-  }, [thinking])
+  }, [])
   return (
-    <section className="p stage">
+    <section className={`stage core-${core}`}>
       <canvas ref={ref} />
       <div className="name">
         <b>S.I.O.N.</b>
         <span>GOD&apos;S FAM</span>
       </div>
-      <div className="online">
-        ESTADO <span className={mode === 'idle' ? 'ok' : 'gold'}>{MODE_TEXT[mode]}</span>
+      {core !== 'reposo' && (
+      <div className="corebox">
+        <div className={`corepill ${core}`} role="status">
+          <i />
+          {CORE_TEXT[core]}
+        </div>
+        <p className="doing">{activity}</p>
       </div>
+      )}
       <div className="acro">
         <b>S</b>ervicio <b>I</b>nteligente de <b>O</b>peraciones y <b>N</b>ecesidades
       </div>
+      {mode === 'speaking' && <span className="sr">S.I.O.N. está respondiendo</span>}
     </section>
   )
 }
 
-function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, onStatus }: { status: BrainStatus | null; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; wakeOn: boolean; mode: Mode; setMode: (m: Mode) => void; onOpenSettings: () => void; onStatus: (s: BrainStatus) => void }) {
+interface ChatProps {
+  status: BrainStatus | null
+  voice: VoiceInfo | null
+  onVoice: (v: VoiceInfo) => void
+  wakeOn: boolean
+  mode: Mode
+  setMode: (m: Mode) => void
+  onOpenSettings: () => void
+  onStatus: (s: BrainStatus) => void
+  onBrain: (r: { provider: ProviderId; ok: boolean }) => void
+  onError: () => void
+}
+
+/**
+ * Conversación y voz. Devuelve dos piezas: el historial (centro de mando) y la barra de abajo (en todas las
+ * secciones: se puede hablar con S.I.O.N. desde cualquier sitio).
+ */
+function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, onStatus, onBrain, onError }: ChatProps) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [preparing, setPreparing] = useState(false)
   const [text, setText] = useState('')
+  const [mics, setMics] = useState<number | null>(null)
+  const [big, setBig] = useState(false)
   const busy = mode === 'thinking' || mode === 'transcribing'
   const list = useRef<HTMLDivElement>(null)
   const ptt = useRef(new PushToTalk())
@@ -208,12 +255,23 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [msgs, busy])
+  // micrófonos conectados (sin pedir permiso ni abrir ninguno: solo se cuentan)
+  useEffect(() => {
+    const count = () => void navigator.mediaDevices?.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'communications').length))
+    count()
+    navigator.mediaDevices?.addEventListener('devicechange', count)
+    return () => navigator.mediaDevices?.removeEventListener('devicechange', count)
+  }, [])
+  const push = (m: Msg) => {
+    if (m.error) onError()
+    setMsgs((x) => [...x, m])
+  }
 
   async function say(text: string) {
     if (voice?.ready && voice.speak) {
       said.text = text
       setMode('speaking')
-      await speakText(text, (e) => setMsgs((m) => [...m, { role: 'assistant', content: e, error: true }]))
+      await speakText(text, (e) => push({ role: 'assistant', content: e, error: true }))
     }
     setMode('idle')
   }
@@ -224,10 +282,10 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     if (!r.handled) return
     // tras un «sí» puede quedar otro paso del plan que también pide permiso
     if ('confirm' in r) {
-      setMsgs((m) => [...m, { role: 'assistant', content: r.confirm.question, confirm: r.confirm.id, meta: 'en este PC · sin IA' }])
+      push({ role: 'assistant', content: r.confirm.question, confirm: r.confirm.id, meta: 'en este PC · sin IA' })
       return say(r.confirm.question)
     }
-    setMsgs((m) => [...m, { role: 'assistant', content: r.say, error: !r.ok, meta: 'en este PC · sin IA' }])
+    push({ role: 'assistant', content: r.say, error: !r.ok, meta: 'en este PC · sin IA' })
     await say(r.say)
   }
 
@@ -249,11 +307,14 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
         setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta: 'en este PC · sin IA' }])
         return say(c.confirm.question)
       }
+      if (!c.ok) onError()
       setMsgs([...history, { role: 'assistant', content: c.say, error: !c.ok, meta: 'en este PC · sin IA' }])
       return say(c.say)
     }
     // las respuestas de órdenes que fallaron SÍ cuentan (si no, el cerebro ve peticiones sin contestar y las repite)
     const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })))
+    if (r.ok) onBrain({ provider: r.provider, ok: true })
+    else if (status) onBrain({ provider: status.active, ok: false })
     const brainName = r.ok ? `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` : ''
     if (r.ok && r.cmd?.handled) {
       // el cerebro propuso acciones y el programa las ha hecho (o pide permiso para una)
@@ -263,6 +324,7 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
         setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta }])
         await say(c.confirm.question)
       } else {
+        if (!c.ok) onError()
         setMsgs([...history, { role: 'assistant', content: c.say, error: !c.ok, meta }])
         await say(c.say)
       }
@@ -274,18 +336,21 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
       if (voice?.ready && voice.speak) {
         said.text = r.text.replace(/\s+/g, ' ').slice(0, 600)
         setMode('speaking')
-        await speakText(r.text, (e) => setMsgs((m) => [...m, { role: 'assistant', content: e, error: true }]))
+        await speakText(r.text, (e) => push({ role: 'assistant', content: e, error: true }))
       }
-    } else setMsgs([...history, { role: 'assistant', content: r.error, error: true, suggest: r.suggest }])
+    } else {
+      onError()
+      setMsgs([...history, { role: 'assistant', content: r.error, error: true, suggest: r.suggest }])
+    }
     setMode('idle')
     void window.sion.brainStatus().then(onStatus)
   }
 
-  // ---- pulsar para hablar (botón o Ctrl+Espacio mantenido) ----
+  // ---- pulsar para hablar (botón o Ctrl+Espacio mantenido). El micrófono solo se abre mientras se pulsa. ----
   async function talkStart() {
     if (busy || ptt.current.recording) return
     if (!voice?.ears) {
-      setMsgs((m) => [...m, { role: 'assistant', content: 'Para oírle necesito la clave de Groq (el oído). Póngala en Ajustes.', error: true }])
+      push({ role: 'assistant', content: 'Para oírle necesito la clave de Groq (el oído). Póngala en Ajustes.', error: true })
       return
     }
     setMode('listening')
@@ -293,7 +358,7 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
       await ptt.current.start()
     } catch {
       setMode('idle')
-      setMsgs((m) => [...m, { role: 'assistant', content: 'No puedo abrir el micrófono. ¿Está conectado y permitido en Windows?', error: true }])
+      push({ role: 'assistant', content: 'No puedo abrir el micrófono. ¿Está conectado y permitido en Windows?', error: true })
     }
   }
   async function talkEnd() {
@@ -303,12 +368,12 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     const r = await window.sion.transcribe(rec.data, rec.mime)
     if (!r.ok) {
       setMode('idle')
-      setMsgs((m) => [...m, { role: 'assistant', content: r.error, error: true }])
+      push({ role: 'assistant', content: r.error, error: true })
       return
     }
     void send([...msgsRef.current, { role: 'user', content: r.text, meta: 'por voz' }])
   }
-  // ---- «Oye Sion» (escucha local; solo se envía la frase tras la llamada) ----
+  // ---- «Oye Sion» (escucha local; solo se envía la frase tras la llamada). Apagado salvo que el usuario lo encienda. ----
   const wake = useRef<WakeListener | null>(null)
   useEffect(() => {
     if (!wakeOn || !voice?.ears) return
@@ -324,12 +389,12 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
         const said = r.ok ? stripWake(r.text) : ''
         if (!said) {
           setMode('idle')
-          if (!r.ok) setMsgs((m) => [...m, { role: 'assistant', content: r.error, error: true }])
+          if (!r.ok) push({ role: 'assistant', content: r.error, error: true })
           return
         }
         void send([...msgsRef.current, { role: 'user', content: said, meta: '«Oye Sion»' }])
       },
-      onError: (msg) => setMsgs((m) => [...m, { role: 'assistant', content: msg, error: true }])
+      onError: (msg) => push({ role: 'assistant', content: msg, error: true })
     })
     wake.current = w
     void w.start()
@@ -342,6 +407,12 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     wake.current?.setBusy(mode !== 'idle' && mode !== 'listening')
   }, [mode])
 
+  useEffect(() => {
+    if (!big) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setBig(false)
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [big])
   const talkRef = useRef({ talkStart, talkEnd })
   talkRef.current = { talkStart, talkEnd }
   useEffect(() => {
@@ -370,6 +441,11 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     setText('')
     void send([...msgs, { role: 'user', content: t }])
   }
+  /** una orden que no viene del cuadro de texto (acción rápida, botón de una aplicación) */
+  function run(t: string) {
+    if (busy) return
+    void send([...msgsRef.current, { role: 'user', content: t, meta: 'acción rápida' }])
+  }
 
   async function switchTo(id: ProviderId) {
     onStatus(await window.sion.setActive(id))
@@ -378,11 +454,22 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
     if (history.at(-1)?.role === 'user') void send(history)
   }
 
-  return (
-    <section className="p chat">
+  const history = (
+    <section className={big ? 'p chat big' : 'p chat'}>
       <header className="ph">
-        <h2>Conversación</h2>
-        <span className="gold">{status ? (status.providers.find((p) => p.id === status.active)?.name ?? '') : ''}</span>
+        <h2>
+          <Icon name="nube" /> Conversación
+        </h2>
+        <div className="chatact">
+          {msgs.length > 0 && (
+            <button type="button" className="link" onClick={() => setMsgs([])}>
+              Vaciar
+            </button>
+          )}
+          <button type="button" className="link" aria-pressed={big} onClick={() => setBig((b) => !b)}>
+            {big ? 'Hacer pequeño' : 'Abrir en grande'}
+          </button>
+        </div>
       </header>
       <div className="msgs" ref={list}>
         {!anyKey && (
@@ -437,26 +524,49 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
           )}
         </div>
       )}
-      <div className="talk">
+    </section>
+  )
+
+  const muted = !!voice && !voice.speak
+  const bar = (
+    <div className="talkbar">
+      <button
+        type="button"
+        className={mode === 'listening' ? 'hold on' : 'hold'}
+        disabled={busy}
+        aria-label={mode === 'listening' ? 'Escuchando: suelte para enviar' : 'Mantener pulsado para hablar'}
+        title="Mantener pulsado para hablar (o Ctrl+Espacio)"
+        onPointerDown={() => void talkStart()}
+        onPointerUp={() => void talkEnd()}
+        onPointerLeave={() => ptt.current.recording && void talkEnd()}
+      >
+        <Icon name="mic" size={26} />
+      </button>
+      <div className={`talkline ${mode}`}>
+        <Wave />
+        <span className="tl">
+          {mode === 'listening' ? 'Escuchando… suelte para enviar' : mode === 'transcribing' ? 'Entendiendo…' : mode === 'thinking' ? 'Pensando…' : mode === 'speaking' ? 'Respondiendo' : 'Mantener para hablar con Sion'}
+        </span>
+        <small className="dev">
+          {mics === null ? '' : mics > 0 ? `Micrófono: ${mics === 1 ? 'conectado' : `${mics} conectados`}` : 'Sin micrófono'}
+          {wakeOn ? ' · «Oye Sion» activo' : ''}
+        </small>
+      </div>
+      {mode === 'speaking' ? (
+        <button type="button" className="mute" onClick={() => stopSpeaking()}>
+          <Icon name="stop" size={16} /> Callar
+        </button>
+      ) : (
         <button
           type="button"
-          className={mode === 'listening' ? 'hold on' : 'hold'}
-          disabled={busy}
-          onPointerDown={() => void talkStart()}
-          onPointerUp={() => void talkEnd()}
-          onPointerLeave={() => ptt.current.recording && void talkEnd()}
+          className={`mute${muted ? ' on' : ''}`}
+          disabled={!voice}
+          aria-pressed={muted}
+          onClick={() => voice && void window.sion.setSpeak(muted).then((speak) => onVoice({ ...voice, speak }))}
         >
-          {mode === 'listening' ? 'Escuchando… suelte para enviar' : 'Mantener para hablar'}
+          <Icon name={muted ? 'mudo' : 'voz'} size={16} /> {muted ? 'Voz apagada' : 'Silenciar'}
         </button>
-        <Wave />
-        {mode === 'speaking' ? (
-          <button type="button" className="quiet" onClick={() => stopSpeaking()}>
-            Callar
-          </button>
-        ) : (
-          <span className="hint">o Ctrl+Espacio</span>
-        )}
-      </div>
+      )}
       <form
         className="composer"
         onSubmit={(e) => {
@@ -466,8 +576,9 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
       >
         <textarea
           value={text}
-          placeholder="Escriba a S.I.O.N.… (Intro para enviar)"
-          rows={2}
+          placeholder="Escriba su petición…"
+          aria-label="Escriba su petición a S.I.O.N."
+          rows={1}
           maxLength={4000}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -477,12 +588,13 @@ function Chat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, o
             }
           }}
         />
-        <button type="submit" disabled={busy || !text.trim()}>
-          Enviar
+        <button type="submit" disabled={busy || !text.trim()} aria-label="Enviar">
+          <Icon name="enviar" size={18} />
         </button>
       </form>
-    </section>
+    </div>
   )
+  return { history, bar, run }
 }
 
 function ProviderCard({ p, active, onStatus }: { p: BrainStatus['providers'][number]; active: boolean; onStatus: (s: BrainStatus) => void }) {
@@ -512,7 +624,7 @@ function ProviderCard({ p, active, onStatus }: { p: BrainStatus['providers'][num
       </div>
       <div className="prow">
         <span>Peticiones hoy</span>
-        <b>{p.today}</b>
+        <b className="num">{p.today}</b>
       </div>
       <div className="prow">
         <span>Le quedan hoy</span>
@@ -593,7 +705,7 @@ function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: 
       <div className="vrow">
         <div>
           <b>Oído</b>
-          <p>Mantenga pulsado «Mantener para hablar» (o Ctrl+Espacio) mientras habla. Solo se graba mientras pulsa y el audio se envía a Whisper de Groq para pasarlo a texto.</p>
+          <p>Mantenga pulsado el botón del micrófono (o Ctrl+Espacio) mientras habla. Solo se graba mientras pulsa y el audio se envía a Whisper de Groq para pasarlo a texto.</p>
         </div>
         <div className="vact">{voice.ears ? <span className="ok">Listo (usa su clave de Groq)</span> : <span className="dim">Necesita la clave de Groq</span>}</div>
       </div>
@@ -601,14 +713,14 @@ function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: 
   )
 }
 
-function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void; wake: { enabled: boolean; model: boolean } | null; onWake: (w: { enabled: boolean; model: boolean }) => void }) {
+function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, quick, onQuick, version }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void; wake: { enabled: boolean; model: boolean } | null; onWake: (w: { enabled: boolean; model: boolean }) => void; quick: QuickAction[]; onQuick: (q: QuickAction[]) => void; version: string }) {
   if (!status) return null
   return (
-    <div className="settings">
+    <div className="settings page">
       <section className="p intro">
         <h2>Cerebros gratuitos</h2>
         <p>
-          S.I.O.N. piensa con cerebros online gratuitos. Las claves se comprueban antes de guardarse y se guardan <b>cifradas con la protección de Windows</b>: solo su usuario en este
+          S.I.O.N. piensa con cerebros online gratuitos, en este orden: NVIDIA, Groq y Gemini. Las claves se comprueban antes de guardarse y se guardan <b>cifradas con la protección de Windows</b>: solo su usuario en este
           ordenador puede leerlas. Coste 0 €: si un cerebro agota su cuota, S.I.O.N. le preguntará antes de usar otro.
         </p>
       </section>
@@ -620,7 +732,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }
       <section className="p guide">
         <header className="ph">
           <h2>Cómo sacar las claves, paso a paso</h2>
-          <span className="dim">Con una basta para empezar. Empiece por Groq: es la más fácil.</span>
+          <span className="dim">Con una basta para empezar.</span>
         </header>
         <div className="gcols">
           {status.providers.map((p) => KEY_GUIDE.find((g) => g.id === p.id)!).map((g) => (
@@ -650,6 +762,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }
           </li>
         </ul>
       </section>
+      <QuickEditor quick={quick} onSave={onQuick} />
       <VoicePanel voice={voice} onVoice={onVoice} />
       {wake && (
         <section className="p voicep">
@@ -676,6 +789,25 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }
       )}
       <OrbPanel orb={orb} onOrb={onOrb} />
       <CapPanel />
+      <footer className="credits">
+        <img src="./logo-godsfam.png" alt="" />
+        <span>
+          Parte de <b>GOD&apos;S FAM</b> · versión <span className="num">{version}</span>
+        </span>
+      </footer>
+    </div>
+  )
+}
+
+/** Estado de una conexión en la barra superior. */
+function Chip({ state, label, sub, title }: { state: 'ok' | 'warn' | 'off'; label: string; sub: string; title?: string }) {
+  return (
+    <div className={`chip ${state}`} title={title}>
+      <i />
+      <div>
+        <b>{label}</b>
+        <span>{sub}</span>
+      </div>
     </div>
   )
 }
@@ -683,6 +815,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake }
 function App() {
   const [tab, setTab] = useState<Tab>('centro')
   const [version, setVersion] = useState('')
+  const [userName, setUserName] = useState('')
   const [status, setStatus] = useState<BrainStatus | null>(null)
   const [mode, setMode] = useState<Mode>('idle')
   const [voice, setVoice] = useState<VoiceInfo | null>(null)
@@ -690,18 +823,47 @@ function App() {
   const [focused, setFocused] = useState(document.hasFocus())
   const [orbLabel, setOrbLabel] = useState('')
   const [wakeSt, setWakeSt] = useState<{ enabled: boolean; model: boolean } | null>(null)
+  const [online, setOnline] = useState(navigator.onLine)
+  const [tasks, setTasks] = useState<TaskState[]>([])
+  const [apps, setApps] = useState<AppStatus[]>([])
+  const [quick, setQuick] = useState<QuickAction[]>([])
+  const [brain, setBrain] = useState<{ provider: ProviderId; ok: boolean } | null>(null)
+  const [errorAt, setErrorAt] = useState(0)
+  const [, rerender] = useState(0)
   useEffect(() => {
     void window.sion.orbSettings().then(setOrb)
     void window.sion.wakeStatus().then(setWakeSt)
+    void window.sion.tasks().then(setTasks)
+    void window.sion.quick().then(setQuick)
+    const off = window.sion.onTask((t) => setTasks((l) => [t, ...l.filter((x) => x.id !== t.id)].slice(0, 30)))
     const f = () => setFocused(true)
     const b = () => setFocused(false)
+    const on = () => setOnline(true)
+    const no = () => setOnline(false)
     window.addEventListener('focus', f)
     window.addEventListener('blur', b)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', no)
     return () => {
+      off()
       window.removeEventListener('focus', f)
       window.removeEventListener('blur', b)
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', no)
     }
   }, [])
+  // programas: solo mientras se ven (centro de mando o Aplicaciones)
+  useVisiblePoll(() => (tab === 'centro' || tab === 'apps' ? window.sion.appsStatus().then(setApps) : null), 15_000)
+  useEffect(() => {
+    if (tab === 'centro' || tab === 'apps') void window.sion.appsStatus().then(setApps)
+  }, [tab])
+  // el estado «Error» dura 6 s: se vuelve a pintar una vez cuando caduca
+  useEffect(() => {
+    if (!errorAt) return
+    const t = setTimeout(() => rerender((n) => n + 1), 6100)
+    return () => clearTimeout(t)
+  }, [errorAt])
+
   // estado para la esfera flotante: al cambiar de modo y, mientras está activa, el volumen ~15 veces/s
   const modeRef = useRef(mode)
   modeRef.current = mode
@@ -715,7 +877,10 @@ function App() {
     return () => clearInterval(t)
   }, [mode])
   useEffect(() => {
-    void window.sion.info().then((i) => setVersion(i.version))
+    void window.sion.info().then((i) => {
+      setVersion(i.version)
+      setUserName(i.userName)
+    })
     void window.sion.brainStatus().then(setStatus)
     void window.sion.voiceStatus().then(setVoice)
   }, [])
@@ -723,50 +888,129 @@ function App() {
   useEffect(() => {
     if (status) void window.sion.voiceStatus().then(setVoice)
   }, [status?.providers.map((p) => p.hint).join()])
+
+  const wakeOn = !!wakeSt?.enabled && !!wakeSt.model
+  const chat = useChat({ status, voice, onVoice: setVoice, wakeOn, mode, setMode, onOpenSettings: () => setTab('ajustes'), onStatus: setStatus, onBrain: setBrain, onError: () => setErrorAt(Date.now()) })
+  const live = tasks.find((t) => t.status === 'running' || t.status === 'waiting') ?? null
+  const shown = live ?? tasks[0] ?? null
+  const ci: CoreInput = { mode, task: live, online, errorAt, now: Date.now() }
+  const core = coreState(ci)
+  const activity = coreActivity(core, ci, wakeOn)
+  const busy = mode === 'thinking' || mode === 'transcribing' || !!live
+
+  // cerebro en la barra superior: «Conectado» solo tras una respuesta correcta; sin clave o con fallo, se dice
+  const active = status?.providers.find((p) => p.id === status.active)
+  const brainChip: { state: 'ok' | 'warn' | 'off'; sub: string } = !active
+    ? { state: 'off', sub: 'Comprobando…' }
+    : !active.hint
+      ? { state: 'off', sub: 'Sin clave' }
+      : !online
+        ? { state: 'off', sub: 'Sin Internet' }
+        : brain?.provider === active.id
+          ? brain.ok
+            ? { state: 'ok', sub: 'Conectado' }
+            : { state: 'warn', sub: 'Falló la última vez' }
+          : { state: 'ok', sub: 'Clave lista' }
+
+  let page: ReactNode = null
+  if (tab === 'apps') page = <AppsPage apps={apps} onRun={chat.run} busy={busy} onChanged={() => void window.sion.appsStatus().then(setApps)} />
+  else if (tab === 'tareas') page = <TasksPage tasks={tasks} />
+  else if (tab === 'historial') page = <HistoryPage />
+  else if (tab === 'study')
+    page = (
+      <PendingPage
+        icon="study"
+        title="SION Study"
+        what={['Elegir un programa y estudiarlo por fases', 'Ver qué funciones están documentadas, observadas, probadas y verificadas', 'Consultar las pruebas, errores y limitaciones', 'Reanudar un estudio a medias']}
+        needs="Necesita una forma segura de explorar programas y guardar lo aprendido. Se hará en una fase posterior; hasta entonces no se simula ningún aprendizaje."
+      />
+    )
+  else if (tab === 'habilidades')
+    page = (
+      <PendingPage
+        icon="habilidades"
+        title="Habilidades"
+        what={['Ver las habilidades que S.I.O.N. tiene y cuáles ha aprendido', 'Crear procedimientos propios de varios pasos', 'Activar o desactivar cada una']}
+        needs="Hoy sus habilidades son las órdenes del catálogo (programas, archivos, ver, Windows). Esta sección llegará con SION Study."
+      />
+    )
+  else if (tab === 'memoria')
+    page = (
+      <PendingPage
+        icon="memoria"
+        title="Memoria y contexto"
+        what={['Proyecto activo y preferencias', 'Decisiones recientes que deba recordar', 'Borrar o corregir lo que recuerde']}
+        needs="La memoria básica está prevista en la fase 1 (después del diseño). Hoy S.I.O.N. solo recuerda la conversación abierta."
+      />
+    )
+  else if (tab === 'ajustes')
+    page = <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} wake={wakeSt} onWake={setWakeSt} quick={quick} onQuick={setQuick} version={version} />
+
   return (
     <div className="app">
       <header className="top">
         <div className="brand">
           <img src="./logo-sion.png" alt="" />
           <div>
+            <small>GOD&apos;S FAM</small>
             <b>S.I.O.N.</b>
-            <span className="by">
-              by <b>Feray Asanov</b>
-            </span>
+            <span className="slogan">One family. One purpose. One worship.</span>
           </div>
         </div>
-        <Clock />
-        <nav className="tabs">
-          <button
-            className={tab === 'centro' ? 'on' : ''}
-            onClick={() => {
-              setTab('centro')
-              void window.sion.voiceStatus().then(setVoice)
-            }}
-          >
-            Centro de mando
-          </button>
-          <button className={tab === 'ajustes' ? 'on' : ''} onClick={() => setTab('ajustes')}>
-            Ajustes
-          </button>
+        <nav className="tabs" aria-label="Secciones">
+          {NAV.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              className={tab === n.id ? 'on' : ''}
+              aria-current={tab === n.id ? 'page' : undefined}
+              title={n.soon ? n.label + ' (pendiente)' : n.label}
+              onClick={() => {
+                setTab(n.id)
+                if (n.id === 'centro') void window.sion.voiceStatus().then(setVoice)
+              }}
+            >
+              <Icon name={n.icon} size={17} />
+              <span>{n.label}</span>
+              {n.soon && <em>pronto</em>}
+            </button>
+          ))}
         </nav>
-        <span className="ver">versión {version}</span>
+        <div className="status">
+          <Chip state={brainChip.state} label={active?.name ?? 'Cerebro'} sub={brainChip.sub} title="Cerebro en uso (orden: NVIDIA, Groq, Gemini)" />
+          <Chip state={online ? 'ok' : 'off'} label="Internet" sub={online ? 'Conectado' : 'Sin conexión'} />
+          <Clock />
+          <button type="button" className="profile" title={`${userName || 'Usuario'} · Ajustes`} aria-label="Perfil y ajustes" onClick={() => setTab('ajustes')}>
+            {(userName || 'S').charAt(0).toUpperCase()}
+          </button>
+        </div>
       </header>
-      {/* el centro de mando sigue vivo en otras pestañas: la conversación y Ctrl+Espacio funcionan en todas */}
-      <main className="centro" hidden={tab !== 'centro'}>
-        {tab === 'centro' && <Stage mode={mode} />}
-        <Chat status={status} voice={voice} onVoice={setVoice} wakeOn={!!wakeSt?.enabled && !!wakeSt.model} mode={mode} setMode={setMode} onOpenSettings={() => setTab('ajustes')} onStatus={setStatus} />
-      </main>
-      {tab === 'ajustes' && <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} wake={wakeSt} onWake={setWakeSt} />}
+      {/* la conversación vive en App: la barra de abajo y Ctrl+Espacio funcionan en todas las secciones.
+          Los paneles solo existen mientras se ven (no miden nada en otras secciones). */}
+      {tab === 'centro' ? (
+        <main className="centro">
+          <div className="col-left">
+            <HealthPanel apps={apps} onAdd={() => setTab('apps')} />
+          </div>
+          <Stage core={core} activity={activity} mode={mode} />
+          <div className="col-right">
+            <TaskPanel task={shown} />
+            <QuickPanel quick={quick} busy={busy} onRun={chat.run} onEdit={() => setTab('ajustes')} />
+          </div>
+          <div className="row-bottom">
+            {chat.history}
+            <ActivityPanel tick={tasks.length + (shown?.endedAt ?? 0)} />
+          </div>
+        </main>
+      ) : (
+        <main className="pagewrap">{page}</main>
+      )}
+      {chat.bar}
+      <span className="by">
+        by <b>Feray Asanov</b> · <span className="ver">versión {version}</span>
+      </span>
       {/* con la ventana delante, la esfera sale aquí; si no, la saca la ventana flotante encima de todo */}
       {orb?.show && focused && <Overlay mode={mode} text={orb.showText ? orbLabel : ''} textSize={orb.textSize} tint={orb.tint} size={orb.size} level={levelNow} noOrb={tab === 'centro'} />}
-      <footer className="foot">
-        <img src="./logo-godsfam.png" alt="" />
-        <div>
-          <small>PARTE DE</small>
-          <b>GOD&apos;S FAM</b>
-        </div>
-      </footer>
     </div>
   )
 }

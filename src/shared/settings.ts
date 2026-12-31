@@ -3,6 +3,15 @@ import { DEFAULT_ORDER } from './brains'
 
 const Provider = z.enum(['nvidia', 'gemini', 'groq'])
 
+export const QuickSchema = z.object({ label: z.string().trim().min(1).max(30), text: z.string().trim().min(2).max(200) })
+export type QuickAction = z.infer<typeof QuickSchema>
+export const DEFAULT_QUICK: QuickAction[] = [
+  { label: 'Preparar culto', text: "abre GOD'S FAM y abre OBS" },
+  { label: 'Estado del PC', text: 'cuánto espacio libre tengo en el disco y cuánta memoria libre tengo' },
+  { label: 'Mirar la pantalla', text: '¿qué hay en mi pantalla?' },
+  { label: 'Mis notas', text: 'abre mis notas' }
+]
+
 /** Ajustes de S.I.O.N. (en %APPDATA%\GodsFamSion\settings.json). Todo campo nuevo con valor por defecto. */
 export const SettingsSchema = z.object({
   userName: z.string().max(40).default('Señor'),
@@ -31,6 +40,13 @@ export const SettingsSchema = z.object({
       textSize: z.number().int().min(11).max(26).default(15)
     })
     .prefault({}),
+  /**
+   * Acciones rápidas del centro de mando: cada una es una orden en palabras, que sigue el MISMO camino que si la
+   * escribiera el usuario (órdenes del PC, guardián, permisos). Personalizables en Ajustes.
+   */
+  quick: z.array(QuickSchema).max(12).default(DEFAULT_QUICK),
+  /** Programas del centro de mando: los que añade el usuario (por su nombre en el menú Inicio) y los fijos que ha quitado. */
+  apps: z.object({ added: z.array(z.string().trim().min(1).max(80)).max(40).default([]), hidden: z.array(z.string().max(40)).max(40).default([]) }).prefault({}),
   /** Peticiones gastadas hoy por proveedor: { día: 'AAAA-MM-DD', n: { nvidia: 3 } } */
   usage: z.object({ day: z.string().default(''), n: z.record(z.string(), z.number()).default({}) }).prefault({})
 })
