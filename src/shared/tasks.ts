@@ -51,6 +51,8 @@ export function stepLabel(c: Command): string {
     case 'lock': return 'Bloquear el ordenador'
     case 'research': return `Buscar en Internet: ${q(c.query)}`
     case 'ui': return `${cap(c.app)}: ${c.goal}`
+    case 'whatsapp': return `WhatsApp a ${cap(c.to)}`
+    case 'waContact': return `Guardar el número de ${cap(c.name)}`
     case 'obs': return ({ scene: `OBS: escena ${q(c.name ?? '')}`, scenes: 'OBS: decir las escenas', status: 'Mirar OBS', record: c.on === false ? 'OBS: parar la grabación' : 'OBS: grabar', stream: c.on === false ? 'OBS: parar el directo' : 'OBS: emitir en directo', mute: c.on === false ? `OBS: devolver el sonido a ${q(c.name ?? 'el micro')}` : `OBS: silenciar ${q(c.name ?? 'el micro')}`, vcam: c.on === false ? 'OBS: apagar la cámara virtual' : 'OBS: encender la cámara virtual' } as const)[c.op]
   }
 }

@@ -239,4 +239,71 @@ public static class SionUia {
       return "falló: " + ex.Message;
     }
   }
+
+  /**
+   * Busca, en TODA la página (sin el límite de 320 de Snapshot: una web como WhatsApp tiene miles de elementos), el primer
+   * elemento cuyo nombre empiece por alguno de `names` (separados por «|», sin distinguir mayúsculas) y, si `type` no va vacío,
+   * de ese tipo. Reintenta hasta `ms` milisegundos (la página puede estar cargando). Devuelve el nombre encontrado o "".
+   */
+  static AutomationElement Seek(long hv, string names, string type, int ms, out string found) {
+    found = "";
+    var want = (names ?? "").Split('|');
+    var sw = Stopwatch.StartNew();
+    do {
+      foreach (var root in Roots(hv)) {
+        var w = TreeWalker.ControlViewWalker;
+        var stack = new Stack<AutomationElement>();
+        stack.Push(root);
+        int seen = 0;
+        while (stack.Count > 0 && seen < 20000 && sw.ElapsedMilliseconds < ms + 4000) {
+          var e = stack.Pop();
+          seen++;
+          try {
+            var c = e.Current;
+            var n = (c.Name ?? "").Trim();
+            if (n.Length > 0 && (string.IsNullOrEmpty(type) || TypeOf(e) == type)) {
+              foreach (var x in want) {
+                if (x.Length > 0 && n.StartsWith(x, StringComparison.OrdinalIgnoreCase)) { found = n; return e; }
+              }
+            }
+          } catch { }
+          var kids = new List<AutomationElement>();
+          try { var k = w.GetFirstChild(e); while (k != null && kids.Count < 500) { kids.Add(k); k = w.GetNextSibling(k); } } catch { }
+          for (int i = kids.Count - 1; i >= 0; i--) stack.Push(kids[i]);
+        }
+      }
+      if (sw.ElapsedMilliseconds >= ms) break;
+      System.Threading.Thread.Sleep(700);
+    } while (true);
+    return null;
+  }
+
+  /** ¿Hay en la ventana algún elemento con uno de esos nombres? Devuelve el nombre encontrado o "" (espera hasta ms). */
+  public static string Wait(long hv, string names, string type, int ms) {
+    string f;
+    Seek(hv, names, type, ms, out f);
+    return f;
+  }
+
+  /** Busca por nombre en toda la página y hace la acción (pulsar o escribir). «ok» o el motivo. */
+  public static string SeekAct(long hv, string names, string type, string act, string text, int ms) {
+    string f;
+    var e = Seek(hv, names, type, ms, out f);
+    if (e == null) return "no encuentro «" + names.Replace("|", "» ni «") + "»";
+    object o;
+    try {
+      if (!e.Current.IsEnabled) return "«" + f + "» está desactivado";
+      if (act == "click") {
+        if (e.TryGetCurrentPattern(InvokePattern.Pattern, out o)) return Invoke((InvokePattern)o);
+        return "«" + f + "» no se puede pulsar";
+      }
+      if (act == "type") {
+        if (e.TryGetCurrentPattern(ValuePattern.Pattern, out o) && !((ValuePattern)o).Current.IsReadOnly) { ((ValuePattern)o).SetValue(text ?? ""); return "ok"; }
+        return "en «" + f + "» no se puede escribir";
+      }
+      return "acción desconocida: " + act;
+    } catch (Exception ex) {
+      return "falló: " + ex.Message;
+    }
+  }
 }

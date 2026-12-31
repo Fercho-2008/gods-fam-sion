@@ -6,6 +6,8 @@
  * - Mismo método que GOD'S FAM (src/main/obs/link.ts de su repositorio): el WebSocket que ya trae Node, sin paquetes.
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { normName as norm, pickName } from '@shared/names'
+export { pickName }
 
 export const OBS_HOST = '127.0.0.1'
 export const OBS_DEFAULT_PORT = 4455
@@ -36,32 +38,6 @@ export class ObsError extends Error {
 export function obsAuth(password: string, salt: string, challenge: string): string {
   const secret = createHash('sha256').update(password + salt).digest('base64')
   return createHash('sha256').update(secret + challenge).digest('base64')
-}
-
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9ñ ]+/g, ' ')
-    .replace(/\b(la|el|de|del|escena|fuente)\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-/** La escena (o el audio) que el usuario quiere decir, aunque lo diga sin tildes o a medias. null = ninguna se parece. */
-export function pickName(query: string, names: string[]): string | null {
-  const q = norm(query)
-  if (!q) return null
-  const exact = names.find((n) => norm(n) === q)
-  if (exact) return exact
-  const starts = names.filter((n) => norm(n).startsWith(q))
-  if (starts.length === 1) return starts[0]
-  const has = names.filter((n) => norm(n).includes(q) || q.includes(norm(n)))
-  if (has.length === 1) return has[0]
-  // por palabras: la que comparte más palabras (y sin empate)
-  const words = q.split(' ')
-  const scored = names.map((n) => ({ n, s: words.filter((w) => w.length > 2 && norm(n).split(' ').some((x) => x.startsWith(w) || w.startsWith(x))).length })).sort((a, b) => b.s - a.s)
-  return scored[0]?.s && scored[0].s > (scored[1]?.s ?? 0) ? scored[0].n : null
 }
 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)

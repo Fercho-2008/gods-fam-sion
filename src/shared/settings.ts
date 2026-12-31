@@ -58,6 +58,8 @@ export const SettingsSchema = z.object({
   web: z.object({ browser: z.enum(['auto', 'brave', 'chrome', 'edge', 'firefox', 'opera']).default('auto') }).prefault({}),
   /** OBS por su servidor WebSocket (127.0.0.1). Apagado hasta que el usuario lo active. La contraseña va cifrada aparte (secreto «obs»). */
   obs: z.object({ enabled: z.boolean().default(false), port: z.number().int().min(1).max(65535).default(4455) }).prefault({}),
+  /** WhatsApp Web: contactos guardados SOLO en este ordenador y prefijo del país para los números de 9 cifras. */
+  whatsapp: z.object({ contacts: z.array(z.object({ name: z.string().trim().min(1).max(60), phone: z.string().regex(/^\d{8,15}$/) })).max(300).default([]), prefix: z.string().regex(/^\d{1,4}$/).default('34') }).prefault({}),
   apps: z.object({ added: z.array(z.string().trim().min(1).max(80)).max(40).default([]), hidden: z.array(z.string().max(40)).max(40).default([]) }).prefault({}),
   /** Peticiones gastadas hoy por proveedor: { día: 'AAAA-MM-DD', n: { nvidia: 3 } } */
   usage: z.object({ day: z.string().default(''), n: z.record(z.string(), z.number()).default({}) }).prefault({})

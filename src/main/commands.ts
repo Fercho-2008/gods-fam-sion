@@ -7,13 +7,14 @@ import { shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
 import { quipFor, type QuipMemory } from '@shared/humor'
-import { decide } from '@shared/guardian'
+import { ACTIONS, decide } from '@shared/guardian'
 import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
 import type { Pilot } from './pilot'
 import type { Obs } from './obs'
+import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
@@ -22,7 +23,7 @@ const quipMem: QuipMemory = { recent: [] }
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
 export type Guarded = (action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key?: string) => Promise<CmdReply>
-export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
+export type CmdReply = { handled: false; tried?: string } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
 
 interface Deps {
   notes: Notes
@@ -41,9 +42,16 @@ interface Deps {
   pilot?: Pilot
   /** OBS por su WebSocket (apagado salvo que el usuario lo active en Ajustes). */
   obs?: Obs
+  /** WhatsApp Web: contactos de este ordenador y el envío (solo tras la doble confirmación). */
+  whatsapp?: {
+    contacts(): WaContact[]
+    prefix(): string
+    saveContact(c: WaContact): void
+    send(to: { name: string; phone: string }, text: string): Promise<{ ok: boolean; say: string }>
+  }
 }
 
-type RunOut = { ok: boolean; say: string; confirm?: { id: string; question: string } }
+type RunOut = { ok: boolean; say: string; confirm?: { id: string; question: string; once?: boolean } }
 const pending = new Map<string, { run: () => Promise<RunOut>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[]; task?: { id: string; i: number } }>()
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -171,6 +179,43 @@ export function makeCommands(d: Deps) {
         }
         return guarded('obs.control', detail, '', async () => obs.run(cmd))
       }
+      case 'waContact': {
+        const wa = d.whatsapp
+        if (!wa) return { handled: true, ok: false, say: 'Todavía no sé usar WhatsApp en este ordenador.' }
+        const phone = normPhone(cmd.phone, wa.prefix())
+        if (!phone) return { handled: true, ok: false, say: `«${cmd.phone}» no parece un número de teléfono.` }
+        const name = cap(cmd.name.trim())
+        return guarded('whatsapp.contact', name, '', async () => {
+          wa.saveContact({ name, phone })
+          return { ok: true, say: `Guardado: ${name}, ${showPhone(phone, wa.prefix())}. Solo queda en este ordenador.` }
+        })
+      }
+      case 'whatsapp': {
+        const wa = d.whatsapp
+        if (!wa) return { handled: true, ok: false, say: 'Todavía no sé usar WhatsApp en este ordenador.' }
+        const to = resolveContact(cmd.to, wa.contacts(), wa.prefix())
+        if (!to)
+          return { handled: true, ok: false, say: `No tengo el número de «${cmd.to}». Dígame «el número de ${cap(cmd.to)} es …» o añádalo en Ajustes → WhatsApp, y se lo mando.` }
+        const text = cmd.text.trim()
+        if (!text) return { handled: true, ok: false, say: `¿Qué le digo a ${to.name}?` }
+        const v = decide({ action: 'whatsapp.send' }, { approved: new Set(d.approved()) })
+        if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
+        // DOBLE confirmación (decisión del usuario): 1.ª enseña a quién y el texto exacto; 2.ª «¿seguro?». Nunca se recuerda.
+        const detail = `WhatsApp a ${to.name} (${showPhone(to.phone, wa.prefix())}): ${text}`.slice(0, 300)
+        const id = randomUUID()
+        pending.set(id, {
+          run: async () => {
+            const id2 = randomUUID()
+            pending.set(id2, { run: () => wa.send(to, text), key: 'whatsapp.send', action: 'whatsapp.send', detail, at: Date.now() })
+            return { ok: true, say: '', confirm: { id: id2, once: true, question: `Segunda confirmación: ¿seguro que envío este WhatsApp a ${to.name}? Una vez enviado no se puede deshacer.` } }
+          },
+          key: 'whatsapp.send',
+          action: 'whatsapp.send',
+          detail,
+          at: Date.now()
+        })
+        return { handled: true, confirm: { id, once: true, question: `Voy a enviar por WhatsApp a ${to.name} (${showPhone(to.phone, wa.prefix())}) este mensaje: «${text}». ¿Lo envío?` } }
+      }
       case 'ui': {
         const pilot = d.pilot
         if (!pilot) return { handled: true, ok: false, say: 'Todavía no sé manejar programas por dentro en este ordenador.' }
@@ -208,14 +253,14 @@ export function makeCommands(d: Deps) {
               if (!send) return go(true)
               const id2 = randomUUID()
               pending.set(id2, { run: () => go(true), key: 'ui.send', action: 'ui.send', detail, at: Date.now() })
-              return { ok: true, say: '', confirm: { id: id2, question: `Segunda confirmación: ¿seguro que quiere que lo haga (${what} en ${name})? Después no se puede deshacer.` } }
+              return { ok: true, say: '', confirm: { id: id2, once: true, question: `Segunda confirmación: ¿seguro que quiere que lo haga (${what} en ${name})? Después no se puede deshacer.` } }
             },
             key: send ? 'ui.send' : 'ui.risky',
             action: send ? 'ui.send' : 'ui.risky',
             detail,
             at: Date.now()
           })
-          return { ok: false, say: first, confirm: { id, question: first } }
+          return { ok: false, say: first, confirm: { id, once: send || undefined, question: first } }
         }
         const out = await go(false)
         record('ui.control', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', out.ok ? 'ok' : 'error', out.say.slice(0, 200))
@@ -446,7 +491,7 @@ export function makeCommands(d: Deps) {
           if (task) p.task = { id: task.id, i: si }
         }
         if (task) tb?.step(task.id, si, 'waiting', r.confirm.question)
-        return { handled: true, confirm: { id: r.confirm.id, question: [...said, r.confirm.question].join(' ') } }
+        return { handled: true, confirm: { id: r.confirm.id, once: r.confirm.once, question: [...said, r.confirm.question].join(' ') } }
       }
       said.push(r.say)
       if (r.ok) lastOk = cmds[i]
@@ -479,7 +524,8 @@ export function makeCommands(d: Deps) {
       if (p.task) tb?.finish(p.task.id, 'stopped')
       return { handled: true, ok: true, say: p.then?.length ? 'De acuerdo, no lo hago, y dejo el resto.' : 'De acuerdo, no lo hago.' }
     }
-    if (remember) d.remember(p.key)
+    // lo de doble confirmación nunca se recuerda (enviar, borrar…)
+    if (remember && !['double', 'forbidden'].includes(ACTIONS[p.action]?.level ?? '')) d.remember(p.key)
     if (p.task) tb?.step(p.task.id, p.task.i, 'running')
     const r = await p.run()
     // doble confirmación: el «sí» lleva a la segunda pregunta

@@ -37,6 +37,10 @@ export type Command =
   | { kind: 'ui'; app: string; goal: string; confirmed?: boolean }
   /** OBS por su WebSocket: escenas, grabar, emitir, silenciar, cámara virtual, estado. */
   | { kind: 'obs'; op: ObsOp; name?: string; on?: boolean }
+  /** Enviar un WhatsApp (WhatsApp Web) a un contacto guardado o a un número. Siempre con doble confirmación. */
+  | { kind: 'whatsapp'; to: string; text: string }
+  /** Guardar el número de un contacto de WhatsApp (solo en este ordenador). */
+  | { kind: 'waContact'; name: string; phone: string }
 
 export const OBS_OPS = ['scene', 'scenes', 'status', 'record', 'stream', 'mute', 'vcam'] as const
 export type ObsOp = (typeof OBS_OPS)[number]
@@ -90,6 +94,7 @@ export const ACTION_CATALOG = [
   'GOD\'S FAM (el programa de proyección de la iglesia, en este PC): {"kind":"gf","text":"la orden en español, tal cual"} lo hace el asistente de GOD\'S FAM: proyectar versículos («proyecta Juan 3:16»), poner canciones de su biblioteca, pasar diapositivas, negro/blanco/logo, preparar el servicio, fondos, alertas, temporizadores, el CHECK («haz el check»: comprueba equipos, cámaras, vídeos y Biblias)… · {"kind":"gf","op":"status","text":"…"} contar qué hay en directo y en el servicio. Si habla de proyectar, la pantalla de la iglesia, diapositivas, el servicio o el culto, usa gf (no web ni media).',
   'Saber cosas de Internet: {"kind":"research","query":"la pregunta, con las palabras clave"} busca en Internet, lee las mejores páginas y contesta diciendo de dónde lo saca. Úsalo SIEMPRE que la respuesta dependa de datos actuales o que no sepas seguro (noticias, resultados, el tiempo, horarios, precios, fechas recientes, «quién es», versiones de programas, cómo se hace algo en un programa concreto). No inventes datos: búscalos.',
   'OBS (directo, por su servidor WebSocket): {"kind":"obs","op":"scene","name":"nombre de la escena como lo diga el usuario"} cambiar de escena · {"kind":"obs","op":"scenes"} decir qué escenas hay · {"kind":"obs","op":"status"} qué escena hay y si graba o emite · {"kind":"obs","op":"record|stream|vcam","on":true|false} grabar, emitir en directo o la cámara virtual · {"kind":"obs","op":"mute","name":"micro|escritorio|nombre del audio","on":true (silenciar)|false (que vuelva a sonar)}. Para OBS usa SIEMPRE obs, nunca ui ni gf.',
+  'WhatsApp (WhatsApp Web en su navegador): {"kind":"whatsapp","to":"nombre del contacto o número","text":"el mensaje exacto, bien escrito, en nombre del usuario"} envía UN mensaje a UNA persona; el programa le enseña el texto y pide doble confirmación antes de enviarlo (no lo pidas tú). Si no sabes qué decir, pregunta, sin acción. · {"kind":"waContact","name":"…","phone":"…"} guardar el número de un contacto cuando el usuario lo dice. Nunca envíes a varios a la vez ni repitas un envío.',
   'Cualquier programa: {"kind":"ui","app":"<programa>","goal":"lo que hay que conseguir dentro de él, en una frase clara"} S.I.O.N. lo hace él mismo DENTRO del programa pulsando sus botones, menús y casillas por dentro (sin el ratón del usuario, que puede seguir trabajando) y aprende cómo para la próxima. Úsalo para cualquier cosa que se haga en un programa y que no tenga otra acción del catálogo (Word, Excel, la Configuración de Windows, el Explorador, programas de música o fotos, el navegador…). Si el programa no está abierto, se abre solo. Ejemplos: «en WordPad pon la letra en negrita» → ui app wordpad goal activar la negrita; «activa el ajuste de línea en el bloc de notas» → ui app bloc de notas goal activar Formato > Ajuste de línea.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
@@ -123,7 +128,9 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('research'), query: S.max(300) }),
   // confirmed NO lo puede poner el cerebro: solo lo pone el programa cuando el usuario dice «sí»
   z.object({ kind: z.literal('ui'), app: S.max(80), goal: S.max(400) }),
-  z.object({ kind: z.literal('obs'), op: z.enum(OBS_OPS), name: S.max(120).optional(), on: z.boolean().optional() })
+  z.object({ kind: z.literal('obs'), op: z.enum(OBS_OPS), name: S.max(120).optional(), on: z.boolean().optional() }),
+  z.object({ kind: z.literal('whatsapp'), to: S.max(80), text: S.max(2000) }),
+  z.object({ kind: z.literal('waContact'), name: S.max(60), phone: z.string().trim().regex(/^[+\d][\d\s.\-()]{7,20}$/) })
 ])
 
 /**
@@ -256,7 +263,22 @@ export function parseObs(text: string): Command | null {
   return null
 }
 
+/** WhatsApp sin IA: «manda un whatsapp a Juan diciendo que llego tarde» · «el número de Juan es 600 11 22 33». */
+export function parseWhatsApp(text: string): Command | null {
+  const t = text.trim().replace(/[.!]+$/, '')
+  const m = t.match(/^(?:(?:oye|hey)\s+)?(?:s\.?i\.?o\.?n\.?|si[oó]n)?[\s,]*(?:por favor[\s,]*)?(?:m[aá]nda(?:le)?|env[ií]a(?:le)?|escr[ií]be(?:le)?)\s+(?:un\s+)?(?:whats ?app|wh?asap|wassap|whats|mensaje(?: de whatsapp| por whatsapp)?)\s+(?:a|para)\s+(.+?)\s*(?:,\s*)?(?:diciendo|que diga|que dice|con el texto|con el mensaje|:)\s*(?:que\s+)?(.+)$/i)
+  if (m && /whats|wh?asap|wassap|mensaje/i.test(t)) {
+    const body = m[2].trim().replace(/^[«"“]|[»"”]$/g, '')
+    if (body.length >= 2) return { kind: 'whatsapp', to: m[1].trim(), text: body.charAt(0).toUpperCase() + body.slice(1) }
+  }
+  const c = t.match(/^(?:guarda|apunta)?\s*(?:el\s+)?(?:n[uú]mero|tel[eé]fono|m[oó]vil)\s+de\s+(.+?)\s*(?:es|:)\s*(\+?[\d][\d\s.\-()]{7,20})$/i)
+  if (c) return { kind: 'waContact', name: c[1].trim(), phone: c[2].trim() }
+  return null
+}
+
 export function parseCommand(text: string): Command | null {
+  const w = parseWhatsApp(text)
+  if (w) return w
   const g = parseGf(text)
   if (g) return g
   const o = parseObs(text)

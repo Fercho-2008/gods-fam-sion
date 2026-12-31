@@ -53,6 +53,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'script.run': { id: 'script.run', level: 'ask', label: 'Ejecutar un comando o script' },
   'mail.draft': { id: 'mail.draft', level: 'free', label: 'Redactar un correo' },
   'mail.send': { id: 'mail.send', level: 'double', label: 'Enviar un correo' },
+  'whatsapp.contact': { id: 'whatsapp.contact', level: 'free', label: 'Guardar el número de un contacto de WhatsApp (solo en este ordenador)' },
   'whatsapp.send': { id: 'whatsapp.send', level: 'double', label: 'Enviar un WhatsApp' },
   'web.publish': { id: 'web.publish', level: 'double', label: 'Publicar en Internet' },
   'device.camera': { id: 'device.camera', level: 'ask', label: 'Encender la cámara' },

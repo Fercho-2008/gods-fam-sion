@@ -122,6 +122,8 @@ switch ($a.op) {
   'target' { (New-Object -ComObject WScript.Shell).CreateShortcut([string]$a.path).TargetPath }
   'uisnap' { [SionUia]::Snapshot([long]$a.h) }
   'uiact' { [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text) }
+  'uiwait' { [SionUia]::Wait([long]$a.h, [string]$a.names, [string]$a.type, [int]$a.ms) }
+  'uiseek' { [SionUia]::SeekAct([long]$a.h, [string]$a.names, [string]$a.type, [string]$a.act, [string]$a.text, [int]$a.ms) }
 }`
 }
 
@@ -160,6 +162,10 @@ export async function uiSnapshot(h: number): Promise<UiEl[]> {
   return out ? (JSON.parse(out) as UiEl[]) : []
 }
 /** Pulsa, escribe, marca, elige o despliega un elemento por dentro. Devuelve «ok» o por qué no se pudo. */
+/** ¿Aparece en la ventana algo con uno de estos nombres (inicio del nombre)? Busca en toda la página; espera hasta ms. Devuelve el nombre o ''. */
+export const uiWait = (h: number, names: string[], ms = 8000, type = '') => helper({ op: 'uiwait', h, names: names.join('|'), type, ms })
+/** Busca por nombre en toda la página y pulsa o escribe. «ok» o el motivo. */
+export const uiSeekAct = (h: number, names: string[], act: 'click' | 'type', ms = 8000, type = '', text = '') => helper({ op: 'uiseek', h, names: names.join('|'), type, act, text, ms })
 export const uiAct = (h: number, el: Pick<UiEl, 'i' | 'n' | 't'>, act: 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse', text = '') =>
   helper({ op: 'uiact', h, i: el.i, name: el.n, type: el.t, act, text })
 

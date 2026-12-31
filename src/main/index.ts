@@ -28,6 +28,7 @@ import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
 import { Pilot } from './pilot'
 import { Obs } from './obs'
+import { normPhone, sendWhatsApp, type WaContact } from './whatsapp'
 import { readPage, search } from './websearch'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
@@ -253,7 +254,40 @@ app.whenReady().then(() => {
     return obsInfo()
   })
   ipcMain.handle('obs:test', () => obs.test())
-  // Tutoriales → «Comprobar ahora»: ¿llega S.I.O.N. a GOD'S FAM? (solo lee, no cambia nada)
+  // ---- WhatsApp Web: contactos SOLO en este ordenador; enviar, siempre con doble confirmación (commands.ts) ----
+  const waBrowser = () => (settings.web.browser !== 'auto' ? browserExe(settings.web.browser) : null) ?? browserExe('brave') ?? browserExe('chrome') ?? browserExe('edge')
+  const whatsapp = {
+    contacts: () => settings.whatsapp.contacts,
+    prefix: () => settings.whatsapp.prefix,
+    saveContact: (c: WaContact) => {
+      settings.whatsapp.contacts = [...settings.whatsapp.contacts.filter((x) => x.name.toLowerCase() !== c.name.toLowerCase()), c].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+      saveSettings()
+    },
+    send: (to: { name: string; phone: string }, text: string) =>
+      process.env.SION_TEST_NO_BROWSER
+        ? Promise.resolve((console.log(`[prueba] WhatsApp a ${to.phone}: ${text}`), { ok: true, say: `[prueba] Enviado a ${to.name} por WhatsApp.` }))
+        : sendWhatsApp({ browserExe: waBrowser, extraArgs: process.env.SION_WA_PROFILE ? ['--user-data-dir=' + process.env.SION_WA_PROFILE, '--no-first-run', '--new-window'] : undefined }, to, text)
+  }
+  const waInfo = () => ({ contacts: settings.whatsapp.contacts, prefix: settings.whatsapp.prefix })
+  ipcMain.handle('wa:get', () => waInfo())
+  ipcMain.handle('wa:save', (_e, raw: unknown) => {
+    const v = z.object({ name: z.string().trim().min(1).max(60), phone: z.string().max(30) }).parse(raw)
+    const phone = normPhone(v.phone, settings.whatsapp.prefix)
+    if (!phone) throw new Error('Ese número no parece un teléfono.')
+    whatsapp.saveContact({ name: v.name, phone })
+    return waInfo()
+  })
+  ipcMain.handle('wa:remove', (_e, raw: unknown) => {
+    const name = z.string().max(60).parse(raw)
+    settings.whatsapp.contacts = settings.whatsapp.contacts.filter((x) => x.name !== name)
+    saveSettings()
+    return waInfo()
+  })
+  ipcMain.handle('wa:prefix', (_e, raw: unknown) => {
+    settings.whatsapp.prefix = z.string().regex(/^\d{1,4}$/).parse(String(raw).replace(/\D/g, ''))
+    saveSettings()
+    return waInfo()
+  })  // Tutoriales → «Comprobar ahora»: ¿llega S.I.O.N. a GOD'S FAM? (solo lee, no cambia nada)
   ipcMain.handle('gf:check', async () => {
     try {
       const s = await gf.state(2000)
@@ -532,6 +566,7 @@ app.whenReady().then(() => {
     gf,
     pilot,
     obs,
+    whatsapp,
     extra: actions,
     notes: Notes.inDocuments(process.env.GODSFAMSION_DATA_DIR ? join(dir, 'documentos') : app.getPath('documents')),
     log: () => log,

@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
@@ -66,6 +66,8 @@ interface Msg extends Turn {
   suggest?: ProviderId | null
   /** pregunta del guardián pendiente (cerrar un programa la primera vez…) */
   confirm?: string
+  /** doble confirmación (enviar, borrar…): sin «no volver a preguntar» */
+  once?: boolean
 }
 
 /** Consumo de S.I.O.N. en este momento (media de 30 s), con el tope del 10 %. */
@@ -287,6 +289,74 @@ function TutorialsPanel() {
 }
 
 /** OBS por su servidor WebSocket: activar, contraseña (cifrada) y probar. Apagado por defecto. */
+/** Ajustes → WhatsApp: los contactos a los que S.I.O.N. puede escribir (solo en este ordenador). */
+function WhatsAppPanel() {
+  const [info, setInfo] = useState<WaInfo | null>(null)
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => void window.sion.wa().then(setInfo), [])
+  if (!info) return null
+  const add = async () => {
+    setErr('')
+    if (!name.trim() || !phone.trim()) return setErr('Escriba el nombre y el número.')
+    try {
+      setInfo(await window.sion.waSave({ name: name.trim(), phone }))
+      setName('')
+      setPhone('')
+    } catch {
+      setErr('Ese número no parece un teléfono. Escríbalo con su prefijo, por ejemplo +34 600 11 22 33.')
+    }
+  }
+  return (
+    <section className="p voicep wap">
+      <header className="ph">
+        <h2>WhatsApp</h2>
+        <span className="ok">{info.contacts.length} contacto{info.contacts.length === 1 ? '' : 's'}</span>
+      </header>
+      <p className="hint">
+        S.I.O.N. escribe por WhatsApp Web en su navegador. Antes de enviar nada le enseña a quién y el texto exacto, y le pregunta dos veces. Los números
+        se quedan solo en este ordenador. También puede decirle: «el número de Juan es 600 11 22 33».
+      </p>
+      <div className="vrow">
+        <div>
+          <b>Añadir contacto</b>
+          <p>El nombre con el que usted lo llama al hablar.</p>
+        </div>
+        <div className="vact">
+          <input className="wa-name" value={name} placeholder="Nombre" maxLength={60} onChange={(e) => setName(e.target.value)} />
+          <input className="wa-phone" value={phone} placeholder="Número" maxLength={30} inputMode="tel" onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void add()} />
+          <button onClick={() => void add()}>Añadir</button>
+        </div>
+      </div>
+      {err && <p className="hint bad">{err}</p>}
+      {info.contacts.length > 0 && (
+        <ul className="wa-list">
+          {info.contacts.map((c) => (
+            <li key={c.name}>
+              <b>{c.name}</b>
+              <span>+{c.phone}</span>
+              <button className="ghost" onClick={() => void window.sion.waRemove(c.name).then(setInfo)}>
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="vrow">
+        <div>
+          <b>Prefijo del país</b>
+          <p>Se añade a los números de 9 cifras escritos sin prefijo.</p>
+        </div>
+        <div className="vact">
+          <span className="wa-plus">+</span>
+          <input className="obs-port" inputMode="numeric" defaultValue={info.prefix} maxLength={4} onBlur={(e) => /^\d{1,4}$/.test(e.target.value) && void window.sion.waPrefix(e.target.value).then(setInfo)} />
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function ObsPanel() {
   const [info, setInfo] = useState<ObsInfo | null>(null)
   const [pass, setPass] = useState('')
@@ -765,7 +835,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     if (!r.handled) return
     // tras un «sí» puede quedar otro paso del plan que también pide permiso
     if ('confirm' in r) {
-      push({ role: 'assistant', content: r.confirm.question, confirm: r.confirm.id, meta: 'en este PC · sin IA' })
+      push({ role: 'assistant', content: r.confirm.question, confirm: r.confirm.id, once: r.confirm.once, meta: 'en este PC · sin IA' })
       return say(r.confirm.question)
     }
     push({ role: 'assistant', content: r.say, error: !r.ok, meta: 'en este PC · sin IA' })
@@ -789,7 +859,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     const c = await window.sion.command(song ? `pon ${song} en youtube` : last)
     if (c.handled) {
       if ('confirm' in c) {
-        setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta: 'en este PC · sin IA' }])
+        setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, once: c.confirm.once, meta: 'en este PC · sin IA' }])
         return say(c.confirm.question)
       }
       if (!c.ok) onError()
@@ -808,7 +878,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       const c = r.cmd
       const meta = brainName + ' · hecho en este PC'
       if ('confirm' in c) {
-        setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, meta }])
+        setMsgs([...history, { role: 'assistant', content: c.confirm.question, confirm: c.confirm.id, once: c.confirm.once, meta }])
         await say(c.confirm.question)
       } else {
         if (!c.ok) onError()
@@ -981,7 +1051,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
             {m.confirm && (
               <div className="ask">
                 <button onClick={() => void answer(m.confirm!, true, false)}>Sí</button>
-                <button onClick={() => void answer(m.confirm!, true, true)}>Sí, y no volver a preguntar</button>
+                {!m.once && <button onClick={() => void answer(m.confirm!, true, true)}>Sí, y no volver a preguntar</button>}
                 <button onClick={() => void answer(m.confirm!, false, false)}>No</button>
               </div>
             )}
@@ -1359,6 +1429,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
       <ObsPanel />
+      <WhatsAppPanel />
       <BrowserPanel />
       <UpdatePanel version={version} />
       {wake && (

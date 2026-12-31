@@ -426,3 +426,9 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 .tutp .tut a { color: #f3d79a; }
 .tutp .tut-tab { font-weight: 600; color: rgb(var(--g)); }
 .tutp .tut-tab.on { color: #1b1406; }
+.wap .vact input.wa-name { width: 130px } .wap .vact input.wa-phone { width: 150px }
+.wap .wa-list { list-style: none; margin: 4px 0 10px; padding: 0 }
+.wap .wa-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(var(--g), .12) }
+.wap .wa-list li span { color: #cfc6b4; font-variant-numeric: tabular-nums }
+.wap .wa-plus { color: rgb(var(--g)); font-weight: 700 }
+.hint.bad { color: #ff8a7a }
