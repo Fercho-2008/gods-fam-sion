@@ -20,6 +20,14 @@ export interface BrainStatus {
 export type ChatReply =
   | { ok: true; text: string; model: string; ms: number; provider: ProviderId; cmd?: CmdReply }
   | { ok: false; error: string; suggest?: ProviderId | null }
+export interface UpdateInfo {
+  state: 'off' | 'idle' | 'checking' | 'current' | 'error' | 'downloading' | 'ready'
+  detail: string
+  version?: string
+  kind?: 'small' | 'full'
+  notes?: string
+  checkedAt?: string
+}
 export interface VoiceInfo {
   ready: boolean
   python: string | null
@@ -90,6 +98,13 @@ const api = {
   tuneVoice: (v: { rate: number; pitch: number }): Promise<{ rate: number; pitch: number }> => ipcRenderer.invoke('voice:tune', v),
   humor: (): Promise<string> => ipcRenderer.invoke('humor:get'),
   setHumor: (l: string): Promise<string> => ipcRenderer.invoke('humor:set', l),
+  updateState: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:get'),
+  checkUpdate: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:check'),
+  onUpdate: (cb: (s: UpdateInfo) => void): (() => void) => {
+    const f = (_e: unknown, s: UpdateInfo) => cb(s)
+    ipcRenderer.on('update:state', f)
+    return () => ipcRenderer.removeListener('update:state', f)
+  },
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
   command: (text: string, title?: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title),

@@ -24,10 +24,14 @@ export class Tts {
 
   constructor(
     private dir: string,
-    private script: string
+    private script: string,
+    /** Python portátil con edge-tts que trae el instalador (si existe, la voz funciona sin preparar nada) */
+    private bundled = ''
   ) {}
 
   private get venvPython(): string {
+    const b = this.bundled && join(this.bundled, 'python.exe')
+    if (b && existsSync(b)) return b
     return join(this.dir, 'venv', 'Scripts', 'python.exe')
   }
 

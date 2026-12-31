@@ -21,5 +21,9 @@ config/api_keys*.json
 *.onnx
 *.gguf
 
-# modelo de voz para «Oye Sion» (se prepara con scripts/sion-modelo.mjs)
+# modelo de voz para ï¿½Oye Sionï¿½ (se prepara con scripts/sion-modelo.mjs)
 resources/sion/modelo-es.tar.gz
+
+# Python portÃ¡til del instalador (se prepara con scripts/preparar-python.mjs)
+build/python/
+build/python-*.zip

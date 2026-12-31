@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, QuickAction, SionApi, TaskState, Turn, VoiceInfo } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, QuickAction, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo } from '../preload/index'
 import { PushToTalk, level, speakText, stopSpeaking } from './voice'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
@@ -89,6 +89,37 @@ function CapPanel() {
             {s?.ramMB ? ` (${s.ramMB} MB)` : ''} · gráfica: <b>{s && s.avg.gpu === null && s.avg.cpu !== null ? 'sin medir' : pct(s?.avg.gpu ?? null)}</b>.
             {s?.economy ? ' Se ha pasado del tope. Si el ordenador va justo, active el modo ligero en Ajustes.' : ''}
           </p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** Actualizaciones: se buscan solas y se instalan al cerrar S.I.O.N. */
+function UpdatePanel({ version }: { version: string }) {
+  const [st, setSt] = useState<UpdateInfo | null>(null)
+  useEffect(() => {
+    void window.sion.updateState().then(setSt)
+    return window.sion.onUpdate(setSt)
+  }, [])
+  if (!st) return null
+  const label = { off: 'Desarrollo', idle: 'Sin comprobar', checking: 'Buscando…', current: 'Al día', error: 'Sin conexión', downloading: 'Descargando…', ready: 'Lista al cerrar' }[st.state]
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Actualizaciones</h2>
+        <span className={st.state === 'error' ? 'dim' : 'ok'}>{label}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Versión {version}</b>
+          <p>{st.detail} S.I.O.N. busca versiones nuevas solo, las descarga sin molestar y las instala la próxima vez que lo cierre. Sus ajustes, claves y notas no se tocan.</p>
+          {st.state === 'ready' && st.notes && <p>Novedades: {st.notes}</p>}
+        </div>
+        <div className="vact">
+          <button disabled={st.state === 'off' || st.state === 'checking' || st.state === 'downloading'} onClick={() => void window.sion.checkUpdate().then(setSt)}>
+            Buscar ahora
+          </button>
         </div>
       </div>
     </section>
@@ -899,6 +930,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <VoicePanel voice={voice} onVoice={onVoice} />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <BrowserPanel />
+      <UpdatePanel version={version} />
       {wake && (
         <section className="p voicep">
           <header className="ph">

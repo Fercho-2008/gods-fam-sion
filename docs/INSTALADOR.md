@@ -38,3 +38,24 @@ Al hacer el instalador hay que cambiar esas rutas y probarlas con el programa in
   Nunca se tocan al actualizar. Se hace una copia antes de cada actualización y de cada cambio de formato.
 - Las actualizaciones sustituyen también los recursos de la tabla de arriba (fuentes, scripts, modelo) cuando cambian.
 - Instalador generado en GitHub Actions, en Windows real, como el de GOD'S FAM.
+
+## Hecho (31-12-2026)
+- `npm run dist` genera en ESTE PC `release/<versión>/GodsFamSion-<versión>-instalar.exe` (unos 168 MB, 1–2 min).
+  Instala por usuario, sin permisos de administrador, en `%LOCALAPPDATA%\Programs\gods-fam-sion`.
+  Accesos directos «S.I.O.N.» en el escritorio y el menú Inicio (petición del usuario).
+- Recursos en `resources/res` del programa instalado (`resDir()` en `src/main/paths.ts`).
+- Python 3.12.10 portátil oficial con edge-tts 7.4.3 (`scripts/preparar-python.mjs`, `build/python`, MD5 comprobado con python.org):
+  la voz funciona sin instalar nada.
+- Actualizador (`src/main/updater.ts`, `src/shared/update.ts`, `src/main/updateVerify.ts`): busca a los 20 s y cada 6 h en
+  `releases/latest/download/sion-update.json`, comprueba firma Ed25519 y SHA-256, descarga en segundo plano y aplica al cerrar.
+  Pequeña (`app-<v>.asar.gz`, ~4 MB) si `res-key.txt` (huella de `res/` + Electron, `build/afterPack.cjs`) coincide; si no, instalador con `/S`.
+  Ajustes > Actualizaciones: estado y «Buscar ahora».
+- Clave privada: `C:\Users\82sev\Desktop\APP\claves-gods-fam-sion\sion-update-private.pem` (NUNCA al repositorio; copia en USB).
+- Publicar: `node scripts/publicar.mjs 0.2.0 "Novedades"` (pruebas, compila, firma, commit, etiqueta y GitHub Release con `gh`).
+  `--local` = todo menos subir. Necesita GitHub CLI con `gh auth login` hecho una vez.
+
+## Probado
+- ✅ Programa empaquetado: voz con el Python incluido, «Oye Sion», órdenes y ayudante de Windows.
+- ✅ Actualización pequeña real: 0.1.0 → 0.1.1 descargada, aplicada al cerrar, al abrir dice 0.1.1 y «al día».
+- ❔ Actualización completa (instalador en silencio) sin probar de punta a punta: el usuario tenía abierto su S.I.O.N. instalado.
+- Sin vuelta atrás automática si una actualización pequeña no arranca: queda `app.asar.anterior` y se puede reinstalar.

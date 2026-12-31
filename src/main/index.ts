@@ -20,12 +20,15 @@ import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimsAction, nextProvider, type Pr
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
 import { chat, checkKey, vision, VISION_MODELS, type Quota } from './brain'
-import { dataDir } from './paths'
+import { dataDir, resDir } from './paths'
+import { Updater } from './updater'
 import { SecretStore } from './secrets'
 import { VERSION } from './version'
 
 /** Una sola instancia: si ya está abierto, se enfoca esa ventana. */
 // ya hay un S.I.O.N. abierto: este se cierra AL MOMENTO (app.quit() dejaba seguir el arranque y fallaba)
+// pruebas con datos aparte (GODSFAMSION_DATA_DIR): espacio propio de Electron, así no chocan con el S.I.O.N. abierto del usuario
+if (process.env.GODSFAMSION_DATA_DIR) app.setPath('userData', join(process.env.GODSFAMSION_DATA_DIR, 'electron'))
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 let win: BrowserWindow | null = null
@@ -76,13 +79,13 @@ function createWindow(): void {
     minHeight: 600,
     backgroundColor: '#06080b',
     title: "GOD'S FAM SION",
-    icon: join(__dirname, '../../resources/icon.png'),
+    icon: join(resDir(), 'icon.png'),
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   })
   win.removeMenu() // sin la barra «File Edit View Window» de Electron (en inglés y sin uso)
   // pantalla de inicio (como GOD'S FAM): se ve al menos SPLASH_MIN_MS; SION_NO_SPLASH=1 la quita (pruebas)
-  const splash = process.env.SION_NO_SPLASH ? null : createSplash(join(__dirname, '../../resources'), join(__dirname, '../renderer'))
+  const splash = process.env.SION_NO_SPLASH ? null : createSplash(resDir(), join(__dirname, '../renderer'))
   const t0 = Date.now()
   win.once('ready-to-show', () => {
     const wait = splash ? Math.max(0, SPLASH_MIN_MS - (Date.now() - t0)) : 0
@@ -274,8 +277,23 @@ app.whenReady().then(() => {
   })
 
   // ---- voz y oído ----
-  const tts = new Tts(join(dir, 'voz'), join(app.getAppPath(), 'resources', 'voz', 'sion_voz.py'))
+  const tts = new Tts(join(dir, 'voz'), join(resDir(), 'voz', 'sion_voz.py'), join(resDir(), 'python'))
   app.on('before-quit', () => tts.stop())
+
+  // ---- actualizaciones (al cerrar, sin molestar) ----
+  const updater = new Updater(
+    dir,
+    resDir(),
+    (s) => {
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('update:state', s)
+    },
+    (action, detail, ok, message) => log?.add({ action, detail, verdict: 'allow', approvedBy: 'auto', result: ok ? 'ok' : 'error', message })
+  )
+  updater.cleanup()
+  updater.start()
+  app.on('will-quit', () => updater.applyOnQuit())
+  ipcMain.handle('update:get', () => updater.st)
+  ipcMain.handle('update:check', () => updater.check())
   ipcMain.handle('voice:status', () => ({ ...tts.status(), speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') }))
   ipcMain.handle('voice:prepare', async () => {
     const r = await tts.prepare()
@@ -323,7 +341,7 @@ app.whenReady().then(() => {
   })
 
   // ---- órdenes simples sin IA (abrir, cerrar, colocar, volumen, hora) ----
-  initApps(dir, join(app.getAppPath(), 'resources'))
+  initApps(dir, resDir())
   setTimeout(() => void loadStoreApps(), 8000) // en segundo plano, cuando ya ha arrancado
   // ---- archivos, ver y Windows ----
   const userDirs = {
@@ -360,7 +378,7 @@ app.whenReady().then(() => {
   }
   const actions = makeActions({
     dirs: userDirs,
-    toolsScript: join(app.getAppPath(), 'resources', 'win', 'sion-tools.ps1'),
+    toolsScript: join(resDir(), 'win', 'sion-tools.ps1'),
     ask: askBrain,
     askName: () => PROVIDERS[settings.brain.active].name,
     browser: () => settings.web.browser,
@@ -428,7 +446,7 @@ app.whenReady().then(() => {
   ipcMain.handle('cmd:answer', (_e, id: unknown, yes: unknown, remember: unknown) => commands.answer(z.string().parse(id), z.boolean().parse(yes), z.boolean().parse(remember)))
 
   // ---- «Oye Sion» ----
-  const modelFile = join(app.getAppPath(), 'resources', 'sion', 'modelo-es.tar.gz')
+  const modelFile = join(resDir(), 'sion', 'modelo-es.tar.gz')
   ipcMain.handle('wake:get', () => ({ enabled: settings.wake.enabled, model: existsSync(modelFile) }))
   // ---- navegador para YouTube e Internet ----
   const BrowserZ = z.enum(['auto', 'brave', 'chrome', 'edge', 'firefox', 'opera'])

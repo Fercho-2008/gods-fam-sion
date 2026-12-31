@@ -13,7 +13,9 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e/smoke.mjs"
+    "test:e2e": "node tests/e2e/smoke.mjs",
+    "python": "node scripts/preparar-python.mjs",
+    "dist": "npm run build && node scripts/preparar-python.mjs && electron-builder --win nsis --x64"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -27,10 +29,68 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "com.godsfam.sion",
+    "productName": "GOD'S FAM SION",
+    "executableName": "GodsFamSion",
+    "directories": {
+      "output": "release/${version}",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**",
+      "package.json",
+      "!node_modules/{react,react-dom,scheduler,vosk-browser,uuid}/**"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "res",
+        "filter": [
+          "**/*",
+          "!sion/LEEME.txt"
+        ]
+      },
+      {
+        "from": "build/python",
+        "to": "res/python"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "GodsFamSion-${version}-instalar.${ext}",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "S.I.O.N.",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "S.I.O.N. (GOD'S FAM SION)"
+    },
+    "afterPack": "build/afterPack.cjs",
+    "publish": null
   }
 }
