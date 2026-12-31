@@ -95,6 +95,69 @@ function CapPanel() {
   )
 }
 
+const HUMOR_LABEL: Record<string, string> = { nada: 'Sin humor (serio)', poco: 'Poco (de vez en cuando)', normal: 'Normal (la mitad de las veces)', mucho: 'Mucho (casi siempre)' }
+/** Humor de S.I.O.N. y forma de hablar (velocidad y tono de la voz). */
+function HumorPanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void }) {
+  const [level, setLevel] = useState<string | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => void window.sion.humor().then(setLevel), [])
+  if (!level) return null
+  const rate = voice?.rate ?? 5
+  const pitch = voice?.pitch ?? -10
+  const tune = (v: { rate: number; pitch: number }) => voice && void window.sion.tuneVoice(v).then((t) => onVoice({ ...voice, ...t }))
+  const sign = (n: number) => (n > 0 ? '+' : '') + n
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Humor y forma de hablar</h2>
+        <span className="ok">{HUMOR_LABEL[level]}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Humor</b>
+          <p>Sarcasmo e ironía finos, como un mayordomo británico. Nunca bromea con Dios ni la fe, ni cuando algo falla o pide permiso.</p>
+        </div>
+        <div className="vact">
+          <select value={level} onChange={(e) => void window.sion.setHumor(e.target.value).then(setLevel)}>
+            {Object.entries(HUMOR_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Velocidad de la voz: {sign(rate)} %</b>
+          <p>Más a la derecha, habla más rápido. Normal: +5 %.</p>
+        </div>
+        <div className="vact">
+          <input type="range" min={-30} max={40} step={5} value={rate} onChange={(e) => tune({ rate: +e.target.value, pitch })} />
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Tono de la voz: {sign(pitch)} Hz</b>
+          <p>Más a la izquierda, más grave. Normal: −10 Hz. La voz de Microsoft no permite elegir emociones ni entonación, solo esto.</p>
+        </div>
+        <div className="vact">
+          <input type="range" min={-40} max={20} step={5} value={pitch} onChange={(e) => tune({ rate, pitch: +e.target.value })} />
+          <button
+            disabled={!voice?.ready}
+            onClick={() => {
+              setErr('')
+              void speakText('Así sueno ahora, señor. Si no le gusta, tengo más tonos que paciencia.', setErr)
+            }}
+          >
+            Probar
+          </button>
+          <button onClick={() => tune({ rate: 5, pitch: -10 })}>Como al principio</button>
+        </div>
+      </div>
+      {err && <div className="note err vpad">{err}</div>}
+    </section>
+  )
+}
+
 const BROWSER_LABEL: Record<string, string> = { auto: 'El predeterminado de Windows', brave: 'Brave', chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox', opera: 'Opera' }
 /** Con qué navegador abre S.I.O.N. YouTube, las búsquedas y las páginas. */
 function BrowserPanel() {
@@ -834,6 +897,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       </section>
       <QuickEditor quick={quick} onSave={onQuick} />
       <VoicePanel voice={voice} onVoice={onVoice} />
+      <HumorPanel voice={voice} onVoice={onVoice} />
       <BrowserPanel />
       {wake && (
         <section className="p voicep">

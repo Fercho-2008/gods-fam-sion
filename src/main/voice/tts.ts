@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:chil
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { EDGE_TTS_PIN, VOICE } from '@shared/voice'
+import { EDGE_TTS_PIN, voiceParams } from '@shared/voice'
 
 /**
  * Motor de voz: un proceso Python con edge-tts dentro de %APPDATA%\GodsFamSion\voz\venv.
@@ -126,9 +126,14 @@ export class Tts {
         res(r)
       })
       // solo ASCII por la tubería (lo demás como \uXXXX): no depende de la codificación de Windows
-      const line = JSON.stringify({ id, text: (text as string & { toWellFormed(): string }).toWellFormed(), ...VOICE }).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+      const line = JSON.stringify({ id, text: (text as string & { toWellFormed(): string }).toWellFormed(), ...voiceParams() }).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
       this.proc!.stdin.write(line + '\n')
     })
+  }
+
+  /** Olvida las frases ya generadas (al cambiar la velocidad o el tono). */
+  clearCache(): void {
+    this.cache.clear()
   }
 
   /** Arranca el motor de voz antes de tener la respuesta (mientras piensa): así la primera frase sale antes. */

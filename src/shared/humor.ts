@@ -8,6 +8,13 @@ import type { Command } from './commands'
 
 type Pool = string[]
 
+/** Cuánto bromea (Ajustes > Humor). */
+export const HUMOR_LEVELS = ['nada', 'poco', 'normal', 'mucho'] as const
+export type HumorLevel = (typeof HUMOR_LEVELS)[number]
+export const HUMOR_CHANCE: Record<HumorLevel, number> = { nada: 0, poco: 0.25, normal: 0.5, mucho: 0.8 }
+/** Nivel en uso (lo fija el proceso principal al leer los ajustes). Por defecto «mucho»: casi siempre. */
+export const humorCfg: { level: HumorLevel } = { level: 'mucho' }
+
 /** Frases por tipo de orden. {x} = lo que pidió (canción, programa, búsqueda…). */
 export const QUIPS: Record<string, Pool> = {
   play: [
@@ -46,16 +53,16 @@ export const QUIPS: Record<string, Pool> = {
     'Fuera. Más espacio para mí.'
   ],
   volUp: [
-    'Más alto. Los vecinos aún no se han quejado.',
-    'Subido. Si tiemblan los cristales, avíseme.',
-    'Más volumen. Espero que sea algo que merezca la pena.'
+    'Los vecinos aún no se han quejado.',
+    'Si tiemblan los cristales, avíseme.',
+    'Espero que sea algo que merezca la pena.'
   ],
   volDown: [
-    'Bajado. Sabia decisión; los oídos no tienen recambio.',
-    'Más bajo. Por fin algo de paz.',
-    'Bajado. Los vecinos le envían su gratitud, por telepatía.'
+    'Sabia decisión; los oídos no tienen recambio.',
+    'Por fin algo de paz.',
+    'Los vecinos le envían su gratitud, por telepatía.'
   ],
-  mute: ['Silencio absoluto. Qué maravilla.', 'Sin sonido. Igual que mis opiniones cuando nadie las pide.'],
+  mute: ['Qué maravilla, el silencio.', 'Igual que mis opiniones cuando nadie las pide.'],
   pause: ['El mundo puede esperar.', 'Aproveche para respirar.', 'Hasta la música necesita un descanso.'],
   next: ['Siguiente. Esa no le convencía, se notaba.', 'Pasamos página. Sin rencores con la anterior.', 'Siguiente. La anterior no lo sabrá nunca.'],
   time: [
@@ -65,9 +72,9 @@ export const QUIPS: Record<string, Pool> = {
   ],
   date: ['Un día excelente para no dejar nada para mañana. O casi nada.', 'Otro día más para hacer grandes cosas. Sin presión.'],
   note: [
-    'Apuntado. Yo no olvido nada; es una de mis virtudes más molestas.',
-    'Guardado. Ya puede olvidarse tranquilo, para eso estoy yo.',
-    'Anotado, señor. Mi memoria es mejor que un pósit, y no se despega.'
+    'Yo no olvido nada; es una de mis virtudes más molestas.',
+    'Ya puede olvidarse tranquilo, para eso estoy yo.',
+    'Mi memoria es mejor que un pósit, y no se despega.'
   ],
   web: [
     'Internet le espera. Intente no perderse en vídeos de gatos.',
@@ -146,7 +153,7 @@ export interface QuipMemory {
  * Frase graciosa para añadir tras una orden hecha (o '' si toca seriedad o no sale esta vez).
  * `chance` = probabilidad (casi siempre = 0,8). `rnd` se puede fijar en las pruebas.
  */
-export function quipFor(cmd: Command, asked: string, mem: QuipMemory, chance = 0.8, rnd: () => number = Math.random): string {
+export function quipFor(cmd: Command, asked: string, mem: QuipMemory, chance = HUMOR_CHANCE[humorCfg.level], rnd: () => number = Math.random): string {
   if (FAITH.test(asked) || FAITH.test(subject(cmd))) return ''
   const g = quipGroup(cmd)
   if (!g || rnd() >= chance) return ''

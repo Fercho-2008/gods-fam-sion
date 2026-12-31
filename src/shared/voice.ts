@@ -1,6 +1,14 @@
 /** Voz de S.I.O.N. («Álvaro 2» = es-ES-AlvaroNeural, tono −10 Hz). Velocidad +5 % (el usuario la quería un pelín más rápida). */
 export const VOICE = { voice: 'es-ES-AlvaroNeural', rate: '+5%', pitch: '-10Hz' } as const
 
+/** Velocidad (%) y tono (Hz) elegidos en Ajustes; el motor de voz de Microsoft no deja elegir emociones ni entonación. */
+export const voiceCfg = { rate: 5, pitch: -10 }
+const sign = (n: number) => (n >= 0 ? '+' : '') + n
+/** Parámetros que se envían al motor de voz. */
+export function voiceParams(): { voice: string; rate: string; pitch: string } {
+  return { voice: VOICE.voice, rate: sign(voiceCfg.rate) + '%', pitch: sign(voiceCfg.pitch) + 'Hz' }
+}
+
 /** Versión fijada y revisada de edge-tts (rany2/edge-tts, LGPL-3.0). No se instala otra sin revisarla. */
 export const EDGE_TTS_PIN = 'edge-tts==7.4.3'
 
@@ -25,6 +33,8 @@ export function speakable(text: string): string {
     .replace(/\bSION\b/g, 'Sion')
     // «GOD'S FAM» se dice «Gods Fam» (no letra a letra ni «God es»)
     .replace(/\bGOD['’]?S\s+FAM\b/gi, 'Gods Fam')
+    // el navegador «Brave» se dice en inglés: «breiv» (no «bra-ve»)
+    .replace(/\bBrave\b/g, 'Breiv')
     .replace(/\s+/g, ' ')
     .trim()
 }

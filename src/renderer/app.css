@@ -372,3 +372,6 @@ button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile) { border
 /* sin desenfoque de cristal: medido, subía la gráfica del 11 % al 31 % */
 /* chat en grande: opaco (encima de la esfera, el cristal la desenfocaba en cada fotograma) */
 .chat.big { background: linear-gradient(180deg, #1d0d0e, #0e090b) !important; backdrop-filter: none !important }
+
+/* deslizadores de Ajustes (velocidad y tono de la voz) en dorado */
+input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer }

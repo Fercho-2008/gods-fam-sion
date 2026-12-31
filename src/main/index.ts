@@ -1,5 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session, shell } from 'electron'
-import { EDGE_TTS_PIN } from '@shared/voice'
+import { EDGE_TTS_PIN, voiceCfg } from '@shared/voice'
+import { HUMOR_LEVELS, humorCfg } from '@shared/humor'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
 import { FloatHost } from './floatHost'
@@ -275,11 +276,28 @@ app.whenReady().then(() => {
   // ---- voz y oído ----
   const tts = new Tts(join(dir, 'voz'), join(app.getAppPath(), 'resources', 'voz', 'sion_voz.py'))
   app.on('before-quit', () => tts.stop())
-  ipcMain.handle('voice:status', () => ({ ...tts.status(), speak: settings.voice.speak, ears: secrets.has('groq') }))
+  ipcMain.handle('voice:status', () => ({ ...tts.status(), speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') }))
   ipcMain.handle('voice:prepare', async () => {
     const r = await tts.prepare()
     log?.add({ action: 'voice.prepare', detail: EDGE_TTS_PIN, verdict: 'confirm', approvedBy: 'user', result: r.ready ? 'ok' : 'error', message: r.detail })
-    return { ...r, speak: settings.voice.speak, ears: secrets.has('groq') }
+    return { ...r, speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') }
+  })
+  voiceCfg.rate = settings.voice.rate
+  voiceCfg.pitch = settings.voice.pitch
+  humorCfg.level = settings.humor.level
+  ipcMain.handle('voice:tune', (_e, v: unknown) => {
+    const t = z.object({ rate: z.number().int().min(-30).max(40), pitch: z.number().int().min(-40).max(20) }).parse(v)
+    settings.voice.rate = voiceCfg.rate = t.rate
+    settings.voice.pitch = voiceCfg.pitch = t.pitch
+    tts.clearCache()
+    saveSettings()
+    return t
+  })
+  ipcMain.handle('humor:get', () => settings.humor.level)
+  ipcMain.handle('humor:set', (_e, l: unknown) => {
+    settings.humor.level = humorCfg.level = z.enum(HUMOR_LEVELS).parse(l)
+    saveSettings()
+    return settings.humor.level
   })
   ipcMain.handle('voice:setSpeak', (_e, on: unknown) => {
     settings.voice.speak = z.boolean().parse(on)

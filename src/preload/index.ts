@@ -28,6 +28,9 @@ export interface VoiceInfo {
   speak: boolean
   /** hay clave de Groq para el oído */
   ears: boolean
+  /** velocidad (%) y tono (Hz) de la voz */
+  rate?: number
+  pitch?: number
 }
 export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
 export interface OrbSettings {
@@ -84,6 +87,9 @@ const api = {
   chat: (history: Turn[]): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history),
   voiceStatus: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:status'),
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
+  tuneVoice: (v: { rate: number; pitch: number }): Promise<{ rate: number; pitch: number }> => ipcRenderer.invoke('voice:tune', v),
+  humor: (): Promise<string> => ipcRenderer.invoke('humor:get'),
+  setHumor: (l: string): Promise<string> => ipcRenderer.invoke('humor:set', l),
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
   speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
   command: (text: string, title?: string): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title),

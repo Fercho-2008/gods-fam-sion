@@ -58,3 +58,10 @@ describe('oído (Whisper de Groq, respuestas simuladas)', () => {
     expect(r).toMatchObject({ ok: false })
   })
 })
+
+describe('pronunciación de Brave', () => {
+  it('se dice «breiv», sin tocar «bravo» ni «brave» en minúscula de otra frase', () => {
+    expect(speakable('Le pongo la canción en Brave.')).toBe('Le pongo la canción en Breiv.')
+    expect(speakable('¡Bravo, señor!')).toBe('¡Bravo, señor!')
+  })
+})

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { QUIPS, quipFor, type QuipMemory } from '@shared/humor'
+import { QUIPS, humorCfg, quipFor, type QuipMemory } from '@shared/humor'
+import { personaPrompt } from '@shared/brains'
+import { voiceCfg, voiceParams } from '@shared/voice'
 
 describe('humor de S.I.O.N.', () => {
   it('casi siempre comenta y mete lo que se pidió', () => {
@@ -21,5 +23,21 @@ describe('humor de S.I.O.N.', () => {
   it('a veces no comenta (no en todas)', () => {
     const mem: QuipMemory = { recent: [] }
     expect(quipFor({ kind: 'time' }, '', mem, 0.8, () => 0.9)).toBe('')
+  })
+})
+
+describe('ajustes de humor y voz', () => {
+  it('sin humor no bromea ni en las órdenes ni en el cerebro', () => {
+    humorCfg.level = 'nada'
+    expect(quipFor({ kind: 'time' }, '', { recent: [] }, undefined, () => 0)).toBe('')
+    expect(personaPrompt(new Date())).not.toMatch(/Comenta con gracia/)
+    humorCfg.level = 'mucho'
+    expect(personaPrompt(new Date())).toMatch(/CASI SIEMPRE/)
+  })
+  it('velocidad y tono van al motor de voz con su signo', () => {
+    expect(voiceParams()).toEqual({ voice: 'es-ES-AlvaroNeural', rate: '+5%', pitch: '-10Hz' })
+    voiceCfg.rate = -10; voiceCfg.pitch = 0
+    expect(voiceParams()).toMatchObject({ rate: '-10%', pitch: '+0Hz' })
+    voiceCfg.rate = 5; voiceCfg.pitch = -10
   })
 })
