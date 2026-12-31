@@ -40,6 +40,21 @@ La IA decide un paso cada vez (máx. 12), mirando el resultado tras cada paso. C
 - Si se atasca (el mismo fallo dos veces) se para y lo dice; no da nada por hecho sin hacerlo.
 - Programas que no exponen sus botones (juegos, algunos programas antiguos o hechos con lienzos) no se pueden manejar así.
 
+## OBS (31-12-2026, por su servidor WebSocket)
+Apagado por defecto. Se activa en **Ajustes → OBS** (contraseña de OBS, cifrada en este PC). Se conecta solo a OBS de este
+ordenador, solo cuando se le pide algo, y cierra la conexión a los 2 minutos. Código: `src/main/obs.ts`.
+
+| Orden | Estado |
+|---|---|
+| Cambiar de escena (aunque se diga sin tildes o a medias), decir las escenas, estado | ✅ contra un OBS simulado con el mismo protocolo |
+| Grabar / parar · cámara virtual · silenciar el micro, el escritorio o un audio por su nombre | ✅ (simulado) |
+| Emitir en directo / parar (siempre pregunta antes) | ✅ (simulado) |
+| Con un OBS de verdad | ❔ sin probar (este PC no tiene OBS) |
+
+## Tutoriales (Ajustes → Tutoriales)
+Guías paso a paso para conectar GOD'S FAM (con «Comprobar ahora») y OBS (con un dibujo de su ventana, con los nombres
+exactos de OBS en español, sacados de su traducción oficial).
+
 ## Buscar en Internet (31-12-2026)
 | Orden | Estado |
 |---|---|

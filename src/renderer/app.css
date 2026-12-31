@@ -44,7 +44,7 @@ button { cursor: pointer }
 .empty { margin: auto; padding: 18px; text-align: center; color: var(--dim); max-width: 40ch; line-height: 1.55 }
 
 /* ---------- botones ---------- */
-button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile) { padding: 7px 16px; border: 1px solid rgba(var(--g), .6); background: rgba(232, 180, 80, .12); color: rgb(var(--g)); font-weight: 600; letter-spacing: .02em }
+button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile):not(.tut-tab) { padding: 7px 16px; border: 1px solid rgba(var(--g), .6); background: rgba(232, 180, 80, .12); color: rgb(var(--g)); font-weight: 600; letter-spacing: .02em }
 button:disabled { opacity: .45; cursor: default }
 button.quiet { border-color: rgba(255, 255, 255, .18) !important; background: transparent !important; color: var(--dim) !important }
 button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid rgb(var(--g)); outline-offset: 2px }
@@ -355,7 +355,7 @@ body { background-image: radial-gradient(ellipse at 50% 38%, rgba(var(--a), .12)
 .tabs button.on { background: linear-gradient(180deg, rgba(var(--g), .3), rgba(var(--g), .1)) !important; border: 1px solid rgba(var(--g), .65) !important; color: #fff !important;
   box-shadow: inset 0 1px 0 rgba(255, 235, 190, .3), 0 0 16px rgba(var(--g), .18) !important }
 .tabs button.on::after, .tabs button.on::before { display: none !important }
-button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile) { border-radius: var(--rs) !important }
+button:not(.link):not(.tabs button):not(.qbtn):not(.hold):not(.profile):not(.tut-tab) { border-radius: var(--rs) !important }
 .qbtn { border-radius: var(--rs) !important; border-color: rgba(var(--g), .35) !important; text-transform: none !important; letter-spacing: .01em !important; font-size: 13.5px !important;
   background: linear-gradient(180deg, rgba(var(--g), .1), rgba(var(--a), .05)) !important }
 .qbtn:hover:not(:disabled) { border-color: rgb(var(--g)) !important; box-shadow: 0 0 14px rgba(var(--g), .22) !important }
@@ -392,3 +392,37 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 
 .obsp > p.hint { padding: 0 16px; }
 .obsp .obs-steps { margin-left: 34px; }
+
+/* Ajustes > Tutoriales */
+.tutp .tut-tabs { display: flex; gap: 8px; padding: 0 16px 10px; }
+.tutp .tut-tabs button { background: transparent; border: 1px solid rgba(212, 170, 90, 0.35); color: inherit; padding: 6px 14px; border-radius: 8px; cursor: pointer; }
+.tutp .tut-tabs button.on { background: rgba(212, 170, 90, 0.16); border-color: rgba(212, 170, 90, 0.8); color: #f3d79a; }
+.tutp .tut-tabs button:focus-visible { outline: 2px solid #f3d79a; outline-offset: 2px; }
+.tutp > p.hint { padding: 0 16px; }
+.tutp .tut { padding: 0 16px 6px; font-size: 13px; line-height: 1.55; max-width: 78ch; }
+.tutp .tut h3 { font-size: 13px; margin: 16px 0 6px; color: #f3d79a; font-weight: 600; }
+.tutp .tut-steps { margin: 8px 0 4px 18px; padding: 0; }
+.tutp .tut-steps li { margin: 0 0 7px; padding-left: 2px; }
+.tutp .tut-say { margin: 0 0 0 18px; padding: 0; }
+.tutp .tut-fix dt { font-weight: 600; margin-top: 8px; }
+.tutp .tut-fix dd { margin: 2px 0 0 0; opacity: 0.85; }
+.tutp .tut-check { display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; flex-wrap: wrap; }
+.tutp .tut-check .ok { color: #9fd99a; }
+.tutp .tut-check .err { color: #ff8a7a; }
+/* dibujo aproximado de la ventana de OBS (gris de OBS, no los colores de S.I.O.N.) */
+.obs-mock { margin: 14px 0 4px; max-width: 460px; }
+.obs-mock .om-title { background: #2b2e38; color: #e6e6e6; font-size: 12px; padding: 6px 10px; border: 1px solid #3c404b; border-bottom: 0; border-radius: 6px 6px 0 0; }
+.obs-mock .om-body { background: #1e2029; border: 1px solid #3c404b; border-radius: 0 0 6px 6px; padding: 10px 12px; font-size: 12px; color: #d4d4d4; }
+.obs-mock .om-group { font-weight: 600; margin-bottom: 6px; color: #fff; }
+.obs-mock .om-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 4px; }
+.obs-mock .om-hl { outline: 2px solid #e2b04a; background: rgba(226, 176, 74, 0.12); }
+.obs-mock .om-box { width: 12px; height: 12px; border: 1px solid #8a8f9c; border-radius: 2px; display: inline-block; }
+.obs-mock .om-box.on { background: #4a7bd0; border-color: #4a7bd0; }
+.obs-mock .om-field { background: #2b2e38; border: 1px solid #454a56; padding: 1px 8px; border-radius: 3px; margin-left: auto; }
+.obs-mock .om-btn { background: #3a3f4b; border: 1px solid #535968; padding: 2px 8px; border-radius: 3px; }
+.obs-mock .om-n { margin-left: auto; font-style: normal; background: #e2b04a; color: #1b1406; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.obs-mock figcaption { font-size: 11.5px; opacity: 0.7; margin-top: 5px; }
+.tutp .tut-tabs button.on { background: #d9ab52; border-color: #d9ab52; color: #1b1406; font-weight: 700; }
+.tutp .tut a { color: #f3d79a; }
+.tutp .tut-tab { font-weight: 600; color: rgb(var(--g)); }
+.tutp .tut-tab.on { color: #1b1406; }

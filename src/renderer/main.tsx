@@ -129,6 +129,163 @@ function UpdatePanel({ version }: { version: string }) {
 
 const HUMOR_LABEL: Record<string, string> = { nada: 'Sin humor (serio)', poco: 'Poco (de vez en cuando)', normal: 'Normal (la mitad de las veces)', mucho: 'Mucho (casi siempre)' }
 /** Humor de S.I.O.N. y forma de hablar (velocidad y tono de la voz). */
+/** Tutoriales paso a paso (Ajustes → Tutoriales): conectar GOD'S FAM y OBS, con «Comprobar ahora». */
+function TutorialsPanel() {
+  const [open, setOpen] = useState<'' | 'gf' | 'obs'>('')
+  const [check, setCheck] = useState<{ ok: boolean; say: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const pick = (t: 'gf' | 'obs') => (setOpen(open === t ? '' : t), setCheck(null))
+  const run = async (f: () => Promise<{ ok: boolean; say: string }>) => {
+    setBusy(true)
+    setCheck(null)
+    setCheck(await f())
+    setBusy(false)
+  }
+  const goObs = () => document.querySelector('.obsp')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  return (
+    <section className="p voicep tutp">
+      <header className="ph">
+        <h2>Tutoriales</h2>
+      </header>
+      <div className="tut-tabs" role="tablist">
+        <button role="tab" aria-selected={open === 'gf'} className={open === 'gf' ? 'tut-tab on' : 'tut-tab'} onClick={() => pick('gf')}>
+          Conectar GOD'S FAM
+        </button>
+        <button role="tab" aria-selected={open === 'obs'} className={open === 'obs' ? 'tut-tab on' : 'tut-tab'} onClick={() => pick('obs')}>
+          Conectar OBS
+        </button>
+      </div>
+      {!open && <p className="hint">Elija una guía. Cada una se hace una sola vez en cada ordenador.</p>}
+
+      {open === 'gf' && (
+        <div className="tut">
+          <p>
+            S.I.O.N. maneja GOD'S FAM por usted: proyecta versículos y canciones, pasa diapositivas, pone negro o el logo, prepara el servicio y hace el
+            CHECK. Todo dentro de este ordenador, sin Internet.
+          </p>
+          <ol className="tut-steps">
+            <li>
+              <b>GOD'S FAM 0.9.4 o posterior.</b> Lo ve en GOD'S FAM, menú Configuración → «Actualizaciones…». Con una versión anterior solo podrá pasar
+              diapositivas y poner negro o el logo.
+            </li>
+            <li>
+              <b>Abra GOD'S FAM y pulse el botón «Sunday»</b> de la barra de herramientas (al lado de «Check»). Eso enciende su control remoto (el mismo que usa el móvil). Puede
+              cerrar la ventana que sale: queda encendido.
+            </li>
+            <li>
+              <b>Pulse «Comprobar ahora».</b> No hay que escribir nada: S.I.O.N. encuentra solo el puerto y el PIN de GOD'S FAM.
+            </li>
+          </ol>
+          <div className="tut-check">
+            <button onClick={() => void run(() => window.sion.checkGf())} disabled={busy}>
+              {busy ? 'Comprobando…' : 'Comprobar ahora'}
+            </button>
+            {check && <span className={check.ok ? 'ok' : 'err'}>{check.say}</span>}
+          </div>
+          <h3>Qué puede decirle</h3>
+          <ul className="tut-say">
+            <li>«Proyecta Juan 3:16»</li>
+            <li>«Pon el versículo que dice que Dios es amor»</li>
+            <li>«Siguiente diapositiva» · «Anterior»</li>
+            <li>«Pon la pantalla en negro» · «Pon el logo»</li>
+            <li>«¿Qué hay en directo?»</li>
+            <li>«Haz el check»</li>
+          </ul>
+          <h3>Si algo falla</h3>
+          <dl className="tut-fix">
+            <dt>«No encuentro GOD'S FAM en este ordenador»</dt>
+            <dd>GOD'S FAM no está instalado con este usuario de Windows.</dd>
+            <dt>«Necesito que encienda su control remoto»</dt>
+            <dd>Haga el paso 2: botón «Sunday» en GOD'S FAM.</dd>
+            <dt>«GOD'S FAM no está abierto»</dt>
+            <dd>Ábralo, o dígale a S.I.O.N. «abre GOD'S FAM».</dd>
+            <dt>«No me ha dejado entrar»</dt>
+            <dd>Se cambió el PIN o se quitó el permiso a S.I.O.N. en la ventana «Sunday» de GOD'S FAM. Vuelva a dejarle entrar allí.</dd>
+            <dt>«Esta versión solo me deja pasar diapositivas…»</dt>
+            <dd>Actualice GOD'S FAM (paso 1).</dd>
+          </dl>
+        </div>
+      )}
+
+      {open === 'obs' && (
+        <div className="tut">
+          <p>
+            S.I.O.N. cambia las escenas de OBS, graba, emite en directo, silencia el micrófono y enciende la cámara virtual. Se conecta solo a OBS de
+            este ordenador y solo cuando usted le pide algo. Empezar o parar el directo siempre lo pregunta antes.
+          </p>
+          <ol className="tut-steps">
+            <li>
+              <b>OBS 28 o posterior</b> (el servidor WebSocket ya viene dentro; no hay que instalar nada más).
+            </li>
+            <li>
+              En OBS, abra el menú <b>Herramientas → «Ajustes del servidor WebSocket»</b>.
+            </li>
+            <li>
+              Marque <b>«Habilitar servidor WebSocket»</b>, deje marcado «Habilitar autenticación» y pulse <b>«Aplicar»</b>.
+            </li>
+            <li>
+              En esa misma ventana pulse <b>«Mostrar información de conexión»</b> y, junto a «Contraseña del servidor», <b>«Copiar»</b>.
+            </li>
+            <li>
+              En S.I.O.N.:{' '}
+              <a href="#" onClick={(e) => (e.preventDefault(), goObs())}>
+                Ajustes → OBS
+              </a>{' '}
+              → «Activar», pegue la contraseña y pulse «Probar conexión». Debe decir «Conectado con OBS…».
+            </li>
+            <li>
+              Ponga a las escenas <b>nombres claros</b> («Alabanza», «Predicación», «Anuncios»). S.I.O.N. las encuentra aunque las diga sin tildes o a
+              medias.
+            </li>
+          </ol>
+          <figure className="obs-mock" aria-label="Dibujo aproximado de la ventana de OBS">
+            <div className="om-title">Ajustes del servidor WebSocket</div>
+            <div className="om-body">
+              <div className="om-group">Ajustes del servidor</div>
+              <div className="om-row om-hl">
+                <span className="om-box on" /> Habilitar servidor WebSocket <i className="om-n">3</i>
+              </div>
+              <div className="om-row">
+                Puerto del servidor <span className="om-field">4455</span>
+              </div>
+              <div className="om-row">
+                <span className="om-box on" /> Habilitar autenticación
+              </div>
+              <div className="om-row">
+                Contraseña del servidor <span className="om-field">••••••••••</span> <span className="om-btn">Generar contraseña</span>
+              </div>
+              <div className="om-row om-hl">
+                <span className="om-btn">Mostrar información de conexión</span> <i className="om-n">4</i>
+              </div>
+            </div>
+            <figcaption>Así se ve en OBS (dibujo aproximado; los nombres son los de OBS en español).</figcaption>
+          </figure>
+          <h3>Qué puede decirle</h3>
+          <ul className="tut-say">
+            <li>«Cambia a la escena Predicación»</li>
+            <li>«¿Qué escenas hay?» · «¿Cómo está OBS?»</li>
+            <li>«Empieza a grabar» · «Para la grabación»</li>
+            <li>«Inicia la transmisión» (pregunta antes)</li>
+            <li>«Silencia el micro de OBS»</li>
+            <li>«Enciende la cámara virtual»</li>
+          </ul>
+          <h3>Si algo falla</h3>
+          <dl className="tut-fix">
+            <dt>«No consigo hablar con OBS»</dt>
+            <dd>OBS tiene que estar abierto y con «Habilitar servidor WebSocket» marcado (paso 3). Si en OBS el puerto no es 4455, cámbielo en Ajustes → OBS.</dd>
+            <dt>«La contraseña de OBS no es correcta»</dt>
+            <dd>Cópiela otra vez (paso 4). Si alguien pulsó «Generar contraseña» en OBS, la contraseña cambió.</dd>
+            <dt>«OBS pide contraseña»</dt>
+            <dd>Falta pegarla en Ajustes → OBS.</dd>
+            <dt>«No encuentro la escena…»</dt>
+            <dd>S.I.O.N. le dice las que hay: use uno de esos nombres.</dd>
+          </dl>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** OBS por su servidor WebSocket: activar, contraseña (cifrada) y probar. Apagado por defecto. */
 function ObsPanel() {
   const [info, setInfo] = useState<ObsInfo | null>(null)
@@ -182,7 +339,7 @@ function ObsPanel() {
           <ol className="obs-steps">
             <li>Abra OBS → menú <b>Herramientas → Ajustes del servidor WebSocket</b>.</li>
             <li>
-              Marque <b>«Activar servidor WebSocket»</b> y pulse <b>«Mostrar información de conexión»</b>.
+              Marque <b>«Habilitar servidor WebSocket»</b> y pulse <b>«Mostrar información de conexión»</b>.
             </li>
             <li>Copie la contraseña aquí abajo y pulse «Probar conexión».</li>
           </ol>
@@ -1195,6 +1352,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
           </li>
         </ul>
       </section>
+      <TutorialsPanel />
       <QuickEditor quick={quick} onSave={onQuick} />
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />

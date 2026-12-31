@@ -21,7 +21,7 @@ export interface ObsCmd {
 export type ObsProblem = 'off' | 'notRunning' | 'needPassword' | 'badPassword' | 'error'
 export const OBS_PROBLEM: Record<ObsProblem, string> = {
   off: 'La conexión con OBS está apagada. Actívela en Ajustes → OBS.',
-  notRunning: 'No consigo hablar con OBS. ¿Está abierto? Y en OBS: Herramientas → Ajustes del servidor WebSocket → «Activar servidor WebSocket».',
+  notRunning: 'No consigo hablar con OBS. ¿Está abierto? Y en OBS: Herramientas → Ajustes del servidor WebSocket → «Habilitar servidor WebSocket».',
   needPassword: 'OBS pide contraseña. Escríbala en Ajustes → OBS (la de Herramientas → Ajustes del servidor WebSocket → Mostrar información de conexión).',
   badPassword: 'La contraseña de OBS no es correcta. Cámbiela en Ajustes → OBS.',
   error: 'OBS no ha respondido bien.'

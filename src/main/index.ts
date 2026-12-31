@@ -253,6 +253,15 @@ app.whenReady().then(() => {
     return obsInfo()
   })
   ipcMain.handle('obs:test', () => obs.test())
+  // Tutoriales → «Comprobar ahora»: ¿llega S.I.O.N. a GOD'S FAM? (solo lee, no cambia nada)
+  ipcMain.handle('gf:check', async () => {
+    try {
+      const s = await gf.state(2000)
+      return { ok: true, say: `Conectado con GOD'S FAM. ${s.live ? `En directo: ${s.live.title}.` : 'No hay nada en directo ahora.'}` }
+    } catch (e) {
+      return { ok: false, say: e instanceof Error ? e.message : String(e) }
+    }
+  })
   ipcMain.handle('brain:chat', async (_e, histRaw: unknown, noteRaw: unknown) => {
     const asked = HistoryZ.parse(histRaw)
     // la orden se intentó sin IA y no salió: el cerebro lo sabe y razona otra forma

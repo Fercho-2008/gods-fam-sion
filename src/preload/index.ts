@@ -115,6 +115,7 @@ const api = {
   obs: (): Promise<ObsInfo> => ipcRenderer.invoke('obs:get'),
   setObs: (v: { enabled?: boolean; port?: number; password?: string }): Promise<ObsInfo> => ipcRenderer.invoke('obs:set', v),
   testObs: (): Promise<{ ok: boolean; say: string; scenes?: string[] }> => ipcRenderer.invoke('obs:test'),
+  checkGf: (): Promise<{ ok: boolean; say: string }> => ipcRenderer.invoke('gf:check'),
   removeRecipe: (key: string): Promise<RecipeInfo[]> => ipcRenderer.invoke('recipes:remove', key),
   audio: (): Promise<AudioDevices> => ipcRenderer.invoke('audio:get'),
   setAudio: (a: AudioDevices): Promise<AudioDevices> => ipcRenderer.invoke('audio:set', a),
