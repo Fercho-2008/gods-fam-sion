@@ -1555,7 +1555,7 @@ function CartesiaPanel() {
       <div className="vrow">
         <div>
           <b>ID de la voz</b>
-          <p>El identificador de la voz que eligió en Cartesia (en su biblioteca de voces, «Copy ID»).</p>
+          <p>El identificador de la voz en Cartesia (en su biblioteca de voces, «Copy ID»). {info.voiceId === '9aea78cb-ba89-4a82-aa15-31b55a89b75d' ? 'Ahora: Octavio.' : ''}</p>
         </div>
         <div className="vact">
           <input className="ca-voice" value={vid} placeholder="p. ej. a0e99841-438c-…" onChange={(e) => setVid(e.target.value.trim())} />
