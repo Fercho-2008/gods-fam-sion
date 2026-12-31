@@ -16,6 +16,7 @@ const START_DIRS = [
   join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
   join(process.env.ProgramData ?? 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
 ]
+const DESKTOP_DIRS = [join(process.env.USERPROFILE ?? '', 'Desktop'), join(process.env.USERPROFILE ?? '', 'OneDrive', 'Escritorio'), join(process.env.USERPROFILE ?? '', 'OneDrive', 'Desktop'), join(process.env.PUBLIC ?? 'C:\\Users\\Public', 'Desktop')]
 // accesos que no son el programa en sí
 const SKIP = /(desinstalar|uninstall|readme|l[eé]ame|help|ayuda|website|sitio web|documentation|license|licencia|release notes|manual)/i
 
@@ -52,6 +53,10 @@ export async function loadStoreApps(): Promise<void> {
 export function listApps(): AppEntry[] {
   if (cache && Date.now() - cache.at < 5 * 60_000) return cache.apps
   const apps: AppEntry[] = []
+  // PRIMERO los accesos del escritorio: son los que el usuario usa de verdad. Con el mismo nombre en el menú Inicio gana el
+  // del escritorio (p. ej. GOD'S FAM: el del escritorio abre siempre la última versión; el del menú Inicio era una
+  // instalación vieja, la 0.2.0, que ya no abre los datos y S.I.O.N. la abría)
+  for (const d of DESKTOP_DIRS) walk(d, apps, 4)
   for (const d of START_DIRS) walk(d, apps)
   const names = new Set(apps.map((a) => a.name.toLowerCase()))
   for (const s of storeApps) if (!names.has(s.name.toLowerCase())) apps.push(s)
@@ -158,12 +163,23 @@ export function findWindow(wins: WinInfo[], query: string, proc: string | null, 
   let score = 0
   for (const w of wins) {
     if (ownPid.includes(w.pid)) continue
+    // la consola de un acceso que se está preparando («GOD'S FAM - preparando») no es el programa
+    if (/^(powershell|pwsh|cmd|conhost|wscript|cscript|windowsterminal)$/i.test(w.proc) && !/powershell|consola|terminal|simbolo/i.test(query)) continue
     let s = 0
     if (proc && w.proc.toLowerCase() === proc) s = 120
-    s = Math.max(s, matchScore(query, w.proc), matchScore(query, w.title) * 0.9)
-    // el título suele ser «documento - Programa»: se mira la última parte
-    const tail = w.title.split(/ [-–—] /).pop() ?? ''
-    s = Math.max(s, matchScore(query, tail))
+    s = Math.max(s, matchScore(query, w.proc))
+    // por el título SOLO si el título ES el programa: entero, empieza por él o su última parte («documento - Programa»).
+    // Antes valía con que el nombre saliera en medio del título: una ventana de Claude que decía «…de GOD'S FAM» se
+    // tomaba por GOD'S FAM, S.I.O.N. contestaba «ya estaba abierto» y no lo abría.
+    const title = w.title.trim()
+    const tail = title.split(/ [-–—|] /).pop() ?? ''
+    const head = title.split(/ [-–—|] /)[0] ?? ''
+    for (const part of [title, head, tail]) {
+      const m = matchScore(query, part)
+      if (m >= 80) s = Math.max(s, m) // 100 = igual; 80 = empieza por el nombre
+    }
+    // «GOD'S FAM» no es «GOD'S FAM SION» (el asistente) ni al revés
+    if (/sion/i.test(title) !== /sion/i.test(query) && /god['’]?s fam/i.test(title)) s = 0
     if (s > score) {
       score = s
       best = w
