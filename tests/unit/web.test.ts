@@ -30,6 +30,26 @@ describe('internet', () => {
   })
 })
 
+describe('lo que suena en el navegador', () => {
+  it('volumen del vídeo, no el de Windows', () => {
+    expect(parseCommand('sube el volumen de YouTube')).toEqual({ kind: 'media', op: 'up' })
+    expect(parseCommand('súbele el volumen al vídeo')).toEqual({ kind: 'media', op: 'up' })
+    expect(parseCommand('baja el volumen de la canción')).toEqual({ kind: 'media', op: 'down' })
+    expect(parseCommand('pon el volumen de youtube al 40')).toEqual({ kind: 'media', op: 'set', value: 40 })
+    expect(parseCommand('silencia el vídeo')).toEqual({ kind: 'media', op: 'mute' })
+    expect(parseCommand('súbele el volumen a tu hijo soy')).toEqual({ kind: 'media', op: 'up' })
+    expect(parseCommand('baja un poco la música')).toEqual({ kind: 'media', op: 'down' })
+    expect(parseCommand('sube el volumen')).toMatchObject({ kind: 'volume', op: 'up' })
+    expect(parseCommand('sube el volumen del ordenador')).toMatchObject({ kind: 'volume', op: 'up' })
+  })
+  it('pausa y siguiente', () => {
+    expect(parseCommand('pausa el vídeo')).toEqual({ kind: 'media', op: 'pause' })
+    expect(parseCommand('pausa')).toEqual({ kind: 'media', op: 'pause' })
+    expect(parseCommand('reanuda la canción')).toEqual({ kind: 'media', op: 'play' })
+    expect(parseCommand('pasa a la siguiente canción')).toEqual({ kind: 'media', op: 'next' })
+  })
+})
+
 describe('llamada mal oída por Whisper', () => {
   it('quita la llamada aunque venga deformada', () => {
     expect(stripWakeHeard('Oresión Pon alguna canción en Youtube')).toBe('Pon alguna canción en Youtube')

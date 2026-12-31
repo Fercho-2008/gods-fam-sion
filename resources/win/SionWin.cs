@@ -106,4 +106,76 @@ public static class SionWin {
     else if (op == "set") { Key(0xAE, 50); Key(0xAF, Math.Max(0, Math.Min(100, value)) / 2); }
     return "ok";
   }
+
+  // ---- volumen de UN programa (el mezclador de volumen de Windows), con Core Audio ----
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+  [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { int NotImpl1(); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev); }
+  [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+  [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionManager2 { int NotImpl1(); int NotImpl2(); [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator e); }
+  [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionEnumerator { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, out IAudioSessionControl2 s); }
+  [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionControl2 {
+    int NotImpl0(); int NotImpl1(); int NotImpl2(); int NotImpl3(); int NotImpl4(); int NotImpl5(); int NotImpl6(); int NotImpl7(); int NotImpl8();
+    int NotImpl9(); int NotImpl10(); [PreserveSig] int GetProcessId(out uint pid);
+  }
+  [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface ISimpleAudioVolume {
+    [PreserveSig] int SetMasterVolume(float v, ref Guid ctx); [PreserveSig] int GetMasterVolume(out float v);
+    [PreserveSig] int SetMute(bool m, ref Guid ctx); [PreserveSig] int GetMute(out bool m);
+  }
+
+  /**
+   * Sube/baja/pone/silencia el volumen de los programas cuyo proceso se llama como alguno de «procs» (p. ej. chrome,msedge).
+   * Devuelve {"found":n,"level":0-100,"muted":bool} (found 0 = ese programa no está sonando ni tiene sonido abierto).
+   */
+  public static string AppVolume(string procs, string op, int value) {
+    var names = new HashSet<string>(procs.ToLowerInvariant().Split(','));
+    var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+    IMMDevice dev; en.GetDefaultAudioEndpoint(0, 1, out dev);
+    var iid = typeof(IAudioSessionManager2).GUID; object o; dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+    var mgr = (IAudioSessionManager2)o;
+    IAudioSessionEnumerator se; mgr.GetSessionEnumerator(out se);
+    int n; se.GetCount(out n);
+    int found = 0; float level = 0; bool muted = false; var g = Guid.Empty;
+    for (int i = 0; i < n; i++) {
+      IAudioSessionControl2 s; se.GetSession(i, out s);
+      uint pid; s.GetProcessId(out pid);
+      string name = "";
+      try { name = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant(); } catch { continue; }
+      if (!names.Contains(name)) continue;
+      var vol = (ISimpleAudioVolume)s;
+      float v; vol.GetMasterVolume(out v);
+      if (op == "up") v = Math.Min(1f, v + 0.15f);
+      else if (op == "down") v = Math.Max(0f, v - 0.15f);
+      else if (op == "set") v = Math.Max(0, Math.Min(100, value)) / 100f;
+      if (op == "up" || op == "down" || op == "set") { vol.SetMasterVolume(v, ref g); vol.SetMute(false, ref g); }
+      if (op == "mute") vol.SetMute(true, ref g);
+      if (op == "unmute") vol.SetMute(false, ref g);
+      vol.GetMasterVolume(out level); vol.GetMute(out muted);
+      found++;
+    }
+    return "{\"found\":" + found + ",\"level\":" + (int)Math.Round(level * 100) + ",\"muted\":" + (muted ? "true" : "false") + "}";
+  }
+
+  /** Trae la ventana al frente y pulsa teclas (formato SendKeys, p. ej. «{UP}{UP}»). */
+  public static string Keys(long hv, string keys) {
+    var h = new IntPtr(hv);
+    if (IsIconic(h)) ShowWindow(h, 9);
+    SetForegroundWindow(h);
+    System.Threading.Thread.Sleep(250);
+    SendKeys.SendWait(keys);
+    return "ok";
+  }
+
+  /** Teclas multimedia (pausa/reproducir = 0xB3, siguiente = 0xB0, anterior = 0xB1): Chrome y Edge las pasan a YouTube. */
+  public static string MediaKey(string op) {
+    if (op == "pause" || op == "play") Key(0xB3, 1);
+    else if (op == "next") Key(0xB0, 1);
+    else if (op == "prev") Key(0xB1, 1);
+    return "ok";
+  }
 }

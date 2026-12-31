@@ -28,12 +28,15 @@ export type Command =
   | { kind: 'newFolder'; name: string; where?: Where }
   | { kind: 'lock' }
   | { kind: 'web'; op: WebOp; query?: string; site?: string }
+  | { kind: 'media'; op: MediaOp; value?: number }
 
 export const FILE_TYPES = ['pdf', 'imagen', 'documento', 'hoja', 'presentacion', 'video', 'audio', 'texto', 'cualquiera'] as const
 export const WHERES = ['documentos', 'escritorio', 'descargas', 'imagenes', 'musica', 'videos', 'todo'] as const
 export const SETTINGS = ['modoOscuro', 'luzNocturna', 'brillo', 'wifi', 'bluetooth', 'noMolestar'] as const
 export const SETTINGS_PAGES = ['pantalla', 'sonido', 'wifi', 'bluetooth', 'actualizaciones', 'bateria', 'aplicaciones', 'almacenamiento', 'impresoras', 'fondo', 'red', 'privacidad', 'raton', 'teclado', 'hora'] as const
 export const WEB_OPS = ['play', 'youtube', 'search', 'open'] as const
+export const MEDIA_OPS = ['up', 'down', 'set', 'mute', 'unmute', 'pause', 'play', 'next', 'prev'] as const
+export type MediaOp = (typeof MEDIA_OPS)[number]
 export type WebOp = (typeof WEB_OPS)[number]
 /** Páginas conocidas por su nombre («abre YouTube»). */
 export const SITES: Record<string, string> = { youtube: 'https://www.youtube.com', google: 'https://www.google.com', gmail: 'https://mail.google.com', 'google maps': 'https://www.google.com/maps', maps: 'https://www.google.com/maps', 'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', 'whatsapp web': 'https://web.whatsapp.com', facebook: 'https://www.facebook.com', instagram: 'https://www.instagram.com', twitter: 'https://x.com', wikipedia: 'https://es.wikipedia.org', 'youtube music': 'https://music.youtube.com', spotify: 'https://open.spotify.com', 'chat gpt': 'https://chatgpt.com', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com' }
@@ -70,6 +73,7 @@ export const ACTION_CATALOG = [
   'Ver: {"kind":"look","target":"screen|file","name":"…"(si es archivo),"where":…,"question":"…"(opcional)} mirar la pantalla o una imagen y decir qué hay.',
   'Windows: {"kind":"setting","name":"modoOscuro|luzNocturna|brillo|wifi|bluetooth|noMolestar","value":"on"|"off"|0-100 (brillo)} · {"kind":"settingsPage","page":"pantalla|sonido|wifi|bluetooth|actualizaciones|bateria|aplicaciones|almacenamiento|impresoras|fondo|red|privacidad|raton|teclado|hora"} abrir esa página de Configuración · {"kind":"info","what":"bateria|disco|memoria|procesador|ip|encendido|wifi"} decir el estado · {"kind":"volume","op":"up|down|mute|unmute|set","value":0-100} · {"kind":"lock"} bloquear el ordenador.',
   'Internet: {"kind":"web","op":"play","query":"canción o vídeo"} pone en YouTube el primer vídeo que encuentra (si no le han dicho cuál, pregunta qué canción quiere, sin acción) · {"kind":"web","op":"youtube","query":"…"} buscar en YouTube · {"kind":"web","op":"search","query":"…"} buscar en Google · {"kind":"web","op":"open","site":"youtube|google|gmail|maps|drive|whatsapp web|wikipedia|… o una dirección como ejemplo.com"} abrir una página.',
+  'Lo que suena en el navegador (YouTube): {"kind":"media","op":"up|down|set|mute|unmute|pause|play|next|prev","value":0-100 (con set)} sube/baja el volumen del vídeo, lo silencia, lo pausa, lo reanuda o pasa al siguiente. Si el usuario nombra un vídeo, una canción, un título, la música o YouTube, usa SIEMPRE media, NUNCA volume (volume es el de todo Windows y solo para «el volumen del PC/general»). «Sube/baja» sin número = op up/down, nunca set al máximo.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
 
@@ -96,7 +100,8 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('info'), what: z.enum(INFO) }),
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
   z.object({ kind: z.literal('lock') }),
-  z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional() })
+  z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional() }),
+  z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional() })
 ])
 
 /**
@@ -220,6 +225,23 @@ export function parseCommand(text: string): Command | null {
     const where = im[2] === 'fotos' ? 'imagenes' : (im[2] as Where | undefined)
     return { kind: 'look', target: 'file', name: im[1], ...(where ? { where } : {}), ...(im[3] ? { question: im[3] } : {}) }
   }
+
+  // ---- lo que suena en el navegador (YouTube): antes que el volumen de Windows ----
+  const MW = '(?:de |del |a |al )?(?:la |el )?(?:youtube|reproductor|video|musica|cancion|tema|chrome|navegador)'
+  let md = t.match(new RegExp(`^(sube|subir|subeme|sube un poco|aumenta|baja|bajar|bajame|baja un poco|disminuye) (?:el )?(?:volumen|sonido) ${MW}$|^(sube|baja|subele|bajale|subeme|bajame)(?: un poco)?(?: el volumen)? ${MW}$`))
+  if (md) return { kind: 'media', op: /^(sub|aum)/.test(md[1] ?? md[2]) ? 'up' : 'down' }
+  // «súbele el volumen a Tu hijo soy», «baja un poco la música»: un título o lo que suena → el vídeo, no Windows
+  md = t.match(/^(sube|subele|subeme|baja|bajale|bajame)(?: un poco)?(?: mas)?(?: el (?:volumen|sonido))? (?:a |al |de |del )?(.+)$/)
+  if (md && /^(?:el )?(?:(?:volumen|sonido) )?(?:del |de |al )?(?:el )?(?:pc|ordenador|equipo|windows|sistema|altavoces?|general|todo)$|volumen general/.test(md[2])) return { kind: 'volume', op: /^sub/.test(md[1]) ? 'up' : 'down' }
+  if (md && !/\d|brillo|luz|pantalla|^(?:el )?(?:(?:volumen|sonido) ?)?(?:un poco)?$/.test(md[2])) return { kind: 'media', op: /^sub/.test(md[1]) ? 'up' : 'down' }
+  md = t.match(new RegExp(`^(?:pon|deja) (?:el )?(?:volumen|sonido) ${MW} (?:al|a|en) (\\d{1,3})(?: por ciento| %)?$`))
+  if (md && Number(md[1]) <= 100) return { kind: 'media', op: 'set', value: Number(md[1]) }
+  if (new RegExp(`^(silencia|mutea|quita el sonido ${MW.replace('(?:de |del |a |al )?', '(?:de |del |a |al )')}) ?${MW}?$`).test(t) && /youtube|reproductor|video|musica|cancion|chrome|navegador/.test(t)) return { kind: 'media', op: 'mute' }
+  if (/^(quita el silencio|activa el sonido|devuelve el sonido) (de |del |a |al )?(la |el )?(youtube|reproductor|video|musica|cancion|chrome|navegador)$/.test(t)) return { kind: 'media', op: 'unmute' }
+  if (/^(pausa|pausalo|pausala|para|paralo|parala|deten|detenlo|pon pausa|pon en pausa)( (a |al )?(el |la )?(video|cancion|musica|youtube|reproductor|tema))?$/.test(t)) return { kind: 'media', op: 'pause' }
+  if (/^(reanuda|reanudalo|continua|sigue|dale al play|vuelve a ponerlo|quita la pausa)( (el |la )?(video|cancion|musica|youtube|reproductor))?$/.test(t)) return { kind: 'media', op: 'play' }
+  if (/^((pasa|pon|salta) (a )?(la |el )?(siguiente|otra|otro) ?(cancion|video|tema)?|siguiente (cancion|video|tema)|la siguiente|cambia de (cancion|video))$/.test(t)) return { kind: 'media', op: 'next' }
+  if (/^((pon|vuelve a) (la |el )?(anterior) ?(cancion|video)?|(cancion|video) anterior)$/.test(t)) return { kind: 'media', op: 'prev' }
 
   // ---- Internet (antes del límite de palabras: los títulos de canciones son largos) ----
   let w = t.match(/^(?:pon|ponme|reproduce|reproduceme|toca|quiero (?:oir|escuchar|ver)) (?:la cancion |el video |el tema |la musica de |musica de |algo de |canciones de )?(.+?) (?:en|de) youtube$/)

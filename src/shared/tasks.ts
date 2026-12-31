@@ -43,6 +43,7 @@ export function stepLabel(c: Command): string {
     case 'look': return c.target === 'screen' ? 'Mirar la pantalla' : `Mirar la imagen ${q(c.name)}`.trim()
     case 'setting': return `Ajustar ${SETTING_TEXT[c.name]}`
     case 'settingsPage': return `Abrir Configuración: ${c.page}`
+    case 'media': return ({ up: 'Subir el volumen del vídeo', down: 'Bajar el volumen del vídeo', set: `Poner el vídeo al ${c.value ?? 0} %`, mute: 'Silenciar el vídeo', unmute: 'Quitar el silencio del vídeo', pause: 'Pausar', play: 'Reanudar', next: 'Pasar al siguiente', prev: 'Volver al anterior' } as const)[c.op]
     case 'web': return c.op === 'play' ? (c.query ? `Poner «${c.query}» en YouTube` : 'Preguntar qué canción') : c.op === 'open' ? `Abrir ${c.site ?? 'la página'}` : `Buscar «${c.query ?? ''}»`
     case 'info': return `Consultar ${INFO_TEXT[c.what]}`
     case 'newFolder': return `Crear la carpeta ${q(c.name)}`

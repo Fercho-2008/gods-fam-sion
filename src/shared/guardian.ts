@@ -27,6 +27,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'notes.write': { id: 'notes.write', level: 'free', label: 'Apuntar una nota en «Notas de S.I.O.N.»' },
   'files.search': { id: 'files.search', level: 'free', label: 'Buscar archivos' },
   'files.open': { id: 'files.open', level: 'free', label: 'Abrir un archivo o una carpeta' },
+  'media.control': { id: 'media.control', level: 'free', label: 'Controlar lo que suena en el navegador (volumen, pausa, siguiente)' },
   'web.open': { id: 'web.open', level: 'free', label: 'Abrir una página o poner un vídeo en el navegador' },
   // leer o mirar envía el contenido al cerebro online: la primera vez se pregunta
   'files.read': { id: 'files.read', level: 'learned', label: 'Leer un archivo (se envía su texto al cerebro)' },

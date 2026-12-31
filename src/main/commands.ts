@@ -10,7 +10,9 @@ import { decide } from '@shared/guardian'
 import type { TaskBoard } from '@shared/tasks'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, placeWindow, procOf, setAppVolume, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+
+const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
 export type Guarded = (action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key?: string) => Promise<CmdReply>
 export type CmdReply = { handled: false } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string } }
@@ -142,6 +144,28 @@ export function makeCommands(d: Deps) {
         await setVolume(cmd.op, cmd.value ?? 0)
         record('system.status', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', '')
         const say = { up: 'Subo el volumen.', down: 'Bajo el volumen.', mute: 'Sonido silenciado.', unmute: 'Sonido activado.', set: `Volumen al ${cmd.value} %.` }[cmd.op]
+        return { handled: true, ok: true, say }
+      }
+      case 'media': {
+        // lo que suena en el navegador: volumen del navegador en el mezclador de Windows (no toca el resto del PC)
+        // y teclas multimedia para pausa / siguiente (Chrome, Edge y Brave se las pasan a YouTube)
+        if (['pause', 'play', 'next', 'prev'].includes(cmd.op)) {
+          await mediaKey(cmd.op as 'pause' | 'play' | 'next' | 'prev')
+          record('media.control', cmd.op, 'allow', 'ok', '')
+          return { handled: true, ok: true, say: { pause: 'Pausado.', play: 'Sigo.', next: 'Paso al siguiente.', prev: 'Vuelvo al anterior.' }[cmd.op as 'pause'] }
+        }
+        const before = await setAppVolume(BROWSERS, 'get')
+        if (!before.found) return { handled: true, ok: false, say: 'No veo ningún navegador con sonido. ¿Está sonando el vídeo?' }
+        let say = ''
+        if (cmd.op === 'up' && before.level >= 100 && !before.muted) {
+          // el navegador ya está al máximo: lo que queda es el volumen de Windows
+          await setVolume('up')
+          say = 'El navegador ya estaba al máximo: subo el volumen general.'
+        } else {
+          const r = await setAppVolume(BROWSERS, cmd.op, cmd.value ?? 0)
+          say = cmd.op === 'mute' ? 'Vídeo silenciado.' : cmd.op === 'unmute' ? 'Le devuelvo el sonido al vídeo.' : `Volumen del vídeo al ${r.level} %.`
+        }
+        record('media.control', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', 'ok', say)
         return { handled: true, ok: true, say }
       }
       case 'open': {
