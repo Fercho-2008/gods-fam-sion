@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
 import { PushToTalk, StreamSpeaker, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking } from './voice'
 
 /** la voz que está hablando (o la última que habló) */
@@ -21,7 +21,8 @@ import { startOrb } from './orb'
 import { Icon, type IconName } from './ui/icons'
 import { useVisiblePoll } from './ui/hooks'
 import { ActivityPanel, HealthPanel, QuickPanel, TaskPanel } from './ui/panels'
-import { AppsPage, HistoryPage, PendingPage, QuickEditor, TasksPage } from './ui/pages'
+import { AppsPage, HistoryPage, PendingPage, TasksPage } from './ui/pages'
+import { MemoryPage, useMemory } from './ui/memory'
 import './app.css'
 
 declare global {
@@ -49,7 +50,7 @@ const NAV: { id: Tab; label: string; icon: IconName; soon?: boolean }[] = [
   { id: 'historial', label: 'Historial', icon: 'historial' },
   { id: 'study', label: 'SION Study', icon: 'study', soon: true },
   { id: 'habilidades', label: 'Habilidades', icon: 'habilidades', soon: true },
-  { id: 'memoria', label: 'Memoria', icon: 'memoria', soon: true },
+  { id: 'memoria', label: 'Memoria', icon: 'memoria' },
   { id: 'ajustes', label: 'Ajustes', icon: 'ajustes' }
 ]
 
@@ -1853,7 +1854,7 @@ function CloudflareEar({ has, onChange }: { has: boolean; onChange: (earsBy: str
     </div>
   )
 }
-function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, quick, onQuick, version }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void; wake: { enabled: boolean; model: boolean } | null; onWake: (w: { enabled: boolean; model: boolean }) => void; quick: QuickAction[]; onQuick: (q: QuickAction[]) => void; version: string }) {
+function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, version }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void; wake: { enabled: boolean; model: boolean } | null; onWake: (w: { enabled: boolean; model: boolean }) => void; version: string }) {
   if (!status) return null
   return (
     <div className="settings page">
@@ -1903,7 +1904,6 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
         </ul>
       </section>
       <TutorialsPanel />
-      <QuickEditor quick={quick} onSave={onQuick} />
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
       <PaidVoices />
@@ -1978,15 +1978,14 @@ function App() {
   const [online, setOnline] = useState(navigator.onLine)
   const [tasks, setTasks] = useState<TaskState[]>([])
   const [apps, setApps] = useState<AppStatus[]>([])
-  const [quick, setQuick] = useState<QuickAction[]>([])
   const [brain, setBrain] = useState<{ provider: ProviderId; ok: boolean } | null>(null)
+  const [mem, setMem] = useMemory()
   const [errorAt, setErrorAt] = useState(0)
   const [, rerender] = useState(0)
   useEffect(() => {
     void window.sion.orbSettings().then(setOrb)
     void window.sion.wakeStatus().then(setWakeSt)
     void window.sion.tasks().then(setTasks)
-    void window.sion.quick().then(setQuick)
     const off = window.sion.onTask((t) => setTasks((l) => [t, ...l.filter((x) => x.id !== t.id)].slice(0, 30)))
     const f = () => setFocused(true)
     const b = () => setFocused(false)
@@ -2086,17 +2085,10 @@ function App() {
         needs="Hoy sus habilidades son las órdenes del catálogo (programas, archivos, ver, Windows). Esta sección llegará con SION Study."
       />
     )
-  else if (tab === 'memoria')
-    page = (
-      <PendingPage
-        icon="memoria"
-        title="Memoria y contexto"
-        what={['Proyecto activo y preferencias', 'Decisiones recientes que deba recordar', 'Borrar o corregir lo que recuerde']}
-        needs="La memoria básica está prevista en la fase 1 (después del diseño). Hoy S.I.O.N. solo recuerda la conversación abierta."
-      />
-    )
+  else if (tab === 'memoria') page = <MemoryPage view={mem} onView={setMem} onRun={chat.run} busy={busy} />
+
   else if (tab === 'ajustes')
-    page = <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} wake={wakeSt} onWake={setWakeSt} quick={quick} onQuick={setQuick} version={version} />
+    page = <Settings status={status} onStatus={setStatus} voice={voice} onVoice={setVoice} orb={orb} onOrb={setOrb} wake={wakeSt} onWake={setWakeSt} version={version} />
 
   return (
     <div className="app">
@@ -2147,7 +2139,7 @@ function App() {
           <Stage core={core} activity={activity} mode={mode} />
           <div className="col-right">
             <TaskPanel task={shown} />
-            <QuickPanel quick={quick} busy={busy} onRun={chat.run} onEdit={() => setTab('ajustes')} />
+            <QuickPanel quick={(mem?.shortcuts ?? []).filter((s) => s.button).map((s) => ({ label: s.phrase.charAt(0).toUpperCase() + s.phrase.slice(1), text: s.phrase }))} busy={busy} onRun={chat.run} onEdit={() => setTab('memoria')} />
           </div>
           <div className="row-bottom">
             {chat.history}

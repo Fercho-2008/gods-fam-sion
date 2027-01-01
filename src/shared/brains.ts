@@ -185,7 +185,9 @@ export function claimsAction(text: string): boolean {
   // «Buscando información sobre Segovia.», «Leyendo Deuteronomio 18.»: dice que lo está haciendo (medido el 1-1-2027: sin ACCIONES, no hacía nada)
   const doing = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(buscando|leyendo|abriendo|poniendo|proyectando|consultando|mirando|comprobando|reproduciendo|preparando|cargando|investigando|averiguando|localizando|revisando)\b/i
   const wait = /^(un momento|un segundo|déjeme|permítame|enseguida|ahora mismo)\b/i
-  return verbs.test(head) || doing.test(head) || wait.test(head.trim())
+  // «Apuntado, señor», «Queda guardado», «Lo recordaré»: dice que lo ha guardado en la memoria (medido el 1-1-2027: sin ACCIONES no se guardaba)
+  const kept = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(entendido[.,]?\s*(señor[.,]?\s*)?)?(apuntad[oa]|anotad[oa]|guardad[oa]|memorizad[oa]|lo (recordaré|recuerdo|apunto|guardo|memorizo|anoto)|lo tendré en cuenta|queda (apuntad[oa]|guardad[oa]|anotad[oa]|grabad[oa])|cuando (me )?diga «?[^»]{2,40}»?,? (le )?(diré|haré|pondré|abriré))/i
+  return verbs.test(head) || doing.test(head) || wait.test(head.trim()) || kept.test(head)
 }
 export const FIX_PLAN =
   '(Aviso del programa, no del usuario) Tu respuesta no traía un bloque ACCIONES válido, así que NO se ha hecho nada. Si hay que hacer algo, responde otra vez SOLO con el formato exacto: una línea «ACCIONES: [ … ]» con acciones del catálogo (JSON válido) y otra «DECIR: …». Si de verdad no se puede, dilo sin prometer nada.'

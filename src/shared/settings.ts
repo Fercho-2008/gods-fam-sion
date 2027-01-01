@@ -20,6 +20,8 @@ export const DEFAULT_QUICK: QuickAction[] = [
 /** Ajustes de S.I.O.N. (en %APPDATA%\GodsFamSion\settings.json). Todo campo nuevo con valor por defecto. */
 export const SettingsSchema = z.object({
   userName: z.string().max(40).default('Señor'),
+  /** los botones de «Acciones rápidas» ya pasaron a ser atajos de la memoria (1-1-2027) */
+  quickInMemory: z.boolean().default(false),
   brain: z
     .object({
       order: z.array(Provider).default(DEFAULT_ORDER),

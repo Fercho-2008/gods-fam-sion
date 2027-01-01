@@ -17,6 +17,8 @@ import { appsStatus, pcHealth, resetAppsCache, startMenuNames } from './health'
 import { TaskBoard } from '@shared/tasks'
 import { SionMonitor } from './monitor'
 import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
+import { isTeaching, TEACH_NOTE, addFact, liveFacts, liveShortcuts, matchShortcut, memoryPrompt, removeFact, removeShortcut, saveShortcut, shortcutId, shortcutRequest } from '@shared/memory'
+import { MemoryStore } from './memorySync'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -108,7 +110,11 @@ function createWindow(): void {
   win.once('ready-to-show', () => {
     const wait = splash ? Math.max(0, SPLASH_MIN_MS - (Date.now() - t0)) : 0
     setTimeout(() => {
-      if (win && !win.isDestroyed()) win.show()
+      // se abre a pantalla completa (maximizada, con la barra de tareas visible): petición del usuario, 1-1-2027
+      if (win && !win.isDestroyed()) {
+        win.maximize()
+        win.show()
+      }
       if (splash && !splash.isDestroyed()) splash.close()
     }, wait)
   })
@@ -156,6 +162,60 @@ app.whenReady().then(() => {
   }
 
   ipcMain.handle('app:info', () => ({ version: VERSION, dataDir: dir, userName: settings.userName }))
+
+  // ---- memoria compartida (Fase 2): este PC + el almacén de Cloudflare de su cuenta ----
+  const memory = new MemoryStore(
+    join(dir, 'memoria.json'),
+    () => {
+      const s = secrets.get('cloudflare')
+      const i = s ? s.indexOf(':') : -1
+      return s && i > 0 && CF_ACCOUNT_RE.test(s.slice(0, i)) ? { account: s.slice(0, i), token: s.slice(i + 1) } : null
+    },
+    fetch,
+    () => sendMemory()
+  )
+  const memoryView = () => ({ facts: liveFacts(memory.memory), shortcuts: liveShortcuts(memory.memory), state: memory.state })
+  const sendMemory = () => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('memory:update', memoryView())
+  }
+  // los botones de «Acciones rápidas» pasan a ser atajos (mismo id en los dos PCs: no salen repetidos)
+  if (!settings.quickInMemory) {
+    memory.update((m) => settings.quick.reduce((acc, q) => (liveShortcuts(acc).some((s) => s.id === shortcutId(q.label)) ? acc : saveShortcut(acc, q.label, [q.text], 1, true)), m))
+    settings.quickInMemory = true
+    saveSettings()
+  }
+  const syncMemory = async () => {
+    const st = await memory.sync()
+    if (st.kind === 'error') log?.add({ action: 'memory.sync', detail: '', verdict: 'allow', approvedBy: 'auto', result: 'error', message: st.why })
+    sendMemory()
+    return memoryView()
+  }
+  setTimeout(() => void syncMemory(), 4000)
+  setInterval(() => void syncMemory(), 10 * 60_000)
+  ipcMain.handle('memory:get', () => memoryView())
+  ipcMain.handle('memory:sync', () => syncMemory())
+  ipcMain.handle('memory:addFact', (_e, t: unknown) => {
+    memory.update((m) => addFact(m, z.string().trim().min(1).max(300).parse(t), Date.now()))
+    return memoryView()
+  })
+  ipcMain.handle('memory:removeFact', (_e, id: unknown) => {
+    memory.update((m) => removeFact(m, z.string().max(80).parse(id), Date.now()))
+    return memoryView()
+  })
+  ipcMain.handle('memory:saveShortcut', (_e, raw: unknown) => {
+    const v = z.object({ phrase: z.string().trim().min(2).max(60), steps: z.array(z.string().trim().min(1).max(200)).min(1).max(12), button: z.boolean(), oldId: z.string().max(80).optional() }).parse(raw)
+    memory.update((m) => {
+      const id = shortcutId(v.phrase)
+      const base = v.oldId && v.oldId !== id ? removeShortcut(m, v.oldId, Date.now()) : m
+      const out = saveShortcut(base, v.phrase, v.steps, Date.now(), v.button)
+      return { ...out, shortcuts: out.shortcuts.map((s) => (s.id === id && !v.button ? { ...s, button: undefined } : s)) }
+    })
+    return memoryView()
+  })
+  ipcMain.handle('memory:removeShortcut', (_e, id: unknown) => {
+    memory.update((m) => removeShortcut(m, z.string().max(80).parse(id), Date.now()))
+    return memoryView()
+  })
 
   // ---- tope del 10 % ----
   const monitor = new SionMonitor((s, entered) => {
@@ -303,7 +363,17 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('brain:chat', async (_e, histRaw: unknown, noteRaw: unknown) => {
-    const asked = HistoryZ.parse(histRaw)
+    const said = HistoryZ.parse(histRaw)
+    // un atajo de voz («prepara el culto»): el cerebro recibe todos sus pasos para hacerlos en orden
+    const lastUser = said.map((m) => m.role).lastIndexOf('user')
+    const sc = lastUser >= 0 ? matchShortcut(said[lastUser].content, memory.memory) : null
+    const asked = sc ? said.map((m, i) => (i === lastUser ? { ...m, content: shortcutRequest(sc) } : m)) : said
+    // «cuando diga X, haz…» crea un atajo: los pasos NO se hacen ahora (el 1-1-2027 los hizo y puso YouTube)
+    const teaching = !sc && lastUser >= 0 && lastUser === said.length - 1 && isTeaching(said[lastUser].content)
+    const onlyShortcut = (p: NonNullable<ReturnType<typeof extractPlan>>) => {
+      const a = p.actions.filter((x) => x.kind === 'shortcut')
+      return a.length ? { ...p, actions: a } : null
+    }
     // la orden se intentó sin IA y no salió: el cerebro lo sabe y razona otra forma
     const note = z.string().max(600).optional().parse(noteRaw ?? undefined)
     if (settings.voice.speak) tts.warm() // la voz arranca mientras el cerebro piensa
@@ -318,7 +388,9 @@ app.whenReady().then(() => {
     const ctx = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
     const history: ChatMessage[] = [
       ...(ctx ? [{ role: 'system' as const, content: ctx }] : []),
+      ...(memoryPrompt(memory.memory) ? [{ role: 'system' as const, content: memoryPrompt(memory.memory) }] : []),
       ...asked,
+      ...(teaching ? [{ role: 'user' as const, content: TEACH_NOTE }] : []),
       ...(note ? [{ role: 'user' as const, content: `(Aviso del programa, no del usuario) Lo intenté sin IA y salió esto: «${note}». Razona qué quería de verdad el usuario con el estado del ordenador y hazlo con el catálogo, o explica claro qué pasa.` }] : [])
     ]
     const ask = async (h: ChatMessage[], onDelta?: (t: string) => void) => {
@@ -346,11 +418,13 @@ app.whenReady().then(() => {
     if (!r.ok) return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) } // se PROPONE otro, no se cambia solo
     // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
     let plan = extractPlan(r.text)
+    if (teaching && plan) plan = onlyShortcut(plan)
     // dice que lo hace («Abro…») o trae ACCIONES mal escritas: no se ha hecho nada; se le pide UNA vez que lo repita bien
     if (!plan && claimsAction(r.text)) {
       log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
       const again = await ask([...history, { role: 'assistant', content: r.text }, { role: 'user', content: FIX_PLAN }])
-      const p2 = again.ok ? extractPlan(again.text) : null
+      const p2raw = again.ok ? extractPlan(again.text) : null
+      const p2 = p2raw && teaching ? onlyShortcut(p2raw) : p2raw
       if (p2 && again.ok) {
         r = { ...r, ms: r.ms + again.ms, text: again.text }
         plan = p2
@@ -373,7 +447,7 @@ app.whenReady().then(() => {
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
-      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'ui', 'obs'].includes(a.kind))
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'remember', 'forget', 'shortcut', 'ui', 'obs'].includes(a.kind))
       const intro = results ? '' : p.say
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
@@ -684,6 +758,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     ask: askBrain,
     askName: () => PROVIDERS[settings.brain.active].name,
     browser: () => settings.web.browser,
+    memory,
     // la pregunta de permiso nombra a todos los que podrían recibir la imagen
     seeName: () => {
       const names = visionBrains().map((v) => PROVIDERS[v.id].name)
@@ -833,7 +908,13 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     const text = z.string().max(500).parse(textRaw)
     const title = z.string().max(60).optional().parse(titleRaw ?? undefined)
     const forceLocal = localRaw === true
-    const many = parseCompound(text)
+    // atajo de voz: con IA lo hace el cerebro (entiende cada paso); sin IA, sus pasos uno tras otro si se entienden
+    const sc = matchShortcut(text, memory.memory)
+    if ((sc || isTeaching(text)) && !forceLocal && secrets.has(settings.brain.active)) return { handled: false }
+    if (!sc && isTeaching(text)) return { handled: true, ok: false, say: 'Para crear un atajo hablando necesito el cerebro, y ahora no está disponible. Puede crearlo en la sección Memoria.' }
+    const scSteps = sc ? sc.steps.map((s) => parseCompound(s) ?? (parseCommand(s) ? [parseCommand(s)!] : null)) : null
+    if (sc && scSteps!.some((x) => !x)) return { handled: true, ok: false, say: `El atajo «${sc.phrase}» necesita el cerebro para algún paso, y ahora no está disponible.` }
+    const many = sc ? scSteps!.flat() as NonNullable<ReturnType<typeof parseCommand>>[] : parseCompound(text)
     const cmd = many ? null : parseCommand(text)
     if (!many && !cmd) return { handled: false }
     // casi todo lo razona la IA (decisión del usuario): la vía rápida queda de respaldo si la IA falla o no hay clave

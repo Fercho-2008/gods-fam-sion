@@ -96,6 +96,13 @@ export type { QuickAction } from '../shared/settings'
 import type { TaskState } from '../shared/tasks'
 import type { PcHealth, AppStatus } from '../main/health'
 import type { QuickAction } from '../shared/settings'
+import type { Fact, Shortcut } from '../shared/memory'
+import type { SyncState } from '../main/memorySync'
+export interface MemoryView {
+  facts: Fact[]
+  shortcuts: Shortcut[]
+  state: SyncState
+}
 
 /** Puente cerrado entre la interfaz y el proceso principal. */
 const api = {
@@ -106,6 +113,17 @@ const api = {
   removeApp: (id: string): Promise<boolean> => ipcRenderer.invoke('apps:remove', id),
   quick: (): Promise<QuickAction[]> => ipcRenderer.invoke('quick:get'),
   setQuick: (q: QuickAction[]): Promise<QuickAction[]> => ipcRenderer.invoke('quick:set', q),
+  memory: (): Promise<MemoryView> => ipcRenderer.invoke('memory:get'),
+  memorySync: (): Promise<MemoryView> => ipcRenderer.invoke('memory:sync'),
+  memoryAddFact: (text: string): Promise<MemoryView> => ipcRenderer.invoke('memory:addFact', text),
+  memoryRemoveFact: (id: string): Promise<MemoryView> => ipcRenderer.invoke('memory:removeFact', id),
+  memorySaveShortcut: (s: { phrase: string; steps: string[]; button: boolean; oldId?: string }): Promise<MemoryView> => ipcRenderer.invoke('memory:saveShortcut', s),
+  memoryRemoveShortcut: (id: string): Promise<MemoryView> => ipcRenderer.invoke('memory:removeShortcut', id),
+  onMemory: (fn: (v: MemoryView) => void): (() => void) => {
+    const h = (_e: unknown, v: MemoryView) => fn(v)
+    ipcRenderer.on('memory:update', h)
+    return () => ipcRenderer.removeListener('memory:update', h)
+  },
   tasks: (): Promise<TaskState[]> => ipcRenderer.invoke('tasks:list'),
   stopTask: (id: string): Promise<boolean> => ipcRenderer.invoke('task:stop', id),
   onTask: (fn: (t: TaskState) => void): (() => void) => {

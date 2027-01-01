@@ -37,6 +37,10 @@ describe('internet', () => {
     // su conversación del 1-1-2027: decía que lo hacía y no hacía nada
     for (const t of ['Buscando información actual sobre Segovia.', 'Buscando Deuteronomio 28:1-15 en la Traducción en Lenguaje Actual.', 'Leyendo Deuteronomio 18.', 'Sí, señor. Lo leo ahora mismo.', 'Un momento, señor, lo consulto.', 'Le proyecto el versículo.'])
       expect(claimsAction(t), t).toBe(true)
+    // la memoria: decía que lo guardaba y no lo guardaba (1-1-2027)
+    for (const t of ['Entendido, señor. Cuando diga «hora y fecha» le diré la hora y luego la fecha.', 'Apuntado, señor.', 'Queda guardado, señor.', 'Lo recordaré, señor.'])
+      expect(claimsAction(t), t).toBe(true)
+    expect(claimsAction('Su canción favorita es «Tu Hijo Soy», señor. La tengo apuntada desde hace un momento.')).toBe(false)
     // conversación normal: no es una promesa
     for (const t of ['Segovia es una ciudad de Castilla y León famosa por su acueducto romano.', 'Deuteronomio 28 habla de las bendiciones por obedecer.', 'Bien, gracias por preguntar.'])
       expect(claimsAction(t), t).toBe(false)

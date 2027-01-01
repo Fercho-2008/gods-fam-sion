@@ -12,6 +12,11 @@ import type { CmdReply, Guarded } from './commands'
 import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile } from './files'
 import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
+import type { MemoryStore } from './memorySync'
+import { addFact, forgetFacts, saveShortcut } from '@shared/memory'
+
+/** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
+const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
 
 export interface ActionDeps {
   dirs: Record<Exclude<Where, 'todo'>, string>
@@ -28,6 +33,8 @@ export interface ActionDeps {
   seeName: () => string
   /** navegador elegido en Ajustes ('auto' = el de Windows) */
   browser: () => string
+  /** memoria compartida (src/main/memorySync.ts) */
+  memory: MemoryStore
 }
 
 const WHERE_TEXT: Record<Where, string> = { documentos: 'Documentos', escritorio: 'el Escritorio', descargas: 'Descargas', imagenes: 'Imágenes', musica: 'Música', videos: 'Vídeos', todo: 'sus carpetas' }
@@ -284,6 +291,28 @@ export function makeActions(d: ActionDeps) {
         return { handled: true, ok: true, say: await info(cmd.what) }
       case 'web':
         return web(cmd, guarded)
+      case 'remember':
+        return guarded('memory.remember', cmd.text, '', async () => {
+          d.memory.update((m) => addFact(m, cmd.text, Date.now()))
+          return { ok: true, say: `Apuntado, señor: «${cmd.text}».${where(d.memory)}` }
+        })
+      case 'forget':
+        return guarded('memory.forget', cmd.about, '', async () => {
+          let removed: string[] = []
+          d.memory.update((m) => {
+            const r = forgetFacts(m, cmd.about, Date.now())
+            removed = r.removed
+            return r.memory
+          })
+          return removed.length
+            ? { ok: true, say: `Olvidado: ${removed.map((t) => '«' + t + '»').join(', ')}.` }
+            : { ok: false, say: `No tengo nada apuntado sobre «${cmd.about}».` }
+        })
+      case 'shortcut':
+        return guarded('memory.shortcut', cmd.phrase, '', async () => {
+          d.memory.update((m) => saveShortcut(m, cmd.phrase, cmd.steps, Date.now()))
+          return { ok: true, say: `Hecho: cuando diga «${cmd.phrase}» haré esto: ${cmd.steps.map((s, i) => `${i + 1}, ${s}`).join('; ')}.${where(d.memory)}` }
+        })
       case 'bible':
         // el pasaje se trae de Internet y S.I.O.N. lo lee (lo pidió el usuario: «que pueda leer de internet»)
         return guarded('web.bible', cmd.ref + (cmd.version ? ' ' + cmd.version : ''), '', () => readPassage(cmd.ref, cmd.version))

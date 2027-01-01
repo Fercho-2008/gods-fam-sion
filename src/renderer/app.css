@@ -441,3 +441,21 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 .voicep .ca-order .link:disabled { opacity: 0.3; cursor: default; }
 .voicep .ca-keyrow { flex-wrap: wrap; justify-content: flex-end; }
 .voicep .ca-keyrow .ca-kvoice { min-width: 0; width: 230px; }
+/* ---- Memoria (Fase 2) ---- */
+.memsync { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 16px 14px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, .14); font-size: 12.5px }
+.memsync.ok { border-color: rgba(95, 212, 138, .45); color: var(--okc) }
+.memsync.warn { border-color: rgba(var(--g), .5); color: rgb(var(--g)) }
+.memlist { list-style: none; margin: 0; padding: 0 16px; display: grid; gap: 6px }
+.memlist li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: rgba(0, 0, 0, .3); border: 1px solid rgba(var(--a), .18) }
+.memadd { display: flex; gap: 8px; padding: 10px 16px 14px }
+.memadd input, .scedit input, .scedit textarea { flex: 1; min-width: 0; padding: 7px 9px; background: rgba(0, 0, 0, .45); color: var(--txt); border: 1px solid rgba(var(--a), .35); outline: none; resize: vertical }
+.memadd input:focus, .scedit input:focus, .scedit textarea:focus { border-color: rgb(var(--g)) }
+.scs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; padding: 4px 16px 12px }
+.sc { padding: 10px 12px; background: rgba(0, 0, 0, .3); border: 1px solid rgba(var(--a), .22) }
+.sch { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap }
+.sch b { color: rgb(var(--g)); font-weight: 600 }
+.sc ol { margin: 8px 0; padding-left: 20px; color: var(--txt); font-size: 13px; line-height: 1.6 }
+.sc .actions, .scedit .actions { display: flex; gap: 8px; flex-wrap: wrap }
+.scedit { display: grid; gap: 10px; margin: 0 16px 14px; padding: 12px; border: 1px solid rgb(var(--g)) }
+.scedit label { display: grid; gap: 5px; font-size: 12.5px; color: var(--dim) }
+.scedit label.chk { display: flex; align-items: center; gap: 8px; color: var(--txt) }

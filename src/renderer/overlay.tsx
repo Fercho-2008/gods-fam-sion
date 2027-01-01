@@ -98,9 +98,15 @@ function PopOrb({ mode, text, size, textSize, level, bare, light }: { mode: Mode
       x.font = '300 46px Sora, Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'
       const tg = x.createLinearGradient(0, -24, 0, 24)
       tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.5, '#d9d9de'); tg.addColorStop(0.55, '#9a9aa3'); tg.addColorStop(1, '#f2f2f5')
+      // contorno y sombra oscuros debajo: sobre fondos claros las letras plateadas no se leían (petición del usuario, 1-1-2027)
+      x.lineJoin = 'round'; x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,0.78)'
+      x.shadowColor = 'rgba(0,0,0,0.9)'; x.shadowBlur = 12; x.shadowOffsetY = 2
+      x.strokeText('S.I.O.N.', 0, 0)
+      x.shadowOffsetY = 0
       x.shadowColor = `rgba(${col.main.join(',')},0.7)`; x.shadowBlur = 14
       x.fillStyle = tg; x.fillText('S.I.O.N.', 0, 0)
-      x.restore()    }
+      x.restore()
+    }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [mounted, size, level, light])
