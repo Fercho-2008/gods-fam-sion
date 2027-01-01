@@ -121,7 +121,8 @@ export const ACTION_CATALOG = [
   'Leer la Biblia en voz alta (de Internet): {"kind":"bible","ref":"Deuteronomio 28:1-15","version":"TLA"} trae el texto exacto del pasaje y S.I.O.N. lo lee. Úsalo SIEMPRE que pida leer, decir o buscar un versículo o pasaje para oírlo (no web ni research): escribe bien el libro (con números: «1 Corintios 13:4-7»), capítulo y versículos; version solo si la dice (RVR1960, TLA, NTV, NVI, DHH, LBLA, NBLA, PDT); sin versión usa RVR1960. Proyectar en la iglesia sigue siendo gf.',
   'Memoria (compartida entre sus PCs): {"kind":"remember","text":"su canción favorita es Tu Hijo Soy"} cuando diga «acuérdate de…», «recuerda que…» o te cuente algo suyo para que lo sepas (escríbelo en tercera persona, claro y corto) · {"kind":"forget","about":"canción favorita"} «olvida…» · {"kind":"shortcut","phrase":"prepara el culto","steps":["pon una instrumental de adoración en YouTube","abre GOD\'S FAM","pon el logo en GOD\'S FAM","abre OBS"]} cuando diga «cuando diga X, haz…» o «crea un atajo…»: cada paso es una orden corta en español, tal como la diría él. La frase puede ser cualquier cosa, por rara que sea («abracadabra», «modo domingo»). Otras formas de decir el mismo atajo van en "also":["modo domingo"] («también cuando diga…»). Para CAMBIAR un atajo (añadir, quitar o cambiar pasos) manda shortcut con su misma frase y TODOS los pasos ya cambiados (los tienes en MEMORIA); para cambiarle el nombre añade "old":"frase anterior" · {"kind":"unshortcut","phrase":"prepara el culto"} borrar un atajo. NUNCA digas «apuntado», «lo recordaré» o «cuando diga X haré…» sin poner remember o shortcut en ACCIONES: si no está en ACCIONES, no se guarda.',
   'Para luego: {"kind":"later","text":"la orden en español, tal como la diría él (p. ej. «pon el logo en GOD\'S FAM»)","seconds":20} o con "at":"19:30" en vez de seconds: S.I.O.N. la guarda y la hace SOLO a esa hora (aunque el usuario esté con otra cosa) y le avisa. Úsalo SIEMPRE que pida algo para dentro de un rato o a una hora («en 20 segundos», «dentro de 5 minutos», «a las 7», «cuando sean las…»), también si la petición se completa en la conversación (él pide «en 20 segundos pon una imagen», tú preguntas cuál y contesta «el logo» → later con «pon el logo en GOD\'S FAM» y los segundos). Para avisarle de algo: text «recuérdame que …». · {"kind":"pending","op":"list|cancel"} decir qué hay pendiente o quitarlo todo. NUNCA digas «en X segundos lo hago», «cuento…» o «a las … lo pongo» sin later en ACCIONES: si no está en ACCIONES, no se hará.',
-  'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
+  'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}. La hora y la fecha pídelas SIEMPRE con time o date (el reloj del PC): nunca las digas de memoria.',
+  'Sin decir el programa: si pregunta cómo se hace algo de proyección, canciones, versículos, vídeos o imágenes para el culto, diapositivas, el servicio, el logo, Kairós o programar algo para que salga a una hora, el programa es GOD\'S FAM (guide con app «GOD\'S FAM»), no OBS ni Windows.'
 ].join('\n')
 
 /** Lo mismo como esquema: así se comprueba lo que propone el cerebro antes de hacer nada. */
@@ -210,8 +211,14 @@ export function parseCompound(text: string): Command[] | null {
     if (/^(maximizalo|maximizala)$/.test(n) && lastApp) { out.push({ kind: 'place', app: lastApp, place: 'max' }); continue }
     if (/^(minimizalo|minimizala)$/.test(n) && lastApp) { out.push({ kind: 'place', app: lastApp, place: 'min' }); continue }
     if (/^(cierralo|cierrala)$/.test(n) && lastApp) { out.push({ kind: 'close', app: lastApp }); continue }
+    // en GOD'S FAM «pon Juan 3:16 / el logo / la canción…» es una orden de GOD'S FAM, no texto que escribir
+    // (medido con el banco de pruebas, 1-1-2027: «abre GOD'S FAM y pon Juan 3:16» escribía «Juan 3:16»)
+    if (lastApp && /god.?s\s*fam|gods?\s*fam|gotsfam|godsfam/i.test(lastApp) && /^\s*(pon|proyecta|muestra|quita|pasa|enseña|ensena|saca)\b/i.test(p)) {
+      out.push({ kind: 'gf', text: p.trim() })
+      continue
+    }
     const w = p.match(/^\s*(?:escribe|escr[ií]beme|teclea|pon)\s*(?:que\s+|:\s*)?(.+?)\s*$/i)
-    if (w && lastApp && !/\b(a la|en la|en el)\b/i.test(normalize(w[1]).split(' ').slice(-3).join(' '))) {
+    if (w && lastApp &&!/\b(a la|en la|en el)\b/i.test(normalize(w[1]).split(' ').slice(-3).join(' '))) {
       out.push({ kind: 'type', app: lastApp, text: w[1].replace(/^[«"“]|[»"”.]$/g, '') })
       continue
     }

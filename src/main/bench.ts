@@ -7,13 +7,13 @@
  */
 import { writeFileSync } from 'node:fs'
 import { buildMessages, claimsAction, type ChatMessage, type ProviderId } from '@shared/brains'
-import { extractPlan } from '@shared/commands'
+import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { toolSpecs, toolCallsToCommands } from '@shared/tools'
 import { PROVIDERS } from '@shared/brains'
 
 const GF_OPEN = "GOD'S FAM está abierto. En directo: nada (pantalla limpia). Servicio de hoy: 3 canciones."
 const GF_CLOSED = "GOD'S FAM NO está abierto (no hay ninguna ventana suya). Si piden abrirlo, usa la acción de abrir; no digas que ya está abierto."
-const YT = 'Ventanas abiertas: «Oceans (Where Feet May Fail) - Hillsong UNITED - YouTube - Brave» (Brave); «Sin título: Bloc de notas» (Notepad).\nHay una pestaña de YouTube: «Oceans (Where Feet May Fail) - Hillsong UNITED - YouTube - Brave».\nEstá sonando algo en el navegador: «sube/baja el volumen» sin más se refiere al vídeo (media), que cambia la barra del propio reproductor de YouTube. El mezclador de sonido de Windows NO se toca nunca.'
+const YT = 'Ventanas abiertas: «Oceans (Where Feet May Fail) - Hillsong UNITED - YouTube - Brave» (Brave); «Sin título: Bloc de notas» (Notepad).\nHay una pestaña de YouTube: «Oceans (Where Feet May Fail) - Hillsong UNITED - YouTube - Brave».\nEstá sonando algo en el navegador: «sube/baja el volumen» SIN MÁS se refiere al vídeo (media), que cambia la barra del propio reproductor de YouTube. Pero si dice «del ordenador», «del PC», «de Windows», «general» o «de todo», es el volumen de Windows (volume), aunque suene un vídeo. El mezclador de sonido de Windows NO se toca nunca.'
 const QUIET = 'Ventanas abiertas: «Sin título: Bloc de notas» (Notepad).\nNingún navegador está sonando: «sube/baja el volumen» sin más es el volumen de Windows (volume).'
 const ctx = (...l: string[]) => 'ESTADO DEL ORDENADOR AHORA (datos reales, úsalos para razonar; no los recites):\n' + l.join('\n')
 
@@ -72,6 +72,14 @@ type Row = { say: string; got: string[]; pass: boolean; promised: boolean; ms: n
 
 async function ask(id: ProviderId, key: string, model: string, c: Case, tools: boolean): Promise<Row> {
   const t0 = Date.now()
+  // camino REAL (por defecto): como en S.I.O.N., primero la vía rápida sin IA; la IA solo si esa no lo entiende
+  if (process.env.SION_BENCH_RAW !== '1') {
+    const local = parseCompound(c.say) ?? (parseCommand(c.say) ? [parseCommand(c.say)!] : null)
+    if (local?.length) {
+      const got = local.map((a) => a.kind)
+      return { say: c.say, got, pass: c.ok.some((o) => o.length === got.length && o.every((k, i) => k === got[i])), promised: false, ms: Date.now() - t0, reply: '(vía rápida, sin IA)' }
+    }
+  }
   const history: ChatMessage[] = [
     { role: 'system', content: c.ctx },
     ...(tools ? [{ role: 'system' as const, content: 'IMPORTANTE: en esta conversación NO escribas «ACCIONES:». Para hacer algo en el ordenador llama a las herramientas (tools) que tienes; para conversar, contesta solo con texto.' }] : []),

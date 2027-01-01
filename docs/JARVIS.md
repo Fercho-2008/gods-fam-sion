@@ -230,7 +230,15 @@ No se empieza una fase si la anterior no pasa.
   - con herramientas, pierde la segunda orden de «abre X **y** haz Y».
 - lightning: dice «lo he apuntado» sin guardarlo.
 
-**Conclusión: las herramientas del API no mejoran los aciertos y son más lentas.** Se sigue con el formato actual y su red de seguridad. La elección del modelo (qwen4, más acertado pero más lento, frente al actual) la decide el usuario.
+**Conclusión: las herramientas del API no mejoran los aciertos y son más lentas.** Se sigue con el formato actual y su red de seguridad. **Decisión del usuario (1-1-2027): seguir con nemotron-3-ultra** (el más rápido).
+Sus tres fallos propios se corrigieron en las instrucciones, y se volvió a medir:
+- el volumen del ordenador;
+- la hora dicha de memoria;
+- la guía sin decir el programa.
+
+**Resultado:**
+- **Solo la IA: de 36/40 a 39/40** (como qwen4, pero en 0,8 s), y 0 veces «dice que lo hace y no lo hace».
+- **Camino real** (la vía rápida primero y la IA si hace falta): apareció un fallo de S.I.O.N. Con «abre GOD'S FAM y pon Juan 3:16» escribía el texto en vez de proyectar. Ya está arreglado: **40/40**.
 
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
