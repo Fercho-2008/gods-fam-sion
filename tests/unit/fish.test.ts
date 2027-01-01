@@ -3,6 +3,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Fish, FISH_MODEL, FISH_URL } from '../../src/main/voice/fish'
+import { pickSwitchQuip, VOICE_SWITCH_QUIPS } from '../../src/shared/voice'
+
+describe('broma al cambiar de voz', () => {
+  it('nunca repite la última', () => {
+    let last = ''
+    for (let i = 0; i < 50; i++) {
+      const q = pickSwitchQuip(last)
+      expect(q).not.toBe(last)
+      expect(VOICE_SWITCH_QUIPS).toContain(q)
+      last = q
+    }
+  })
+})
 
 const file = () => join(mkdtempSync(join(tmpdir(), 'sion-fish-')), 'fish.json')
 const keysOf = (m: Record<number, string>) => (i: number) => m[i] ?? null

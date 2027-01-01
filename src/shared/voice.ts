@@ -64,6 +64,22 @@ export function fishSpeech(text: string, voiceId: string) {
   }
 }
 
+/** Bromas cortas al pasar a la voz siguiente porque la anterior se quedó sin saldo (decisión del usuario, 1-1-2027). */
+export const VOICE_SWITCH_QUIPS = [
+  'Se me ha acabado la voz de lujo, señor; sigo con la de repuesto.',
+  'Cambio de garganta, señor. La anterior ha pedido vacaciones pagadas.',
+  'Notará que sueno distinto. No estoy resfriado: es el presupuesto.',
+  'La voz buena se ha quedado sin crédito. Esta es más modesta, pero igual de leal.',
+  'Permítame un momento… ya está. Voz nueva, misma personalidad encantadora.',
+  'Me han cambiado las cuerdas vocales sobre la marcha. Sigo a su servicio.'
+]
+
+/** Una broma de cambio de voz al azar, sin repetir la última. */
+export function pickSwitchQuip(last: string, rnd = Math.random): string {
+  const pool = VOICE_SWITCH_QUIPS.filter((q) => q !== last)
+  return pool[Math.floor(rnd() * pool.length) % pool.length]
+}
+
 /** Muestras con ironía para elegir cómo suena (las pausas «…» y « — » marcan el remate). */
 export const IRONY_SAMPLES = [
   'Por supuesto, señor. Cerrar el programa que acaba de abrir hace diez segundos… una estrategia brillante.',

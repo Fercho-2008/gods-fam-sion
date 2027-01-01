@@ -36,7 +36,7 @@ export const SettingsSchema = z.object({
     /** ID de la voz en Fish Audio (la que eligió el usuario, 1-1-2027) */
     fishVoice: z.string().max(100).default('f9488c0dd5b84b748fd51c6deda08846'),
     /** orden de las voces de pago (el usuario lo cambia en Ajustes); después de todas, Álvaro */
-    order: z.array(z.enum(['inworld', 'fish', 'cartesia'])).max(3).default(['inworld', 'fish', 'cartesia']),
+    order: z.array(z.enum(['inworld', 'fish', 'cartesia'])).max(3).default(['fish', 'inworld', 'cartesia']),
     /** ID de voz propio de cada clave (otra cuenta = otra copia de la voz con otro ID); vacío = el general */
     keyVoices: z.record(z.string(), z.record(z.string(), z.string().max(200))).default({}) }).prefault({}),
   /** cuánto bromea: nada / poco / normal / mucho (por defecto, casi siempre) */

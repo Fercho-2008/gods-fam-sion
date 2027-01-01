@@ -1,5 +1,5 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session, shell } from 'electron'
-import { EDGE_TTS_PIN, IRONY_SAMPLES, speakable, voiceCfg } from '@shared/voice'
+import { EDGE_TTS_PIN, IRONY_SAMPLES, pickSwitchQuip, speakable, voiceCfg } from '@shared/voice'
 import { HUMOR_LEVELS, humorCfg, jokeMemory, noteJoke, recentJokes } from '@shared/humor'
 import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
@@ -464,10 +464,10 @@ app.whenReady().then(() => {
   ipcMain.on('voice:warm', () => {
     if (settings.voice.speak) tts.warm()
   })
-  // voces de pago en el ORDEN que elige el usuario (por defecto Inworld → Fish Audio → Cartesia) y al final Álvaro.
+  // voces de pago en el ORDEN que elige el usuario (por defecto Fish Audio → Inworld → Cartesia) y al final Álvaro.
   // Cada una con hasta 10 claves (cada clave puede tener su propio ID de voz); con «Usar Álvaro para no gastar», solo Álvaro
   type PaidId = 'inworld' | 'fish' | 'cartesia'
-  const PAID_IDS = ['inworld', 'fish', 'cartesia'] as const
+  const PAID_IDS = ['fish', 'inworld', 'cartesia'] as const
   const voiceOf = (p: PaidId) => (p === 'inworld' ? settings.voice.inworldVoice : p === 'fish' ? settings.voice.fishVoice : settings.voice.cartesiaVoice)
   const ringDeps = (p: PaidId) => ({
     key: (i: number) => secrets.get(`${p}.${i}`),
@@ -480,20 +480,35 @@ app.whenReady().then(() => {
   const cartesia = paid.cartesia
   const paidNote: Record<PaidId, string> = { inworld: '', fish: '', cartesia: '' }
   const paidOrder = (): PaidId[] => [...new Set([...settings.voice.order, ...PAID_IDS])]
+  // la última voz que habló: si la siguiente respuesta sale con una voz de repuesto (la anterior sin saldo), S.I.O.N. bromea
+  let lastVoice = ''
+  let lastQuip = ''
+  const rankOf = (v: string) => (v === 'alvaro' ? 99 : paidOrder().indexOf(v as PaidId))
+  const withQuip = (v: string, text: string) => {
+    const down = settings.voice.engine === 'cartesia' && lastVoice !== '' && rankOf(v) > rankOf(lastVoice)
+    if (!down || settings.humor.level === 'nada') return text
+    lastQuip = pickSwitchQuip(lastQuip)
+    return speakable(lastQuip) + ' ' + text
+  }
   ipcMain.handle('voice:speak', async (_e, textRaw: unknown) => {
-    const text = z.string().min(1).max(1000).parse(textRaw)
+    const text0 = z.string().min(1).max(1000).parse(textRaw)
     if (settings.voice.engine === 'cartesia') {
       for (const p of paidOrder()) {
         if (!paid[p].ready()) continue
+        const text = withQuip(p, text0)
         const c = await paid[p].speak(text)
-        if (c.ok) return { ok: true, mp3: new Uint8Array(c.mp3) }
+        if (c.ok) {
+          lastVoice = p
+          return { ok: true, mp3: new Uint8Array(c.mp3) }
+        }
         if (paidNote[p] !== c.error) {
           paidNote[p] = c.error
           log?.add({ action: 'voice.' + p, detail: 'paso a la siguiente voz', verdict: 'allow', approvedBy: 'auto', result: 'error', message: c.error })
         }
       }
     }
-    const r = await tts.speak(text)
+    const r = await tts.speak(withQuip('alvaro', text0))
+    if (r.ok) lastVoice = 'alvaro'
     return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3) } : r
   })
   const Paid = z.enum(PAID_IDS)

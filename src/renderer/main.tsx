@@ -1547,19 +1547,20 @@ const KNOWN_VOICES: Record<string, string> = { '9aea78cb-ba89-4a82-aa15-31b55a89
 /** Las voces de pago en el orden elegido (con flechas para cambiarlo); al final de todas, Álvaro. */
 function PaidVoices() {
   const [order, setOrder] = useState<PaidVoice[] | null>(null)
+  const [rev, setRev] = useState(0)
   useEffect(() => void window.sion.paidVoice('inworld').then((i) => setOrder(i.order)), [])
   if (!order) return null
   return (
     <>
       {order.map((p, i) => (
-        <PaidVoicePanel key={p} p={p} pos={i} order={order} onOrder={setOrder} />
+        <PaidVoicePanel key={p} p={p} pos={i} order={order} onOrder={setOrder} rev={rev} onShared={() => setRev((r) => r + 1)} />
       ))}
     </>
   )
 }
 
 /** Una voz de pago: hasta 10 claves (salen las puestas y una libre; se gastan por orden, cada una con su ID de voz opcional), ID general, «Usar Álvaro» y muestras. */
-function PaidVoicePanel({ p, pos, order, onOrder }: { p: PaidVoice; pos: number; order: PaidVoice[]; onOrder: (o: PaidVoice[]) => void }) {
+function PaidVoicePanel({ p, pos, order, onOrder, rev, onShared }: { p: PaidVoice; pos: number; order: PaidVoice[]; onOrder: (o: PaidVoice[]) => void; rev: number; onShared: () => void }) {
   const T = PAID[p]
   const [info, setInfo] = useState<CartesiaInfo | null>(null)
   const [keys, setKeys] = useState<string[]>(Array(10).fill(''))
@@ -1572,7 +1573,7 @@ function PaidVoicePanel({ p, pos, order, onOrder }: { p: PaidVoice; pos: number;
     setVid(i.voiceId)
     setKv(i.keyVoices)
   }
-  useEffect(() => void window.sion.paidVoice(p).then(load), [p])
+  useEffect(() => void window.sion.paidVoice(p).then(load), [p, rev])
   if (!info) return null
   const usable = info.slots.some((s) => s === 'lista')
   const after = order[pos + 1]
@@ -1620,7 +1621,7 @@ function PaidVoicePanel({ p, pos, order, onOrder }: { p: PaidVoice; pos: number;
           <p>Orden: {order.map((o) => PAID[o].name).join(' → ')} → Álvaro. Con las flechas ▲▼ cambia el orden. «Usar Álvaro» no gasta nada (vale para todas).</p>
         </div>
         <div className="vact">
-          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.paidSet(p, { engine: e.target.value as 'cartesia' | 'alvaro' }).then(load)}>
+          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.paidSet(p, { engine: e.target.value as 'cartesia' | 'alvaro' }).then(onShared)}>
             <option value="cartesia">Voces de pago (luego Álvaro)</option>
             <option value="alvaro">Usar Álvaro para no gastar</option>
           </select>
