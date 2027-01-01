@@ -6,7 +6,7 @@ import { nativeImage, shell } from 'electron'
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { cpus, freemem, networkInterfaces, totalmem, uptime } from 'node:os'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { SITES, type Command, type FileType, type SettingsPage, type Where } from '@shared/commands'
 import type { CmdReply, Guarded } from './commands'
 import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile } from './files'
@@ -14,6 +14,7 @@ import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
 import { addFact, forgetFacts, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
+import { revealWindows } from './apps'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
 const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
@@ -372,6 +373,12 @@ export function makeActions(d: ActionDeps) {
       if (process.env.SION_TEST_NO_BROWSER) console.log('[prueba] abriría ' + url + ' con ' + (exe ?? 'el navegador de Windows'))
       else if (exe) spawn(exe, [url], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
       else await shell.openExternal(url)
+      // nada de lo que abre S.I.O.N. se queda escondido (petición del usuario, 1-1-2027): si la ventana del navegador
+      // sale oculta (pasó con Brave), se muestra sin quitar el foco. Dos veces: el navegador tarda en sacarla.
+      if (!process.env.SION_TEST_NO_BROWSER) {
+        const procs = exe ? [basename(exe).replace(/\.exe$/i, '').toLowerCase()] : ['chrome', 'msedge', 'brave', 'firefox', 'opera']
+        for (const ms of [2500, 7000]) setTimeout(() => void revealWindows(procs).catch(() => 0), ms)
+      }
       const miss = want !== 'auto' && !exe ? ` No encuentro ${BROWSER_NAME[want] ?? want} instalado: lo abro con el navegador de Windows.` : ''
       return { ok: true, say: say + miss }
     })

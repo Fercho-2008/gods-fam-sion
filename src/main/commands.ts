@@ -17,7 +17,7 @@ import type { Obs } from './obs'
 import { GF_PROCS, gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, listWindows, revealWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
 const quipMem = jokeMemory
@@ -86,6 +86,8 @@ function launch(app: AppEntry): Promise<string> {
 async function waitWindow(query: string, proc: string | null, own: number[], skip?: Set<number>) {
   for (let i = 0; i < 24; i++) {
     await sleep(500)
+    // nada de lo que abre S.I.O.N. se queda escondido (petición del usuario, 1-1-2027): si su ventana sale oculta, se muestra
+    if (proc && (i === 3 || i === 9 || i === 17)) await revealWindows([proc]).catch(() => 0)
     const wins = await listWindows()
     const w = findWindow(skip ? wins.filter((x) => !skip.has(x.h)) : wins, query, proc, own)
     if (w) return w
@@ -412,6 +414,8 @@ export function makeCommands(d: Deps) {
       case 'media': {
         // lo que suena en el navegador: el volumen del reproductor de YouTube (nunca el mezclador de Windows)
         // y teclas multimedia para pausa / siguiente (Chrome, Edge y Brave se las pasan a YouTube)
+        // un navegador con la ventana oculta no sale en la lista y no se podría parar: primero se vuelve a mostrar
+        if ((await revealWindows(BROWSERS).catch(() => 0)) > 0) await sleep(400)
         if (['pause', 'play', 'next', 'prev'].includes(cmd.op)) {
           const op = cmd.op as 'pause' | 'play' | 'next' | 'prev'
           const wins = (await listWindows().catch(() => [] as WinInfo[])).filter((w) => /youtube/i.test(w.title) && BROWSERS.includes(w.proc.toLowerCase()))
@@ -479,6 +483,8 @@ export function makeCommands(d: Deps) {
         }
         const proc = await procOf(entry)
         const own = d.ownPids()
+        // abierto pero con la ventana escondida: se muestra primero (así cuenta como abierto y no se abre otro)
+        if (proc) await revealWindows([proc]).catch(() => 0)
         // si ya está abierto, se trae al frente (no se abre otro)
         const open = findWindow(await listWindows(), cmd.app, proc, own)
         if (open && !entry.builtin) {

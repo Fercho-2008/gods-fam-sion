@@ -114,6 +114,7 @@ switch ($a.op) {
   'close' { [SionWin]::Close([long]$a.h) }
   'focus' { [SionWin]::Focus([long]$a.h) }
   'showhidden' { [SionWin]::ShowHidden([string]$a.procs, [string]$a.prefix, [string]$a.not) }
+  'showhiddenof' { [SionWin]::ShowHiddenOf([string]$a.procs) }
   'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
   'appvolume' { [SionWin]::AppVolume([string]$a.procs, [string]$a.vop, [int]$a.value) }
   'mediakey' { [SionWin]::MediaKey([string]$a.key) }
@@ -184,6 +185,8 @@ export const placeWindow = (h: number, where: Place) => helper({ op: 'place', h,
 export const closeWindow = (h: number) => helper({ op: 'close', h })
 export const focusWindow = (h: number) => helper({ op: 'focus', h })
 /** Saca la ventana principal OCULTA de un programa abierto (número de ventana, o 0 si no hay). */
+/** saca las ventanas de esos programas que se han quedado ocultas (sin quitar el foco); devuelve cuántas. Nada de lo que abre S.I.O.N. debe quedar escondido. */
+export const revealWindows = async (procs: string[]): Promise<number> => (procs.length ? Number(await helper({ op: 'showhiddenof', procs: procs.join(',') })) || 0 : 0)
 export const showHidden = async (procs: string[], prefix: string, not = ''): Promise<number> => Number(await helper({ op: 'showhidden', procs: procs.join(','), prefix, not })) || 0
 export const typeInto = (h: number, text: string) => helper({ op: 'type', h, text })
 export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, value })

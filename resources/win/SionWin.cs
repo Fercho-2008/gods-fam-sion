@@ -67,6 +67,33 @@ public static class SionWin {
     SetForegroundWindow(w);
     return found.ToString();
   }
+  /**
+   * Vuelve a mostrar las ventanas de esos programas que se han quedado OCULTAS (abiertas, con vídeo sonando pero sin
+   * salir en la barra de tareas: pasó con Brave el 1-1-2027; el usuario pidió que NADA de lo que abra se esconda). Sin quitarle el foco a lo que esté usando (SW_SHOWNA).
+   * Solo ventanas principales (sin dueño), con título y de tamaño normal. Devuelve cuántas ha sacado.
+   */
+  public static int ShowHiddenOf(string procs) {
+    var names = new HashSet<string>(procs.ToLowerInvariant().Replace(".exe", "").Split(','));
+    // nunca los motores compartidos: GOD'S FAM y S.I.O.N. (electron) tienen ventanas ocultas A PROPÓSITO (proyección, esfera)
+    foreach (var skip in new[] { "electron", "explorer", "applicationframehost", "godsfam", "godsfamsion", "powershell", "cmd" }) names.Remove(skip);
+    var hits = new List<IntPtr>();
+    EnumWindows((h, l) => {
+      if (IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+      var sb = new StringBuilder(512);
+      GetWindowText(h, sb, 512);
+      var title = sb.ToString();
+      if (title.Length == 0 || title == "Default IME" || title == "MSCTFIME UI") return true;
+      RECT r; GetWindowRect(h, out r);
+      if (r.R - r.L < 300 || r.B - r.T < 200) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      string proc = "";
+      try { proc = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant(); } catch { }
+      if (names.Contains(proc)) hits.Add(h);
+      return true;
+    }, IntPtr.Zero);
+    foreach (var h in hits) ShowWindow(h, 8);
+    return hits.Count;
+  }
   /** Ventanas principales visibles: [{"h":..,"title":"..","proc":"..","pid":..,"min":true}] */
   public static string List() {
     var outp = new List<string>();

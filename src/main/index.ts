@@ -465,6 +465,16 @@ app.whenReady().then(() => {
     let plan = extractPlan(r.text)
     if (teaching && plan) plan = onlyShortcut(plan)
     // dice que lo hace («Abro…») o trae ACCIONES mal escritas: no se ha hecho nada; se le pide UNA vez que lo repita bien
+    // red de seguridad (1-1-2027: «Abro GOD'S FAM» sin ACCIONES y no se abría): si lo que pidió el usuario lo entiende
+    // la vía rápida (abrir, cerrar, pausar, volumen…), se hace ya con eso, sin volver a preguntar a la IA
+    if (!plan && !teaching && claimsAction(r.text)) {
+      const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
+      const local = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
+      if (local && local.length && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
+        plan = { actions: local, say: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() }
+        log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'sin ACCIONES: lo hago con la vía rápida (' + local.map((c) => c.kind).join(', ') + ')' })
+      }
+    }
     if (!plan && claimsAction(r.text)) {
       log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
       const again = await ask([...history, { role: 'assistant', content: r.text }, { role: 'user', content: FIX_PLAN }])
