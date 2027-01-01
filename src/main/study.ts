@@ -223,7 +223,11 @@ export async function deepStudy(d: StudyDeps, h: number, base: UiEl[]): Promise<
       await sleep(700)
       if (await isBase()) return true
     }
-    const was = base.find((x) => x !== e && x.g === e.g && x.t === e.t && ACTIVE.test(x.c ?? ''))
+    // solo el que DEJÓ de estar elegido al pulsar e (1-1-2027: «External» lleva «active» siempre que está encendido y
+    // se pulsaba por error, abriendo su ventana); y nunca uno de los que no se tocan
+    const nowSnap = await snap()
+    const stillActive = (x: UiEl) => nowSnap.some((y) => y.t === x.t && y.n === x.n && ACTIVE.test(y.c ?? ''))
+    const was = base.find((x) => x !== e && x.g === e.g && x.t === e.t && ACTIVE.test(x.c ?? '') && !stillActive(x) && !NEVER_PRESS.test(x.n))
     if (was) {
       switchers.push(e)
       await uiAct(h, was, was.t === 'TabItem' ? 'select' : 'click').catch(() => '')
