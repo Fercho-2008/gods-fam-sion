@@ -11,7 +11,7 @@ const DECOYS = ['televisión', 'decisión', 'misión', 'visión', 'versión', 'o
 
 export function wakeGrammar(): string[] {
   const calls = WAKE_PREFIXES.flatMap((p) => WAKE_NAMES.map((n) => `${p} ${n}`))
-  return [...calls, ...DECOYS, '[unk]']
+  return [...calls, ...STOP_WORDS, ...DECOYS, '[unk]']
 }
 
 const norm = (t: string) =>
@@ -53,4 +53,15 @@ export function stripWakeHeard(text: string): string {
     text.match(/^\s*[¡¿"«]*\s*(?:[oh]?[a-záéíóú]{0,4}[szc]i?[oó]n)[\s,.!?:;…]+/i) ??
     text.match(/^\s*[¡¿"«]*\s*(?:oye|oy|hoy|olle|oie|oi|o|ey|hey|eh|hola)[\s,]+(?:se[ñn]or|sim[oó]n|si[oó]|zi[oó]n?|se[oó]n|sean|s[ií])[\s,.!?:;…]+/i)
   return m ? text.slice(m[0].length).trim() : s
+}
+/**
+ * Cortarle mientras habla (Fase B; decisión del usuario, 1-1-2027: «con palabras», no con cualquier voz).
+ * Solo cuenta si la frase oída es SOLO eso («¡espera!», «cállate», «para ya», «Sion»): S.I.O.N. dice «para» muchas
+ * veces dentro de sus frases («para usted»), pero nunca una frase que sea solo «para».
+ */
+export const STOP_WORDS = ['espera', 'cállate', 'calla', 'silencio', 'para', 'para ya', 'basta', 'sion', 'sion para', 'sion espera']
+
+export function isStopCall(text: string): boolean {
+  const n = norm(text).replace(/\[unk\]/g, '').replace(/\s+/g, ' ').trim()
+  return !!n && (STOP_WORDS.includes(n) || /^(oye |hey |ey )?si[oó]n( para| espera| calla| cállate)?$/.test(n))
 }

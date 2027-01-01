@@ -113,7 +113,7 @@ export async function chat(id: ProviderId, key: string, model: string, history: 
     console.warn(`[cerebro] ${p.name} ${model}: ${detail}`)
     // si tardó demasiado NO es «sin conexión»: el servicio está saturado (pasó con NVIDIA el 1-1-2027)
     const slow = e instanceof Error && e.name === 'AbortError'
-    return { ok: false, error: slow ? ` está tardando demasiado (más de 30 s): ahora mismo está saturado.` : brainError(0, p.name), status: 0, detail }
+    return { ok: false, error: slow ? `${p.name} está tardando demasiado (más de 30 s): ahora mismo está saturado.` : brainError(0, p.name), status: 0, detail }
   }
 }
 

@@ -1,7 +1,9 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AppStatus, BrainStatus, CapState, ObsInfo, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
-import { PushToTalk, StreamSpeaker, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking } from './voice'
+import { PushToTalk, StreamSpeaker, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking, takeInterrupted } from './voice'
+import { talkControl } from '../shared/talk'
+import { likelyAddressed } from '../shared/addressed'
 
 /** la voz que está hablando (o la última que habló) */
 function useVoiceBy(): string {
@@ -77,6 +79,14 @@ interface Msg extends Turn {
   confirm?: string
   /** doble confirmación (enviar, borrar…): sin «no volver a preguntar» */
   once?: boolean
+  /** «cambiando de tema»: lo de antes se queda en pantalla pero ya no se le manda a la IA (Fase B) */
+  topic?: boolean
+}
+/** La conversación desde el último «cambiando de tema» (lo que se le manda a la IA). */
+function sinceTopic<T extends { topic?: boolean }>(h: T[]): T[] {
+  let i = -1
+  for (let k = h.length - 1; k >= 0; k--) if (h[k].topic) { i = k; break }
+  return i < 0 ? h : h.slice(i + 1)
 }
 
 /** Consumo de S.I.O.N. en este momento (media de 30 s), con el tope del 10 %. */
@@ -981,6 +991,19 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   const ptt = useRef(new PushToTalk())
   const msgsRef = useRef(msgs)
   msgsRef.current = msgs
+  // la conversación de hoy vuelve al abrir (Fase B) y se guarda en el núcleo, cifrada, según cambia
+  const convLoaded = useRef(false)
+  useEffect(() => {
+    void window.sion.loadConversation().then((saved) => {
+      if (saved?.length && !msgsRef.current.length) setMsgs(saved.map((m) => ({ ...m })))
+      convLoaded.current = true
+    })
+  }, [])
+  useEffect(() => {
+    if (!convLoaded.current) return
+    const t = setTimeout(() => void window.sion.saveConversation(msgs), 600)
+    return () => clearTimeout(t)
+  }, [msgs])
   const anyKey = status?.providers.some((p) => p.hint) ?? false
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
@@ -1009,8 +1032,9 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     awaitAnswer(text)
   }
   /** Si S.I.O.N. ha preguntado algo y «Oye Sion» está encendido, escucha la respuesta sin tener que llamarle otra vez. */
-  function awaitAnswer(text: string) {
-    if (hushed.current || !wakeOn || !wake.current?.running || !/\?/.test(text.split(/(?<=[.!?])\s+/).slice(-2).join(' '))) return
+  // siempre, no solo tras una pregunta (decisión del usuario, 1-1-2027: «unos 10 segundos» tras responder o avisar)
+  function awaitAnswer(_text: string) {
+    if (hushed.current || !wakeOn || !wake.current?.running) return
     setMode('listening')
     wake.current.listenNow()
   }
@@ -1046,6 +1070,8 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     setMode('listening')
     wake.current.listenNow()
   }
+  const listenAfterRef = useRef(listenAfter)
+  listenAfterRef.current = listenAfter
   useEffect(() => {
     const offLater = window.sion.onLater((o) => {
       const text = 'confirm' in o ? o.confirm.question : o.say
@@ -1109,6 +1135,31 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         return say(s)
       }
     }
+    // «espera», «eso no», «continúa», «cambiando de tema»: se resuelven aquí, sin IA (Fase B)
+    const tc = talkControl(last)
+    if (tc === 'hush') {
+      stopSpeaking()
+      setMode('idle')
+      setTimeout(() => listenAfterRef.current(), 120) // se calla y se queda escuchando lo que venga
+      return
+    }
+    if (tc === 'resume') {
+      const rest = takeInterrupted()
+      const s = rest ?? 'No tenía nada a medias, señor. ¿Qué quiere que haga?'
+      setMsgs([...history, { role: 'assistant', content: rest ? 'Sigo: ' + rest : s, meta: rest ? 'continúo donde me cortó' : undefined }])
+      return say(s)
+    }
+    if (tc === 'notThat') {
+      if (open?.confirm) void window.sion.answer(open.confirm, false, false)
+      const s = 'Entendido, eso no. ¿Qué quería exactamente?'
+      setMsgs([...history.map((m) => (m.confirm ? { ...m, confirm: undefined } : m)), { role: 'assistant', content: s }])
+      return say(s)
+    }
+    if (tc === 'newTopic') {
+      const s = 'De acuerdo, cambiamos de tema. Dígame.'
+      setMsgs([...history, { role: 'assistant', content: s, meta: 'nuevo tema', topic: true }])
+      return say(s)
+    }
     // respuesta a «¿Qué canción le pongo?»: se pone directamente, sin pasar por el cerebro
     const song = open && /^¿Qué canción le pongo/.test(open.content) ? songAnswer(last) : ''
     // órdenes simples: se hacen en el PC sin gastar peticiones
@@ -1132,7 +1183,11 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       setMsgs([...history, { role: 'assistant', content: t, meta: 'escribiendo…' }])
       if (!hushed.current) speaker?.push(t)
     })
-    const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })), tried).finally(offPartial)
+    // tras «cambiando de tema» se le dice que lo de antes se ha dejado a propósito (si no, contestaba «es nuestra primera conversación»)
+    const cut = sinceTopic(history).length < history.length
+    const turns = sinceTopic(history).filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content }))
+    const sent = cut ? [{ role: 'user' as const, content: '(Aviso del programa, no del usuario) El usuario cambió de tema hace un momento: lo hablado antes no se te pasa a propósito. Si pregunta por ello, dile que lo dejamos atrás al cambiar de tema; no digas que no habíais hablado.' }, { role: 'assistant' as const, content: 'Entendido.' }, ...turns] : turns
+    const r = await window.sion.chat(sent, tried).finally(offPartial)
     const streamed = !!speaker?.started && !hushed.current
     if (speaker && (!r.ok || r.cmd?.handled)) speaker.close()
     if (r.ok) onBrain({ provider: r.provider, ok: true })
@@ -1228,19 +1283,31 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         stopSpeaking()
         setMode('listening')
       },
-      onCommand: async (wav) => {
+      onCommand: async (wav, free) => {
         if (!wav) return setMode('idle')
         setMode('transcribing')
         const r = await window.sion.transcribe(wav, 'audio/wav')
         const said = r.ok ? stripWakeHeard(r.text) : ''
         if (!said) {
           setMode('idle')
-          if (!r.ok) push({ role: 'assistant', content: r.error, error: true })
+          if (!r.ok && !free) push({ role: 'assistant', content: r.error, error: true })
           return
         }
-        void send([...msgsRef.current, { role: 'user', content: said, meta: '«Oye Sion»' }])
+        // oído sin «Oye Sion» (los 10 s tras una respuesta): si no suena a él hablándole (un vídeo, el oído
+        // inventando con ruido), no se hace nada (decisión del usuario, 1-1-2027: «escucha, pero filtra»)
+        if (free && !likelyAddressed(said, await window.sion.soundPlaying().catch(() => true))) {
+          window.sion.logHeard(said)
+          return setMode('idle')
+        }
+        void send([...msgsRef.current, { role: 'user', content: said, meta: free ? 'por voz' : '«Oye Sion»' }])
       },
-      onError: (msg) => push({ role: 'assistant', content: msg, error: true })
+      onError: (msg) => push({ role: 'assistant', content: msg, error: true }),
+      // «espera», «cállate», «para», «Sion» mientras habla: se calla y escucha lo que venga (Fase B)
+      onStop: () => {
+        stopSpeaking()
+        setMode('idle')
+        setTimeout(() => listenAfterRef.current(), 120)
+      }
     })
     wake.current = w
     void w.start()
@@ -1250,7 +1317,9 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     }
   }, [wakeOn, voice?.ears, micKey])
   useEffect(() => {
-    wake.current?.setBusy(mode !== 'idle' && mode !== 'listening')
+    // pensando: no escucha; hablando: escucha solo para que le corten (Fase B)
+    wake.current?.setBusy(mode === 'thinking' || mode === 'transcribing')
+    wake.current?.setSpeaking(mode === 'speaking')
     if (mode === 'listening' || mode === 'transcribing' || mode === 'thinking') window.sion.warmVoice()
   }, [mode])
 

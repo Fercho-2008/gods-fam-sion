@@ -164,6 +164,13 @@ const api = {
   setKey: (id: ProviderId, key: string): Promise<{ ok: true; model: string; status: BrainStatus } | { ok: false; error: string }> =>
     ipcRenderer.invoke('brain:setKey', id, key),
   removeKey: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:removeKey', id),
+  /** ¿suena algo en el navegador? (para filtrar lo oído sin «Oye Sion») */
+  soundPlaying: (): Promise<boolean> => ipcRenderer.invoke('pc:sound'),
+  /** lo oído sin «Oye Sion» que se descartó por no sonar a él (queda en el registro para revisarlo) */
+  logHeard: (text: string): void => ipcRenderer.send('heard:ignored', text),
+  /** la conversación de hoy (Fase B: sobrevive a reiniciar) */
+  loadConversation: (): Promise<{ role: 'user' | 'assistant'; content: string; meta?: string; error?: boolean; topic?: boolean }[] | null> => ipcRenderer.invoke('conv:load'),
+  saveConversation: (msgs: Turn[]): Promise<boolean> => ipcRenderer.invoke('conv:save', msgs),
   setActive: (id: ProviderId, temporary = false): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id, temporary),
   chat: (history: Turn[], note?: string): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history, note),
   /** el texto de la respuesta del cerebro según se va escribiendo (solo conversación, nunca ACCIONES) */

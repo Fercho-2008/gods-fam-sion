@@ -9,7 +9,7 @@ import { Fish } from './voice/fish'
 import { VOICE_SLOTS } from './voice/ring'
 import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
-import { findApp, initApps, loadStoreApps } from './apps'
+import { findApp, initApps, loadStoreApps, setAppVolume } from './apps'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
 import { browserExe, makeActions } from './actions'
@@ -23,6 +23,8 @@ import { ShareSync } from './shareSync'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { restore as restoreConv, toSaved } from '@shared/conversation'
+import { oneSir, stripOpener, tidyReply } from '@shared/persona'
 import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimSentences, claimsAction, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
@@ -159,6 +161,30 @@ app.whenReady().then(() => {
     void import('./bench').then((b) => b.runBench((id) => secrets.get(id), process.env.SION_BENCH_OUT || join(dir, 'bench.json'))).finally(() => app.exit(0))
     return
   }
+  // ---- la conversación, guardada en el núcleo y cifrada (Fase B): si se vuelve a abrir el mismo día, sigue ----
+  const convFile = join(dir, 'conversacion.bin')
+  ipcMain.handle('conv:load', () => {
+    try {
+      if (!existsSync(convFile) || !safeStorage.isEncryptionAvailable()) return null
+      return restoreConv(JSON.parse(safeStorage.decryptString(readFileSync(convFile))))
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle('conv:save', (_e, raw: unknown) => {
+    if (!safeStorage.isEncryptionAvailable()) return false
+    const msgs = z.array(z.object({ role: z.string(), content: z.string(), meta: z.string().optional(), error: z.boolean().optional(), confirm: z.string().optional(), topic: z.boolean().optional() }).passthrough()).max(2000).parse(raw)
+    writeFileSync(convFile, safeStorage.encryptString(JSON.stringify(toSaved(msgs))))
+    return true
+  })
+  ipcMain.handle('pc:sound', async () => {
+    const r = await Promise.race([setAppVolume(['chrome', 'msedge', 'brave', 'firefox', 'opera'], 'get').catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 1200))])
+    return r ? !!r.found : true // sin saber, se filtra (mejor ignorar un vídeo que obedecerlo)
+  })
+  ipcMain.on('heard:ignored', (_e, raw: unknown) => {
+    const t = z.string().max(500).safeParse(raw)
+    if (t.success) log?.add({ action: 'ears.ignored', detail: t.data.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'oído sin «Oye Sion» y no sonaba a usted: no hago nada' })
+  })
   settingsFile = join(dir, 'settings.json')
   settings = parseSettings(existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {})
   // modelos de NVIDIA que en la cuenta gratuita tardan más de 15 s: se pasa al que contesta en <1 s
@@ -465,7 +491,10 @@ app.whenReady().then(() => {
     let live = true
     const partial = (t: string) => {
       if (!live || sender.isDestroyed()) return
-      const s = t.replace(/<think>[\s\S]*?<\/think>/g, '').trimStart()
+      let s = t.replace(/<think>[\s\S]*?<\/think>/g, '').trimStart()
+      // coletilla del principio («Por supuesto, señor.»): se espera a ver dónde acaba y se quita antes de leerla (Fase B)
+      if (/^(¡\s*)?(por supuesto|claro|entendido|perfecto|excelente|muy bien|de acuerdo|con mucho gusto|enseguida|a sus|como desee|faltar|s[ií], señor)/i.test(s) && !/[.!,;:]\s*\S/.test(s)) return
+      s = oneSir(stripOpener(s))
       if (s.startsWith('<think>') || (s.length < 9 && ('ACCIONES:'.startsWith(s) || 'DECIR:'.startsWith(s)))) return
       if (/^(ACCIONES|DECIR)/.test(s) || /ACCIONES:/.test(s)) {
         live = false
@@ -538,7 +567,7 @@ app.whenReady().then(() => {
     if (!plan) {
       // se apunta lo que contestó sin hacer nada (para poder ver después por qué «no hace nada»)
       log?.add({ action: 'brain.say', detail: ([...asked].reverse().find((m) => m.role === 'user')?.content ?? '').slice(0, 160), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: r.text.slice(0, 200) })
-      const text = r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.'
+      const text = tidyReply(r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim()) || 'Hecho.'
       // la última frase suele ser la broma: se apunta para que no la repita otro día
       const parts = text.split(/(?<=[.!?…])\s+/)
       if (humorCfg.level !== 'nada' && parts.length > 1 && parts.at(-1)!.length > 15) noteJoke(parts.at(-1)!.slice(0, 200))
@@ -595,7 +624,8 @@ app.whenReady().then(() => {
           r = { ...r, ms: r.ms + retry.ms }
         }
       }
-      return { ...r, text: plan.say, provider: id, cmd }
+      if (cmd.handled && 'say' in cmd) cmd = { ...cmd, say: tidyReply(cmd.say) }
+      return { ...r, text: tidyReply(plan.say), provider: id, cmd }
     } catch (e) {
       return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
     }
@@ -1186,7 +1216,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     forgetContext()
     // la vía rápida no lo ha conseguido: en vez de contestar con el fallo, lo razona el cerebro (sabe lo que se intentó)
     if (out.handled && !('confirm' in out) && !out.ok && secrets.has(settings.brain.active)) return { handled: false, tried: out.say }
-    return out
+    return out.handled && 'say' in out ? { ...out, say: tidyReply(out.say) } : out
   })
   ipcMain.handle('cmd:answer', (_e, id: unknown, yes: unknown, remember: unknown) => commands.answer(z.string().parse(id), z.boolean().parse(yes), z.boolean().parse(remember)))
 

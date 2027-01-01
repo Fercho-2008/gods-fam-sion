@@ -5,7 +5,7 @@
  *   ese trozo (y solo ese) se envía a Whisper para entender la orden.
  * - Mientras S.I.O.N. piensa o habla, no escucha (no se oye a sí mismo).
  */
-import { WAKE_MIN_CONF, isWakeCall, wakeGrammar } from '../shared/wake'
+import { WAKE_MIN_CONF, isStopCall, isWakeCall, wakeGrammar } from '../shared/wake'
 import { level } from './voice'
 import { micConstraints } from './audioDevices'
 
@@ -23,8 +23,11 @@ interface ResultMsg { result: { text?: string; partial?: string; result?: { word
 export interface WakeEvents {
   onWake: () => void
   /** audio WAV de la frase completa («Oye Sion, …») o null si no dijo nada más */
-  onCommand: (wav: Uint8Array | null) => void
+  /** free = lo oyó en la escucha sin «Oye Sion» (tras una respuesta): hay que filtrar lo que no sea el usuario */
+  onCommand: (wav: Uint8Array | null, free: boolean) => void
   onError: (msg: string) => void
+  /** mientras S.I.O.N. habla, el usuario ha dicho «espera», «cállate», «para», «Sion»… (Fase B: cortarle con palabras) */
+  onStop?: () => void
 }
 
 export class WakeListener {
@@ -42,7 +45,10 @@ export class WakeListener {
   private sinceWake = 0
   /** fotogramas de espera sin voz antes de rendirse (10 ≈ 2,5 s tras «Oye Sion»; más al esperar una respuesta) */
   private patience = 10
+  private free = false
   busy = false
+  /** S.I.O.N. está hablando: solo se atiende a «Oye Sion» y a las palabras para cortarle */
+  speaking = false
 
   constructor(private ev: WakeEvents) {}
 
@@ -97,6 +103,15 @@ export class WakeListener {
 
   private onResult(m: ResultMsg): void {
     const text = m.result.text ?? ''
+    if (this.speaking && !this.cmd && isStopCall(text)) {
+      const ws = (m.result.result ?? []).filter((w) => w.word !== '[unk]')
+      const c = ws.length ? ws.reduce((s, w) => s + w.conf, 0) / ws.length : 0
+      if (c >= WAKE_MIN_CONF) {
+        this.clearBuf()
+        this.ev.onStop?.()
+        return
+      }
+    }
     if (this.cmd || this.busy || !isWakeCall(text)) {
       if (!this.cmd) this.clearBuf()
       return
@@ -115,6 +130,7 @@ export class WakeListener {
     this.quietFrames = 0
     this.sinceWake = 0
     this.patience = 10
+    this.free = false
     this.ev.onWake()
   }
 
@@ -122,9 +138,11 @@ export class WakeListener {
    * S.I.O.N. acaba de hacer una pregunta: escucha la respuesta SIN «Oye Sion» durante unos segundos
    * (si no contesta, vuelve a esperar la llamada).
    */
-  listenNow(seconds = 7): void {
+  listenNow(seconds = 10): void {
     if (!this.stream) return
     this.busy = false
+    this.speaking = false
+    this.free = true
     this.cmd = []
     this.cmdLen = 0
     this.clearBuf()
@@ -159,7 +177,7 @@ export class WakeListener {
         const pcm = this.cmd
         this.cmd = null
         level.v = 0
-        this.ev.onCommand(this.heard || (this.patience === 10 && this.cmdLen > RATE * 2) ? toWav(pcm) : null)
+        this.ev.onCommand(this.heard || (!this.free && this.cmdLen > RATE * 2) ? toWav(pcm) : null, this.free)
         this.newRec()
       }
       return
@@ -183,7 +201,7 @@ export class WakeListener {
     const long = this.cmdLen > RATE * 0.6
     this.cmd = null
     level.v = 0
-    this.ev.onCommand(long ? toWav(pcm) : null)
+    this.ev.onCommand(long ? toWav(pcm) : null, false)
     this.newRec()
     return true
   }
@@ -198,7 +216,16 @@ export class WakeListener {
     return true
   }
 
-  /** S.I.O.N. está pensando o hablando: no escucha. */
+  /** Mientras habla, escucha solo para que le corten; al acabar, se tira lo oído (era su propia voz). */
+  setSpeaking(b: boolean): void {
+    if (this.speaking && !b) {
+      this.clearBuf()
+      this.newRec()
+    }
+    this.speaking = b
+  }
+
+  /** S.I.O.N. está pensando: no escucha. */
   setBusy(b: boolean): void {
     if (this.busy && !b) {
       this.clearBuf()

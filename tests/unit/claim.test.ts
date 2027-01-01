@@ -34,6 +34,9 @@ describe('la IA dice que lo hace pero no escribe la orden', () => {
     // «¿qué puedes hacer?»: enumerar lo que sabe hacer no es prometer
     expect(claimsAction('Puedo manejar su ordenador: abrir programas. También pongo música en YouTube.', '¿Qué puedes hacer?')).toBe(false)
     expect(claimsAction('Pongo música en YouTube.', 'pon música')).toBe(true)
+    // «tenlo presente, no lo guardes» → «Lo tendré en cuenta» es obedecer (prueba real de la Fase B)
+    expect(claimsAction('Lo tendré en cuenta en esta charla, señor.', 'Voy a Segovia; tenlo presente, no lo guardes en la memoria.')).toBe(false)
+    expect(claimsAction('Lo tendré en cuenta, señor.', 'mi color favorito es el verde')).toBe(true)
   })
   it('la conversación no se convierte en órdenes', () => {
     expect(claimSentences('Bien, gracias por preguntar. Soy Sion, su asistente de escritorio: abro y manejo programas.')).toEqual([])

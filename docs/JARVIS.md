@@ -259,6 +259,29 @@ Sus tres fallos propios se corrigieron en las instrucciones, y se volvió a medi
 - **Aceptación medida** con el banco final (camino real, nemotron-3-ultra): **40/40 aciertos, 0 promesas sin hacer, 0 errores** ✅.
 - Sin probar aún: con la voz en su S.I.O.N. (el «sí» hablado se probó escrito en la misma ventana).
 
+## Fase B hecha (1-1-2027)
+Decisiones del usuario:
+- cortarle **con palabras**, no con cualquier voz;
+- al reabrir, **sigue si es el mismo día**;
+- con vídeo sonando, **escucha pero filtra**.
+
+| Qué | Cómo | Estado |
+|---|---|---|
+| Conversación que sobrevive a reiniciar | `src/shared/conversation.ts`: cifrada (DPAPI) en `conversacion.bin`, últimos 60 mensajes, solo el mismo día. Sin las preguntas de permiso pendientes | ✅ probada: la cerré y la abrí; seguía sabiendo «Segovia» |
+| «espera», «eso no», «continúa», «cambiando de tema» | `src/shared/talk.ts`, en el PC y sin IA. Solo si la frase es SOLO eso | ✅ probada escrita. «Continúa» retoma desde el trozo que sonaba (`takeInterrupted` en voice.ts): 🟡 sin probar con voz |
+| Tras cambiar de tema | a la IA no se le pasa lo anterior, y lo sabe: contesta «lo dejamos atrás», no «es nuestra primera conversación» | ✅ probada |
+| Cortarle mientras habla | el oído sigue abierto mientras S.I.O.N. habla, pero solo atiende a «espera», «cállate», «para», «basta», «Sion» y «Oye Sion» cuando son la frase entera (`isStopCall`). S.I.O.N. dice «para» dentro de sus frases, nunca solo | 🟡 unitarias; **sin probar con voz** |
+| Escucha de 10 s tras CADA respuesta o aviso | antes solo tras una pregunta y 7 s | 🟡 **sin probar con voz** |
+| Filtro de voces que no son la suya | `src/shared/addressed.ts`. Solo con lo oído sin «Oye Sion». Descarta lo que el oído se inventa (Amara.org, «gracias por ver»…). Si suena algo en el navegador, también los diálogos: «como ya sabéis…», frases largas, narración. Lo descartado queda en el registro (`ears.ignored`) | 🟡 unitarias con frases reales del registro; **sin probar con voz** |
+| La misma personalidad con los tres cerebros | ficha de carácter fija + ejemplos de tono + `src/shared/persona.ts`: quita «Por supuesto, señor» del principio, las frases repetidas y el «señor» de más. Tampoco nombra lo de dentro (remember, later, «acciones») | ✅ probada con NVIDIA, Groq y Gemini: ninguna empezó con coletilla |
+
+**Arreglos que salieron al probar:**
+- el aviso de lentitud de Gemini salía sin el nombre del proveedor;
+- «tenlo presente, no lo guardes» → «lo tendré en cuenta» contaba como promesa sin hacer;
+- con la ficha nueva, la guía se contestaba de memoria; ya se usa la guía de verdad.
+
+**Banco tras la Fase B:** solo la IA, 39/40 y 0 promesas (igual que antes). El único fallo, «para la tarea», lo cubre la red de seguridad.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

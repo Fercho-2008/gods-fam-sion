@@ -31,8 +31,25 @@ let current: AudioBufferSourceNode | null = null
 /** trozos ya programados para sonar (se encadenan sin huecos): Escape los para todos */
 const scheduled = new Set<AudioBufferSourceNode>()
 
+/** lo que se está leyendo y por qué trozo va (para «continúa» tras cortarle; Fase B) */
+let progress: { texts: string[]; at: number; when: number } | null = null
+let interrupted: string[] | null = null
+/** Lo que faltaba por decir cuando le cortaron (desde el trozo que sonaba), una sola vez. */
+export function takeInterrupted(): string | null {
+  const r = interrupted?.join(' ').trim() || null
+  interrupted = null
+  return r
+}
+
 /** Para de hablar al momento (p. ej. cuando el usuario empieza a hablar). */
 export function stopSpeaking(): void {
+  if (progress && ctx) {
+    // el trozo programado aún no ha empezado a sonar: se retoma desde el anterior (el que sonaba)
+    const from = ctx.currentTime < progress.when ? progress.at - 1 : progress.at
+    const rest = progress.texts.slice(Math.max(0, from))
+    interrupted = rest.length ? rest : null
+  }
+  progress = null
   speakToken++
   for (const s of [...scheduled, ...(current ? [current] : [])]) {
     try {
@@ -191,6 +208,7 @@ export class StreamSpeaker {
       const when = Math.max(ac.currentTime + 0.02, nextAt)
       const dur = Math.max(0.05, (z - a) / r.buf.sampleRate)
       schedule(ac, r.buf, when, a / r.buf.sampleRate, dur, this.token)
+      progress = { texts: this.texts, at: i, when }
       lastEnd = when + dur
       nextAt = lastEnd + pauseAfter(this.texts[i])
       i++
@@ -199,6 +217,7 @@ export class StreamSpeaker {
     }
     // espera a que termine el último trozo
     while (this.alive && ac.currentTime < lastEnd) await sleep(Math.min(200, (lastEnd - ac.currentTime) * 1000 + 10))
+    if (this.alive) progress = null // terminó entero: no hay nada que continuar
   }
 }
 
