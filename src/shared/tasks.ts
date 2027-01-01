@@ -40,6 +40,9 @@ export function stepLabel(c: Command): string {
     case 'gf': return c.op === 'status' ? "Mirar GOD'S FAM" : `GOD'S FAM: ${c.text}`
     case 'type': return `Escribir en ${cap(c.app)}`
     case 'find': return `Buscar ${c.type && c.type !== 'cualquiera' ? c.type : 'archivos'}${c.name ? ' ' + q(c.name) : ''}`
+    case 'vlcAdd': return 'Añadir a VLC'
+    case 'vlcCtl': return 'Manejar VLC'
+    case 'liveprep': return 'Preparar el directo'
     case 'openFile': return `Abrir el archivo ${q(c.name) || 'más reciente'}`.trim()
     case 'openFolder': return `Abrir la carpeta ${cap(c.where)}`
     case 'read': return `Leer ${q(c.name) || 'el documento'}`

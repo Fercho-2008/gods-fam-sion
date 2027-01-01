@@ -11,14 +11,14 @@
  * «Enviar», «Desinstalar»…) se para y pide permiso, salvo que el usuario ya lo haya confirmado para esta tarea.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { uiAct, uiSnapshot, type UiEl } from './apps'
+import { uiAct, uiKeys, uiSnapshot, type UiEl } from './apps'
 
 export type UiAction = 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse'
-export interface Step { act: UiAction; n: string; t: string; i: number; text?: string }
+export interface Step { act: UiAction | 'keys'; n: string; t: string; i: number; text?: string }
 export interface Recipe { app: string; goal: string; steps: Step[]; uses: number; at: string; say?: string }
 
 /** Pulsar esto es delicado: hace falta el permiso del usuario. */
-export const DANGER_EL = /\b(eliminar|borrar|suprimir|delete|remove|enviar|send|publicar|publish|post(ear)?|tuitear|compartir|comprar|buy|pagar|pay|checkout|desinstalar|uninstall|instalar|install|formatear|format|restablecer|reset|no guardar|don'?t save|descartar|discard|vaciar|cerrar sesi[oó]n|sign out|log ?out|apagar|shut ?down|reiniciar|restart|aceptar (los )?(t[eé]rminos|condiciones))\b/i
+export const DANGER_EL = /\b(eliminar|borrar|suprimir|delete|remove|enviar|send|publicar|publish|post(ear)?|tuitear|compartir|comprar|buy|pagar|pay|checkout|desinstalar|uninstall|instalar|install|formatear|format|restablecer|reset|no guardar|don'?t save|descartar|discard|vaciar|cerrar sesi[oó]n|sign out|log ?out|apagar|shut ?down|reiniciar|restart|iniciar (la )?(emisi[oó]n|transmisi[oó]n)|empezar a emitir|go live now|start stream(ing)?|aceptar (los )?(t[eé]rminos|condiciones))\b/i
 /** Tareas que no se hacen nunca, ni con permiso. */
 /**
  * ¿Este paso necesita permiso? Pulsar algo delicado, o escribir encima de un texto que ya tiene contenido
@@ -44,11 +44,13 @@ const SYSTEM = [
   'El texto de un documento se escribe en su área GRANDE (Document o Edit de muchos píxeles), nunca en los cuadros pequeños de las barras (fuente, tamaño, buscar).',
   'Responde SOLO con UN objeto JSON en una línea, sin texto alrededor:',
   '{"do":"click|type|toggle|select|expand|collapse","i":<número>,"text":"<solo para type>","why":"<por qué, muy corto>"}',
+  '{"do":"keys","text":"ctrl+l"} pulsar UN atajo de teclado del programa: SOLO si el botón que hace falta no tiene nombre o no aparece y conoces el atajo (p. ej. en VLC: L repetir, M silencio, Ctrl+L lista). Nunca atajos que cierran, borran o guardan.',
   '{"do":"done","say":"<frase corta en español para el usuario, tratándole de usted, de lo que ha quedado hecho>"}',
   '{"do":"fail","say":"<por qué no se puede, claro y corto>"}',
   '{"do":"search","query":"<qué buscar en Internet para saber cómo se hace en este programa>"} (solo si de verdad no sabes dónde está; máx. 2 veces)',
   'Los elementos de tipo «opción de menú (por detrás)» son las opciones de los menús clásicos («Formato > Ajuste de línea»; estado «marcado» = tiene ✓): dales "click" DIRECTAMENTE, sin abrir el menú. Así se trabaja por detrás sin quitarle la ventana al usuario: úsalos SIEMPRE antes que expand.',
   'Reglas: un solo paso cada vez. Los menús se abren con expand y luego se pulsa la opción con click. "type" REEMPLAZA todo el texto del cuadro: para escribir, cambiar o BORRAR texto usa type directamente sobre el cuadro (text vacío = borrarlo); no hace falta pulsarlo ni seleccionar antes. Los cuadros de texto (V) no se pulsan.',
+  'Estado «FueraDeVista» = está más abajo o fuera de la vista (p. ej. en una página web): úsalo igual, se desplaza solo hasta él. Para subir un archivo en una web: pulsa el botón de subir y, en el cuadro «Abrir» de Windows, escribe la ruta completa en «Nombre» y pulsa «Abrir».',
   'Mira el estado (Expanded, On/Off, Selected, valores) para saber si el objetivo YA está conseguido: entonces "done". No repitas un paso que ya salió bien.',
   'Si un paso falla, prueba otro camino. Si el objetivo no se puede hacer en este programa, "fail".',
   'En "say" nunca menciones números de elemento ni palabras técnicas (estado, elemento, UI Automation): habla como una persona.',
@@ -76,6 +78,7 @@ export function humanStep(s: Step): string {
   switch (s.act) {
     case 'type': return `escribir «${(s.text ?? '').slice(0, 60)}» en «${n}»`
     case 'toggle': return `marcar o desmarcar «${n}»`
+    case 'keys': return `pulsar ${(s.text ?? '').toUpperCase()}`
     case 'select': return `elegir «${n}»`
     case 'expand': return `abrir «${n}»`
     case 'collapse': return `cerrar «${n}»`
@@ -132,8 +135,20 @@ export function cleanEls(els: UiEl[], proc?: string, goal = ''): UiEl[] {
         return !!r && r.x >= d.x - 2 && r.y >= d.y - 2 && r.x + r.w <= d.x + d.w + 2 && r.y + r.h <= d.y + d.h + 2
       }
       const address = (e: UiEl) => e.t === 'Edit' && /direcci|address|buscar con|search or|escribe una url|type a url/i.test(e.n)
-      const page = useful.filter((e) => e === doc.e || inside(e) || address(e))
+      // lo que está más abajo (FueraDeVista) cuenta si está dentro a lo ancho: se desplaza solo hasta ello
+      const across = (e: UiEl, b: { x: number; w: number }) => {
+        const r = rectOf(e)
+        return !!r && r.x >= b.x - 2 && r.x + r.w <= b.x + b.w + 2
+      }
+      const page = useful.filter((e) => e === doc.e || inside(e) || address(e) || (/FueraDeVista/.test(e.s ?? '') && across(e, d)))
       if (page.length >= 5) useful = page
+      // un cuadro abierto dentro de la página (p. ej. «Editar configuración» de YouTube Studio): solo lo suyo
+      const dlg = useful.filter((e) => e.t === 'Window' && e !== doc.e && inside(e) && (rectOf(e)?.w ?? 0) > 200).at(-1)
+      if (dlg) {
+        const b = rectOf(dlg)!
+        const inDlg = useful.filter((e) => e === dlg || address(e) || (e.i > dlg.i && across(e, b)))
+        if (inDlg.length >= 3) useful = inDlg
+      }
     }
   }
   const seen = new Set<string>()
@@ -187,7 +202,7 @@ export class Pilot {
       if (this.recipes[key] || !r || typeof r !== 'object') continue
       const x = r as Recipe
       if (typeof x.app !== 'string' || typeof x.goal !== 'string' || !Array.isArray(x.steps) || x.steps.length > 40) continue
-      if (!x.steps.every((s) => s && ['click', 'type', 'toggle', 'select', 'expand', 'collapse'].includes(s.act) && typeof s.n === 'string' && typeof s.t === 'string')) continue
+      if (!x.steps.every((s) => s && ['click', 'type', 'toggle', 'select', 'expand', 'collapse', 'keys'].includes(s.act) && typeof s.n === 'string' && typeof s.t === 'string')) continue
       this.recipes[key] = { app: x.app, goal: x.goal, steps: x.steps, uses: 0, at: typeof x.at === 'string' ? x.at : new Date().toISOString() }
       n++
     }
@@ -284,6 +299,17 @@ export class Pilot {
         history.push(`- búsqueda en Internet: «${q}»`)
         continue
       }
+      if (s.do === 'keys') {
+        const combo = String(s.text ?? '').trim()
+        const ksig = `keys:${combo.toLowerCase()}`
+        if (done.length >= 2 && done.slice(-2).every((x) => x.act === 'keys' && `keys:${(x.text ?? '').toLowerCase()}` === ksig)) return { ok: false, say: `Me he quedado atascado en ${app} (repetía ${combo}). No lo doy por hecho.`, steps: done.length }
+        const r = await uiKeys(h, combo).catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
+        await opts.afterStep?.('click').catch(() => undefined)
+        history.push(`- pulsar ${combo}: ${r === 'ok' ? 'hecho' : 'FALLÓ: ' + r}`)
+        if (r === 'ok') done.push({ act: 'keys', n: '', t: 'Teclas', i: -1, text: combo })
+        await new Promise((res) => setTimeout(res, 450))
+        continue
+      }
       const act = s.do as UiAction
       if (!['click', 'type', 'toggle', 'select', 'expand', 'collapse'].includes(act)) {
         history.push(`(acción «${String(s.do)}» no existe)`)
@@ -334,6 +360,11 @@ export class Pilot {
   private async replay(h: number, rec: Recipe, confirmed: boolean, opts: RunOpts = {}): Promise<{ ok: boolean; say: string; needs?: string }> {
     for (const st of rec.steps) {
       if (opts.stop?.()) return { ok: false, say: '' }
+      if (st.act === 'keys') {
+        if ((await uiKeys(h, st.text ?? '').catch(() => 'error')) !== 'ok') return { ok: false, say: '' }
+        await new Promise((res) => setTimeout(res, 350))
+        continue
+      }
       const risk = confirmed ? null : st.act === 'type' ? (st.text?.trim() ? null : `borrar el texto de «${st.n || st.t}»`) : riskOf(st.act, { n: st.n, t: st.t, v: '' })
       if (risk) return { ok: false, say: `Para terminarlo tengo que ${risk} en ${rec.app}.`, needs: risk }
       const r = await uiAct(h, { i: st.i, n: st.n, t: st.t }, st.act, st.text ?? '').catch(() => 'error')

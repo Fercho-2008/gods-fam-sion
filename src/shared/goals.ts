@@ -11,7 +11,7 @@ export type GoalStatus = (typeof GOAL_STATUS)[number]
 const StepZ = z.object({ what: z.string().max(200), ok: z.boolean(), say: z.string().max(600), at: z.number() })
 export const GoalZ = z.object({
   id: z.string().max(60),
-  goal: z.string().max(300),
+  goal: z.string().max(1200),
   /** cuándo está terminada (la pone la IA al empezar si el usuario no la dice) */
   doneWhen: z.string().max(300).default(''),
   status: z.enum(GOAL_STATUS),
@@ -41,7 +41,7 @@ export type Goal = z.infer<typeof GoalZ>
 export const LIMITS = { ms: 20 * 60_000, ai: 40, steps: 80, errorsInRow: 3, /** búsquedas por tarea que usted pide */ webPerTask: 5 }
 
 export function newGoal(goal: string, now: number, doneWhen = '', id = `g${now.toString(36)}${Math.random().toString(36).slice(2, 5)}`, by: 'usuario' | 'sion' = 'usuario'): Goal {
-  return GoalZ.parse({ id, goal: goal.trim().slice(0, 300), doneWhen, status: 'running', createdAt: now, updatedAt: now, maxMs: LIMITS.ms, maxAi: LIMITS.ai, by })
+  return GoalZ.parse({ id, goal: goal.trim().slice(0, 1200), doneWhen, status: 'running', createdAt: now, updatedAt: now, maxMs: LIMITS.ms, maxAi: LIMITS.ai, by })
 }
 
 /** ¿Se ha pasado de algún límite? Devuelve qué decirle (null = puede seguir). */

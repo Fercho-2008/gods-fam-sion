@@ -180,7 +180,19 @@ switch ($a.op) {
   'uisnap' { [SionUia]::Snapshot([long]$a.h) }
   # cerrar el cuadro abierto con Escape: el programa delante un instante, foco en su cuadro de texto, Escape y se devuelve la ventana
   'uiesc' { Add-Type -AssemblyName System.Windows.Forms; [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 120; $r = [SionUia]::FocusDialogEdit([long]$a.h); Start-Sleep -Milliseconds 120; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 250; if ([long]$a.back) { [void][SionWin]::Focus([long]$a.back) }; $r }
-  'uiact' { [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text) }
+  # un menú (p. ej. los de VLC) no se abre si el programa no está delante: se trae delante solo entonces
+  'uiact' { if ([string]$a.type -eq 'MenuItem' -and -not [SionUia]::IsFront([long]$a.h)) { [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 200 }; $r = [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text)
+    # los editores de las webs (p. ej. el título en YouTube Studio) no aceptan el texto de golpe: foco y teclado, y se devuelve la ventana
+    if ([string]$a.act -eq 'type' -and $r -like 'en *no se puede escribir') {
+      Add-Type -AssemblyName System.Windows.Forms; $back = [SionUia]::ForegroundHandle()
+      [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 200
+      $r = [SionUia]::FocusEl([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type)
+      if ($r -eq 'ok') { Start-Sleep -Milliseconds 150; [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 80; $txt = ([string]$a.text) -replace '([+^%~(){}\[\]])', '{$1}'; if ($txt) { [System.Windows.Forms.SendKeys]::SendWait($txt) } else { [System.Windows.Forms.SendKeys]::SendWait('{DEL}') }; Start-Sleep -Milliseconds 150 }
+      if ($back -and $back -ne [long]$a.h) { [void][SionWin]::Focus($back) }
+    }
+    $r }
+  # atajo de teclado del programa (el piloto, cuando un botón no tiene nombre): se pulsa en su ventana y se devuelve el foco
+  'uikeys' { [SionWin]::KeysTo([long]$a.h, [string]$a.keys) }
   'uiwait' { [SionUia]::Wait([long]$a.h, [string]$a.names, [string]$a.type, [int]$a.ms) }
   'uiseek' { [SionUia]::SeekAct([long]$a.h, [string]$a.names, [string]$a.type, [string]$a.act, [string]$a.text, [int]$a.ms) }
 }`
@@ -264,6 +276,11 @@ async function classicMenus(h: number): Promise<UiEl[]> {
 export const uiWait = (h: number, names: string[], ms = 8000, type = '') => helper({ op: 'uiwait', h, names: names.join('|'), type, ms })
 /** Busca por nombre en toda la página y pulsa o escribe. «ok» o el motivo. */
 export const uiSeekAct = (h: number, names: string[], act: 'click' | 'type', ms = 8000, type = '', text = '') => helper({ op: 'uiseek', h, names: names.join('|'), type, act, text, ms })
+import { shortcutKeys } from '@shared/keys'
+export const uiKeys = (h: number, combo: string): Promise<string> => {
+  const keys = shortcutKeys(combo)
+  return keys ? helper({ op: 'uikeys', h, keys }) : Promise.resolve(`«${combo}» no es un atajo que pueda pulsar (una sola combinación; nunca las que cierran, borran o guardan)`)
+}
 export const uiAct = async (h: number, el: Pick<UiEl, 'i' | 'n' | 't'>, act: 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse', text = ''): Promise<string> => {
   if (el.t === MENU_TYPE) {
     if (act !== 'click' && act !== 'toggle') return 'a una opción de menú solo se le puede dar la orden («click»)'

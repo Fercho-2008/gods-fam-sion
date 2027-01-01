@@ -1025,6 +1025,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
   const actions = makeActions({
     dirs: userDirs,
     toolsScript: join(resDir(), 'win', 'sion-tools.ps1'),
+    startGoal: (g, done) => (goals ? goals.start(g, done) : 'Todavía no sé trabajar en tareas largas en este ordenador.'),
     ask: askBrain,
     askName: () => PROVIDERS[settings.brain.active].name,
     browser: () => settings.web.browser,
@@ -1536,7 +1537,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     if (!many && !cmd) return { handled: false }
     // casi todo lo razona la IA (decisión del usuario): la vía rápida queda de respaldo si la IA falla o no hay clave
     // salvo las tareas con objetivo y su control (Fase F): «encárgate de…», «pausa la tarea»… son explícitas
-    const explicit = !many && !!cmd && (cmd.kind === 'goal' || cmd.kind === 'goalCtl')
+    const explicit = !many && !!cmd && (cmd.kind === 'goal' || cmd.kind === 'goalCtl' || cmd.kind === 'learn' || cmd.kind === 'skills') // órdenes claras: el cerebro las confundía (p. ej. «aprende a ver la lista» → estudiar)
     if (!explicit && !forceLocal && settings.brain.first && secrets.has(settings.brain.active)) return { handled: false, local: true }
     // «abre X» con un X que no es ningún programa: mejor que lo entienda el cerebro (p. ej. «abre notas y…»)
     if ([...(many ?? []), ...(cmd ? [cmd] : [])].some((c) => c.kind === 'open' && !findApp(c.app))) return { handled: false }

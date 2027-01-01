@@ -14,10 +14,24 @@ import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
 import { addFact, forgetFacts, replacedBy, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
-import { listWindows, watchShow, ytEnsure, ytPauseAll } from './apps'
+import { listWindows, uiKeys, watchShow, ytEnsure, ytPauseAll } from './apps'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
 const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
+
+/** dónde está vlc.exe (registro de VideoLAN o las carpetas de siempre) */
+function vlcPath(): string | null {
+  const tries: string[] = []
+  try {
+    const out = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\VideoLAN\\VLC', '/ve'], { encoding: 'utf8', windowsHide: true, timeout: 3000 })
+    const m = out.match(/REG_SZ\s+(.+\.exe)/i)
+    if (m) tries.push(m[1].trim())
+  } catch {
+    /* sin clave: se prueban las carpetas de siempre */
+  }
+  tries.push('C:\\Program Files\\VideoLAN\\VLC\\vlc.exe', 'C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe')
+  return tries.find((p) => existsSync(p)) ?? null
+}
 
 export interface ActionDeps {
   dirs: Record<Exclude<Where, 'todo'>, string>
@@ -38,6 +52,8 @@ export interface ActionDeps {
   memory: MemoryStore
   /** apunta algo en el registro de acciones (para diagnosticar, p. ej. una ventana que salió escondida) */
   log?: (e: { action: string; detail: string; result: 'ok' | 'error'; message: string }) => void
+  /** empieza una tarea con objetivo por detrás (src/main/goals.ts); devuelve lo que se dice */
+  startGoal?: (goal: string, done?: string) => string
 }
 
 const WHERE_TEXT: Record<Where, string> = { documentos: 'Documentos', escritorio: 'el Escritorio', descargas: 'Descargas', imagenes: 'Imágenes', musica: 'Música', videos: 'Vídeos', todo: 'sus carpetas' }
@@ -195,6 +211,53 @@ export function makeActions(d: ActionDeps) {
           const err = await shell.openPath(f.path)
           const others = files.slice(1, 3).filter((x) => x.score >= f.score)
           return err ? { ok: false, say: `No he podido abrir «${f.name}»: ${err}` } : { ok: true, say: `Abro «${noExt(f.name)}».${others.length ? ` Hay otros parecidos: ${listText(others)}.` : ''}` }
+        })
+      }
+      case 'liveprep': {
+        // petición del usuario (1-1-2027): directo de YouTube preparado SIN emitir + aviso en la página de Facebook de la iglesia,
+        // en Google Chrome, con la misma imagen. Publicar siempre con permiso (el piloto lo pide: «Publicar» es delicado).
+        if (!cmd.title) return { handled: true, ok: true, say: '¿Qué título le pongo al directo?' }
+        if (cmd.image === undefined && !cmd.imageWhere) return { handled: true, ok: true, say: '¿Qué imagen uso de miniatura y para Facebook? Por ejemplo: «la más reciente de Descargas».' }
+        const { files } = await findFiles({ roots: rootsFor(cmd.imageWhere ?? 'descargas', d.dirs), name: cmd.image || undefined, type: 'imagen', recent: !cmd.image, limit: 3 })
+        const img = files[0]
+        if (!img) return { handled: true, ok: false, say: `No encuentro ninguna imagen${cmd.image ? ` que se parezca a «${cmd.image}»` : ''} en ${WHERE_TEXT[cmd.imageWhere ?? 'descargas']}.` }
+        if (!d.startGoal) return { handled: true, ok: false, say: 'Todavía no sé trabajar en tareas largas en este ordenador.' }
+        const text = cmd.text?.trim() || 'Mira nuestra transmisión en vivo en YouTube'
+        const goal = [
+          `Preparar el directo de la iglesia en Google Chrome (sus cuentas de YouTube y Facebook ya están abiertas en Chrome).`,
+          `1) YouTube Studio (studio.youtube.com) → «Emitir en directo» → emisión con software (OBS). En «Editar» pon el título «${cmd.title}» y la miniatura con el archivo ${img.path} (en el cuadro «Abrir» de Windows se escribe la ruta completa). Guarda. NO empieces a emitir: OBS lo hará más tarde.`,
+          `2) Apunta el enlace para ver el directo (youtube.com/live/… o youtu.be/…).`,
+          `3) En la PÁGINA de Facebook de la iglesia (no el perfil personal), crea una publicación con la misma imagen (${img.path}) y el texto «${text}: <enlace del directo>». Pulsar «Publicar» necesita el permiso del usuario.`
+        ].join(' ')
+        return { handled: true, ok: true, say: `Uso la imagen «${img.name}». ${d.startGoal(goal, 'el directo de YouTube tiene ese título y esa miniatura, sin emitir, y la publicación de Facebook está publicada o esperando el permiso')}` }
+      }
+      case 'vlcCtl': {
+        // con los atajos del propio VLC (sus botones no tienen nombre: el piloto no los distinguía, medido el 1-1-2027)
+        const w = (await listWindows()).find((x) => /^vlc$/i.test(x.proc ?? ''))
+        if (!w) return { handled: true, ok: false, say: 'VLC no está abierto.' }
+        const KEY = { loop: 'l', mute: 'm', playlist: 'ctrl+l', random: 'r', fullscreen: 'f' } as const
+        const SAY = { loop: 'Cambio la repetición de VLC (cada vez: repetir todo, repetir uno, sin repetir).', mute: 'Quito o pongo el sonido de VLC (solo de VLC).', playlist: 'Le enseño la lista de reproducción de VLC.', random: 'Cambio el orden aleatorio de VLC.', fullscreen: 'Pongo o quito la pantalla completa en VLC.' } as const
+        const r = await uiKeys(w.h, KEY[cmd.op]).catch((e: unknown) => String(e))
+        return r === 'ok' ? { handled: true, ok: true, say: SAY[cmd.op] } : { handled: true, ok: false, say: `No he podido manejar VLC: ${r}` }
+      }
+      case 'vlcAdd': {
+        // petición del usuario (1-1-2027): «añadir vídeos a VLC». Sin nombre = los más recientes.
+        const vlc = vlcPath()
+        if (!vlc) return { handled: true, ok: false, say: 'No encuentro VLC instalado en este PC.' }
+        const type = cmd.type ?? 'video'
+        const n = cmd.count ?? 1
+        const { files } = await findFiles({ roots: rootsFor(cmd.where, d.dirs), name: cmd.name, type, recent: !cmd.name, limit: cmd.name ? 3 : n })
+        const pick = cmd.name ? files.slice(0, 1) : files.slice(0, n)
+        const what = type === 'audio' ? 'audio' : 'vídeo'
+        if (!pick.length) return { handled: true, ok: false, say: `No encuentro ningún ${what}${cmd.name ? ` que se parezca a «${cmd.name}»` : ''} en ${WHERE_TEXT[cmd.where ?? 'todo']}.` }
+        return guarded('files.open', pick.map((f) => f.path).join(' | '), '', async () => {
+          // «X veces y luego el siguiente»: VLC no tiene esa opción; se pone el mismo archivo X veces seguidas en la lista
+          const times = cmd.times ?? 1
+          const list = pick.flatMap((f) => Array(times).fill(f.path) as string[])
+          const child = spawn(vlc, ['--one-instance', '--playlist-enqueue', '--no-loop', '--no-repeat', ...list], { detached: true, stdio: 'ignore' })
+          child.on('error', () => {})
+          child.unref()
+          return { ok: true, say: `Añado a VLC: ${listText(pick)}${times > 1 ? ` (cada uno ${times} veces seguidas)` : ''}.` }
         })
       }
       case 'openFolder': {

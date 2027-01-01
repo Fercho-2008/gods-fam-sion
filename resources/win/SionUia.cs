@@ -13,6 +13,13 @@ public static class SionUia {
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  /** ¿Está delante alguna ventana de ese programa? (los menús de Qt, como los de VLC, solo se abren con el programa delante) */
+  public static long ForegroundHandle() { return GetForegroundWindow().ToInt64(); }
+  public static bool IsFront(long hv) {
+    uint a, b; GetWindowThreadProcessId(new IntPtr(hv), out a); GetWindowThreadProcessId(GetForegroundWindow(), out b);
+    return a != 0 && a == b;
+  }
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint flags, uint ms, out IntPtr res);
   [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeoutSb(IntPtr h, uint m, IntPtr w, StringBuilder l, uint flags, uint ms, out IntPtr res);
@@ -20,7 +27,8 @@ public static class SionUia {
     try { var sb = new StringBuilder(2000); IntPtr r; SendMessageTimeoutSb(new IntPtr(e.Current.NativeWindowHandle), 0x000D, new IntPtr(2000), sb, 2, 1000, out r); return sb.ToString(); } catch { return ""; }
   }
 
-  const int MAX = 320;
+  // 320 no llegaba en YouTube Studio (el botón «Guardar» del cuadro de editar quedaba fuera, medido el 1-1-2027)
+  const int MAX = 900;
 
   static string Esc(string s) {
     if (s == null) return "";
@@ -112,8 +120,10 @@ public static class SionUia {
       var e = all[i];
       try {
         var c = e.Current;
-        if (c.IsOffscreen && i > 0) continue;
         var pats = Pats(e);
+        // fuera de la vista (p. ej. más abajo en una página web): solo lo que se puede usar; al usarlo se desplaza hasta él
+        bool off = c.IsOffscreen && i > 0;
+        if (off && (pats.Length == 0 || (c.Name ?? "").Trim().Length == 0)) continue;
         if (NativeEdit(e) && pats.IndexOf('V') < 0) pats += "V";
         var name = (c.Name ?? "").Trim();
         if (name.Length > 80) name = name.Substring(0, 80);
@@ -130,6 +140,7 @@ public static class SionUia {
         if (e.TryGetCurrentPattern(TogglePattern.Pattern, out o)) { try { st = ((TogglePattern)o).Current.ToggleState.ToString(); } catch { } }
         if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out o)) { try { if (((SelectionItemPattern)o).Current.IsSelected) st += (st.Length > 0 ? "," : "") + "Selected"; } catch { } }
         if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out o)) { try { st += (st.Length > 0 ? "," : "") + ((ExpandCollapsePattern)o).Current.ExpandCollapseState; } catch { } }
+        if (off) st += (st.Length > 0 ? "," : "") + "FueraDeVista";
         // dónde está: el contenedor con nombre más cercano (p. ej. «Fuente», «Portapapeles»), para distinguir cuadros iguales
         string g = "";
         for (int k = par[i], hop = 0; k >= 0 && hop < 6 && g.Length == 0; k = par[k], hop++) {
@@ -203,9 +214,22 @@ public static class SionUia {
   }
 
   /** Hace una acción en un elemento. Devuelve «ok» o el motivo del fallo (en español, para el cerebro). */
+  static void ScrollTo(AutomationElement e) {
+    object so;
+    try { if (e.Current.IsOffscreen && e.TryGetCurrentPattern(ScrollItemPattern.Pattern, out so)) { ((ScrollItemPattern)so).ScrollIntoView(); System.Threading.Thread.Sleep(300); } } catch { }
+  }
+  /** Pone el foco en el elemento (para escribir con el teclado en los editores de las webs, que no aceptan el texto de golpe). */
+  public static string FocusEl(long hv, int i, string name, string type) {
+    var e = Find(hv, i, name, type);
+    if (e == null) return "no encuentro «" + name + "»";
+    ScrollTo(e);
+    try { e.SetFocus(); return "ok"; } catch (Exception ex) { return "falló: " + ex.Message; }
+  }
+
   public static string Act(long hv, int i, string name, string type, string act, string text) {
     var e = Find(hv, i, name, type);
     if (e == null) return "no encuentro «" + name + "»";
+    ScrollTo(e);
     object o;
     try {
       if (!e.Current.IsEnabled) return "«" + name + "» está desactivado";

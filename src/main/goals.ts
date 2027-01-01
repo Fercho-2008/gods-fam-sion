@@ -159,7 +159,7 @@ export class Goals {
 
   private async run(g: Goal): Promise<void> {
     // dentro de una tarea no se crean tareas nuevas (la IA lo intentó el 1-1-2027)
-    const system = GOAL_SYSTEM(this.d.catalog.split('\n').filter((l) => !l.includes('"kind":"goal"')).join('\n'))
+    const system = GOAL_SYSTEM(this.d.catalog.split('\n').filter((l) => !l.includes('"kind":"goal"') && !l.includes('"kind":"liveprep"')).join('\n'))
     let fixes = 0
     let lastTurn = false
     while (g.status === 'running') {
