@@ -348,8 +348,15 @@ app.whenReady().then(() => {
     saveSettings()
     return brainStatus()
   })
-  ipcMain.handle('brain:setActive', (_e, idRaw: unknown) => {
-    settings.brain.active = ProviderZ.parse(idRaw)
+  let home: { id: ProviderId; retryAt: number } | null = null
+  ipcMain.handle('brain:setActive',(_e, idRaw: unknown, tempRaw?: unknown) => {
+    const next = ProviderZ.parse(idRaw)
+    // respaldo con permiso (docs/JARVIS.md): el usuario dijo «sí» a usar otro porque el suyo falló → es temporal;
+    // cada 15 min se vuelve a probar el suyo y, en cuanto contesta, se vuelve a él solo
+    if (tempRaw === true && next !== settings.brain.active) {
+      home = { id: home?.id ?? settings.brain.active, retryAt: Date.now() + 15 * 60_000 }
+    } else home = null
+    settings.brain.active = next
     saveSettings()
     return brainStatus()
   })
@@ -466,9 +473,26 @@ app.whenReady().then(() => {
       }
       sender.send('brain:partial', s)
     }
-    let r = await ask(history, partial)
+    // ¿está de respaldo? pasado el rato, se prueba otra vez el suyo (con la misma conversación) y si contesta se vuelve a él
+    let r: Awaited<ReturnType<typeof ask>> | null = null
+    if (home && Date.now() >= home.retryAt && home.id !== id) {
+      const hk = secrets.get(home.id)
+      const hm = settings.brain.models[home.id]
+      const hr = hk && hm ? await chat(home.id, hk, hm, history, fetch, new Date(), partial) : null
+      if (hr?.ok) {
+        settings.brain.active = home.id
+        saveSettings()
+        home = null
+        r = hr
+      } else home = { ...home, retryAt: Date.now() + 15 * 60_000 }
+    }
+    r ??= await ask(history, partial)
     live = false
-    if (!r.ok) return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) } // se PROPONE otro, no se cambia solo
+    if (!r.ok) {
+      // se PROPONE otro, no se cambia solo (decisión del usuario, 1-1-2027: «No, que pregunte»)
+      const alt = nextProvider(settings.brain.order, id, (p) => secrets.has(p))
+      return { ...r, suggest: alt, ask: alt ? `${r.error} ¿Sigo con ${PROVIDERS[alt].name} mientras tanto? La conversación no se pierde.` : undefined }
+    }
     // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
     let plan = extractPlan(r.text)
     if (teaching && plan) plan = onlyShortcut(plan)
@@ -477,6 +501,7 @@ app.whenReady().then(() => {
     // la vía rápida (abrir, cerrar, pausar, volumen…), se hace ya con eso, sin volver a preguntar a la IA
     // No depende de cómo lo diga la IA («Vídeo pausado», «GOD'S FAM cerrado»…): si la frase del usuario es una ORDEN clara
     // (abrir, cerrar, colocar, volumen, vídeo, web, GOD'S FAM) y la IA no ha escrito la acción, se hace igual.
+    const userSaid = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask', 'study', 'guide', 'later', 'pending'])
     if (!plan && !teaching) {
       const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
@@ -485,7 +510,7 @@ app.whenReady().then(() => {
       // («Abro GOD'S FAM»): ella ya lo ha entendido. Solo órdenes claras, nunca conversación.
       const fromClaim = claimSentences(r.text).map((s) => parseCommand(s)).filter((c): c is NonNullable<typeof c> => !!c && ORDERS.has(c.kind))
       const local = fromUser && !fromUser.some((c) => c.kind === 'open' && !findApp(c.app)) ? fromUser : fromClaim.length ? fromClaim : fromUser
-      if (local && local.length && (claimsAction(r.text) || local.every((c) => ORDERS.has(c.kind))) && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
+      if (local && local.length && (claimsAction(r.text, said) || local.every((c) => ORDERS.has(c.kind))) && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
         // estudiar o guiar: lo que diga la IA de memoria NO se enseña (1-1-2027: inventó botones de Kairós que no existen);
         // habla solo la guía de verdad (aprendida de la ayuda, del código o probándolo)
         const learning = local.some((c) => c.kind === 'guide' || c.kind === 'study')
@@ -493,7 +518,7 @@ app.whenReady().then(() => {
         log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'sin ACCIONES: lo hago con la vía rápida (' + local.map((c) => c.kind).join(', ') + ')' })
       }
     }
-    if (!plan && claimsAction(r.text)) {
+    if (!plan && claimsAction(r.text, userSaid)) {
       log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
       const again = await ask([...history, { role: 'assistant', content: r.text }, { role: 'user', content: FIX_PLAN }])
       const p2raw = again.ok ? extractPlan(again.text) : null
@@ -501,7 +526,7 @@ app.whenReady().then(() => {
       if (p2 && again.ok) {
         r = { ...r, ms: r.ms + again.ms, text: again.text }
         plan = p2
-      } else if (again.ok && !claimsAction(again.text) && !/ACCIONES:/.test(again.text)) {
+      } else if (again.ok && !claimsAction(again.text, userSaid) && !/ACCIONES:/.test(again.text)) {
         // al repetir contesta de verdad (p. ej. el texto que le pidieron, o por qué no se puede): eso se enseña
         r = { ...r, ms: r.ms + again.ms, text: again.text }
       } else {
@@ -520,7 +545,7 @@ app.whenReady().then(() => {
       return { ...r, text, provider: id }
     }
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
-    const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
+    const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>, quiet = false) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
       const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'remember', 'forget', 'shortcut', 'ui', 'obs', 'study', 'guide', 'later', 'pending'].includes(a.kind))
       const intro = results ? '' : p.say
@@ -528,7 +553,7 @@ app.whenReady().then(() => {
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
       const actions = uses ? p.actions.filter((a) => a.kind !== 'find') : p.actions
       // la IA ya pone su propio comentario: no se pide otra broma aparte (más rápido)
-      const out = await commands.runMany(actions, intro ? [intro] : [], lastAsk, undefined, !!intro)
+      const out = await commands.runMany(actions, intro ? [intro] : [], lastAsk, undefined, !!intro || quiet)
       forgetContext()
       return out
     }
@@ -537,18 +562,32 @@ app.whenReady().then(() => {
       // no salió: se le cuenta el resultado y razona OTRA forma (una sola vez, para no gastar ni dar vueltas)
       if (cmd.handled && !('confirm' in cmd) && !cmd.ok) {
         const fresh = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
+        // comprobar y seguir (docs/JARVIS.md, Fase A): se le dice qué pasos YA están hechos para que no los repita
+        // y rehaga solo lo que falta (antes volvía a empezar el plan entero: abría otra vez lo ya abierto)
+        const done = cmd.done ?? []
+        const left = cmd.left ?? []
+        const progress = done.length && left.length
+          ? ` Ya está HECHO (no lo repitas): ${JSON.stringify(done)}. Falló este paso: ${JSON.stringify(left[0])}. Faltaba además: ${JSON.stringify(left.slice(1))}. Si hay otra forma, responde con ACCIONES solo para el paso que falló y lo que faltaba.`
+          : ''
         const retry = await ask([
           ...(fresh ? [{ role: 'system' as const, content: fresh }] : []),
           ...asked,
           { role: 'assistant', content: r.text },
-          { role: 'user', content: `(Resultado del programa, no del usuario) No ha salido: «${cmd.say}». Razona por qué con el estado del ordenador. Si hay otra forma de conseguir lo que pidió, responde con ACCIONES distintas; si no la hay, explícaselo en una o dos frases (sin ACCIONES).` }
+          { role: 'user', content: `(Resultado del programa, no del usuario) No ha salido: «${cmd.say}».${progress} Razona por qué con el estado del ordenador. Si hay otra forma de conseguir lo que pidió, responde con ACCIONES distintas; si no la hay, explícaselo en una o dos frases (sin ACCIONES), diciendo claro qué sí se hizo.` }
         ])
         if (retry.ok) {
           const p2 = extractPlan(retry.text)
           log?.add({ action: 'brain.retry', detail: cmd.say.slice(0, 200), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: p2 ? 'otra forma' : 'explica' })
           if (p2) {
-            const sameAgain = JSON.stringify(p2.actions) === JSON.stringify(plan.actions)
-            if (!sameAgain) cmd = await runPlan(p2)
+            // lo ya hecho que la IA vuelva a poner se quita igual (no se abre dos veces); ni se repite el mismo paso fallido
+            const doneKeys = new Set(done.map((c) => JSON.stringify(c)))
+            const rest = { ...p2, actions: p2.actions.filter((a) => !doneKeys.has(JSON.stringify(a))) }
+            const sameAgain = JSON.stringify(rest.actions) === JSON.stringify(left.length ? left : plan.actions) || !rest.actions.length
+            const before = cmd.say
+            if (!sameAgain) {
+              cmd = await runPlan(rest, true) // sin broma: algo ya falló (1-1-2027: la broma decía «abierto» sin haberse abierto)
+              if (done.length && cmd.handled && 'say' in cmd) cmd = { ...cmd, say: `${before} ${cmd.say}` }
+            }
           } else {
             const why = retry.text.replace(/^DECIR:\s*/m, '').trim()
             if (why) cmd = { handled: true, ok: false, say: why }

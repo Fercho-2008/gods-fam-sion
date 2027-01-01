@@ -105,7 +105,7 @@ async function ask(id: ProviderId, key: string, model: string, c: Case, tools: b
     else got = extractPlan(text)?.actions.map((a) => a.kind) ?? []
     const pass = c.ok.some((o) => o.length === got.length && o.every((k, i) => k === got[i]))
     // «lo hago» sin acciones: el fallo que más molesta al usuario
-    const promised = !got.length && claimsAction(text)
+    const promised = !got.length && claimsAction(text, c.say)
     return { say: c.say, got, pass, promised, ms, reply: text.slice(0, 200) }
   } catch (e) {
     return { say: c.say, got: [], pass: false, promised: false, ms: Date.now() - t0, error: e instanceof Error ? (e.name === 'AbortError' ? 'más de 45 s' : e.message) : String(e), reply: '' }
@@ -150,6 +150,7 @@ function summary(rows: Row[]) {
     errores: rows.filter((r) => r.error).length,
     msMediana: times.length ? times[Math.floor(times.length / 2)] : null,
     msPeor: times.length ? times[times.length - 1] : null,
-    fallos: rows.filter((r) => !r.pass).map((r) => ({ say: r.say, got: r.got, error: r.error, reply: r.reply }))
+    fallos: rows.filter((r) => !r.pass).map((r) => ({ say: r.say, got: r.got, error: r.error, reply: r.reply })),
+    promesas: rows.filter((r) => r.promised).map((r) => ({ say: r.say, got: r.got, reply: r.reply.slice(0, 300) }))
   }
 }

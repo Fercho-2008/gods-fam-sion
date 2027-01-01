@@ -27,7 +27,7 @@ const quipMem = jokeMemory
 const BROWSERS = ['chrome', 'msedge', 'brave', 'firefox', 'opera']
 
 export type Guarded = (action: string, detail: string, question: string, doIt: () => Promise<{ ok: boolean; say: string }>, key?: string) => Promise<CmdReply>
-export type CmdReply = { handled: false; tried?: string; local?: boolean } | { handled: true; ok: boolean; say: string } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
+export type CmdReply = { handled: false; tried?: string; local?: boolean } | { handled: true; ok: boolean; say: string; done?: Command[]; left?: Command[] } | { handled: true; confirm: { id: string; question: string; once?: boolean } }
 
 interface Deps {
   notes: Notes
@@ -909,6 +909,7 @@ export function makeCommands(d: Deps) {
     const task = resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined)
     let allOk = true
     let lastOk: Command | null = null
+    let failedAt: number | undefined
     for (let i = 0; i < cmds.length; i++) {
       const si = (task?.from ?? 0) + i
       if (task && tb?.shouldStop(task.id)) {
@@ -942,6 +943,7 @@ export function makeCommands(d: Deps) {
       if (task) tb?.step(task.id, si, r.ok ? 'done' : 'error', r.say)
       if (!r.ok) {
         allOk = false
+        failedAt = i
         break // si un paso falla, no se sigue a ciegas
       }
     }
@@ -957,7 +959,7 @@ export function makeCommands(d: Deps) {
         said.push(ai || q)
       }
     }
-    return { handled: true, ok: allOk, say: said.join(' ') }
+    return { handled: true, ok: allOk, say: said.join(' '), ...(failedAt !== undefined ? { done: cmds.slice(0, failedAt), left: cmds.slice(failedAt) } : {}) }
   }
 
   /** Respuesta del usuario a una pregunta del guardián. `remember` = «sí, y no volver a preguntar». */

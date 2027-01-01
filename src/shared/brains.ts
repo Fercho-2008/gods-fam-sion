@@ -175,18 +175,23 @@ export function brainError(status: number, provider: string): string {
 }
 
 /** ¿La respuesta del cerebro dice que hace algo (o trae un bloque ACCIONES) aunque no haya acciones válidas? */
-export function claimsAction(text: string): boolean {
+export function claimsAction(text: string, said = ''): boolean {
+  // «¿quién eres?», «¿qué puedes hacer?»: la respuesta enumera lo que sabe hacer («abro programas, pongo música…»); no promete
+  if (said && /\b(quien eres|que eres|que puedes hacer|que sabes hacer|que haces|para que sirves|que cosas (puedes|sabes)|como funcionas)\b/.test(said.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')) && !/ACCIONES:\s*\[\s*\{/.test(text)) return false
   // «ACCIONES: []» es conversación: solo cuenta lo que dice después
   if (/ACCIONES:\s*\[\s*\]/.test(text)) text = text.replace(/ACCIONES:\s*\[\s*\]\s*/, '').replace(/^DECIR:\s*/m, '')
   else if (/ACCIONES:/.test(text)) return true
+  // «Soy Sion, su mayordomo: abro programas, busco archivos…» o «Puedo…» describe lo que sabe hacer, no promete nada
+  // (banco de pruebas, 1-1-2027: «¿quién eres?» contaba como promesa y se repetía la pregunta a la IA)
+  text = text.replace(/^\s*(DECIR:\s*)?(soy|puedo|sé|se me da|me encargo de|mi trabajo es)\b[^.!?]*[.!?]?\s*/i, '')
   // «Subo el volumen…», «Perdone, señor; lo corrijo ahora mismo», «Le pongo…»: promete hacer algo (al principio o tras una disculpa)
   const head = text.slice(0, 200)
-  const verbs = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(sí, señor[.,]?\s*)?(ahora mismo\s*)?(le |se lo |se la |lo |la |los |las )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|subo|bajo|pauso|paro|silencio|quito|reanudo|paso|corrijo|arreglo|hago|cambio|leo|miro|consulto|proyecto|compruebo|preparo|cargo|investigo|averiguo|traigo|muestro|enseño|reviso|localizo|encuentro|activo|desactivo|enciendo|apago|pulso|selecciono|marco|desmarco|elijo|guardo|muevo|copio|renombro|organizo|configuro|ajusto|instalo|voy a \w+|vamos a \w+)\b/i
+  const verbs = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(sí, señor[.,]?\s*)?(ahora mismo\s*)?(le |se lo |se la |lo |la |los |las )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|subo|bajo|pauso|paro|silencio(?= \w)|quito|reanudo|paso|corrijo|arreglo|hago|cambio|leo|miro|consulto|proyecto|compruebo|preparo|cargo|investigo|averiguo|traigo|muestro|enseño|reviso|localizo|encuentro|activo|desactivo|enciendo|apago|pulso|selecciono|marco|desmarco|elijo|guardo|muevo|copio|renombro|organizo|configuro|ajusto|instalo|voy a \w+|vamos a \w+)\b/i
   // «Buscando información sobre Segovia.», «Leyendo Deuteronomio 18.»: dice que lo está haciendo (medido el 1-1-2027: sin ACCIONES, no hacía nada)
   const doing = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(buscando|leyendo|abriendo|poniendo|proyectando|consultando|mirando|comprobando|reproduciendo|preparando|cargando|investigando|averiguando|localizando|revisando)\b/i
   const wait = /^(un momento|un segundo|déjeme|permítame|enseguida|ahora mismo)\b/i
   // «Apuntado, señor», «Queda guardado», «Lo recordaré»: dice que lo ha guardado en la memoria (medido el 1-1-2027: sin ACCIONES no se guardaba)
-  const kept = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(entendido[.,]?\s*(señor[.,]?\s*)?)?(apuntad[oa]|anotad[oa]|guardad[oa]|memorizad[oa]|lo (recordaré|recuerdo|apunto|guardo|memorizo|anoto)|lo tendré en cuenta|queda (apuntad[oa]|guardad[oa]|anotad[oa]|grabad[oa])|cuando (me )?diga «?[^»]{2,40}»?,? (le )?(diré|haré|pondré|abriré))/i
+  const kept = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(entendido[.,]?\s*(señor[.,]?\s*)?)?(apuntad[oa]|anotad[oa]|guardad[oa]|memorizad[oa]|lo (recordaré|apunto|guardo|memorizo|anoto)|lo tendré en cuenta|queda (apuntad[oa]|guardad[oa]|anotad[oa]|grabad[oa])|cuando (me )?diga «?[^»]{2,40}»?,? (le )?(diré|haré|pondré|abriré))/i
   // «Cuento 20 segundos y pongo el logo», «En 5 minutos lo proyecto», «pondré el logo»: promete hacerlo LUEGO
   // (1-1-2027: dijo «Cuento 20 segundos y pongo el logo por defecto» sin ACCIONES y no lo hizo nunca)
   const later = /\b(cuento \w+ (segundos?|minutos?)|(en|dentro de) \w+ (segundos?|minutos?|horas?)[^.]{0,40}\b(pongo|pondré|hago|haré|proyecto|proyectaré|lo \w+)|a las \d{1,2}(:\d\d)?[^.]{0,40}\b(pongo|pondré|haré|proyecto|proyectaré)|(pondré|haré|proyectaré|abriré|quitaré|cambiaré|lo programo|lo dejo programado|queda programad[oa]))(?![\wáéíóúñ])/i

@@ -1099,6 +1099,16 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       if (/^(si|vale|claro|adelante|hazlo|si por favor|de acuerdo|ok)\b/.test(t)) return answer(open.confirm, true, /no (me lo )?(vuelvas a preguntar|preguntes mas)/.test(t))
       if (/^(no|mejor no|cancela|dejalo)\b/.test(t)) return answer(open.confirm, false, false)
     }
+    // «¿Sigo con Groq mientras tanto?» → «sí»: se cambia (temporal) y se repite su última pregunta con toda la conversación
+    if (open?.suggest && history.at(-1)?.role === 'user') {
+      const t = last.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zñ ]/g, '').trim()
+      if (/^(si|vale|claro|adelante|hazlo|si por favor|de acuerdo|ok|venga|sigue)\b/.test(t)) return switchTo(open.suggest, history.slice(0, -1))
+      if (/^(no|mejor no|espera|dejalo)\b/.test(t)) {
+        const s = 'De acuerdo, señor. Sigo con el que tiene; cuando vuelva a funcionar, seguimos.'
+        setMsgs([...history, { role: 'assistant', content: s }])
+        return say(s)
+      }
+    }
     // respuesta a «¿Qué canción le pongo?»: se pone directamente, sin pasar por el cerebro
     const song = open && /^¿Qué canción le pongo/.test(open.content) ? songAnswer(last) : ''
     // órdenes simples: se hacen en el PC sin gastar peticiones
@@ -1171,6 +1181,11 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         }
       }
       onError()
+      if (r.suggest && r.ask) {
+        // respaldo con permiso: lo pregunta en voz alta y escucha el «sí» sin tener que decir «Oye Sion»
+        setMsgs([...history, { role: 'assistant', content: r.ask, error: true, suggest: r.suggest }])
+        return say(r.ask)
+      }
       setMsgs([...history, { role: 'assistant', content: tried ? `${tried} (${r.error})` : r.error, error: true, suggest: r.suggest }])
     }
     setMode('idle')
@@ -1308,10 +1323,10 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     void send([...msgsRef.current, { role: 'user', content: t, meta: 'acción rápida' }])
   }
 
-  async function switchTo(id: ProviderId) {
-    onStatus(await window.sion.setActive(id))
-    // reintenta la última pregunta con el proveedor elegido por el usuario
-    const history = msgs.filter((m) => !m.error)
+  async function switchTo(id: ProviderId, base?: Msg[]) {
+    onStatus(await window.sion.setActive(id, true))
+    // reintenta la última pregunta con el proveedor elegido por el usuario, con toda la conversación (sin los errores)
+    const history = (base ?? msgsRef.current).filter((m) => !m.error)
     if (history.at(-1)?.role === 'user') void send(history)
   }
 
@@ -1356,8 +1371,8 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
             )}
             {m.error && m.suggest && i === msgs.length - 1 && (
               <div className="ask">
-                ¿Pruebo con {status?.providers.find((p) => p.id === m.suggest)?.name}?
-                <button onClick={() => void switchTo(m.suggest!)}>Sí, probar</button>
+                {!/\?/.test(m.content) && <>¿Pruebo con {status?.providers.find((p) => p.id === m.suggest)?.name}?</>}
+                <button onClick={() => void switchTo(m.suggest!)}>Sí, seguir con {status?.providers.find((p) => p.id === m.suggest)?.name}</button>
               </div>
             )}
           </div>

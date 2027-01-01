@@ -240,6 +240,25 @@ Sus tres fallos propios se corrigieron en las instrucciones, y se volvió a medi
 - **Solo la IA: de 36/40 a 39/40** (como qwen4, pero en 0,8 s), y 0 veces «dice que lo hace y no lo hace».
 - **Camino real** (la vía rápida primero y la IA si hace falta): apareció un fallo de S.I.O.N. Con «abre GOD'S FAM y pon Juan 3:16» escribía el texto en vez de proyectar. Ya está arreglado: **40/40**.
 
+## Fase A terminada (1-1-2027) — probado de verdad
+- **Respaldo con permiso** ✅ (prueba real con NVIDIA roto a propósito en una copia de los datos):
+  - S.I.O.N. lo dice en voz alta: «… ¿Sigo con Groq mientras tanto? La conversación no se pierde.»;
+  - se contesta «sí» o «no» hablando, o con el botón;
+  - con «no» se queda con el suyo;
+  - con «sí», Groq repite la última pregunta con toda la conversación: sabía el nombre y el número favorito dichos antes del fallo.
+  - El cambio es temporal: cada 15 min se vuelve a probar NVIDIA y, en cuanto contesta, vuelve solo a él.
+- **Comprobar y seguir** ✅ (prueba real: «apunta…, luego abre Zarquon Studio y después dime la hora»):
+  - si falla un paso, la IA sabe qué está ya hecho y rehace solo lo que falta, sin repetir ni abrir dos veces;
+  - dice claro qué se hizo y qué no;
+  - sin broma si algo falló (antes la broma decía «abierto» sin haberse abierto).
+- **Falsas alarmas de «promete sin hacer» quitadas**. Cada una hacía que S.I.O.N. tirase una respuesta buena y contestase «no he sabido hacerlo»:
+  - «Lo recuerdo perfectamente»;
+  - «Silencio.»;
+  - «¿quién eres?»;
+  - «¿qué puedes hacer?».
+- **Aceptación medida** con el banco final (camino real, nemotron-3-ultra): **40/40 aciertos, 0 promesas sin hacer, 0 errores** ✅.
+- Sin probar aún: con la voz en su S.I.O.N. (el «sí» hablado se probó escrito en la misma ventana).
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

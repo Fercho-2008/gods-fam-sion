@@ -27,7 +27,7 @@ export interface BrainStatus {
 }
 export type ChatReply =
   | { ok: true; text: string; model: string; ms: number; provider: ProviderId; cmd?: CmdReply }
-  | { ok: false; error: string; suggest?: ProviderId | null }
+  | { ok: false; error: string; suggest?: ProviderId | null; ask?: string }
 export interface UpdateInfo {
   state: 'off' | 'idle' | 'checking' | 'current' | 'error' | 'downloading' | 'ready'
   detail: string
@@ -164,7 +164,7 @@ const api = {
   setKey: (id: ProviderId, key: string): Promise<{ ok: true; model: string; status: BrainStatus } | { ok: false; error: string }> =>
     ipcRenderer.invoke('brain:setKey', id, key),
   removeKey: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:removeKey', id),
-  setActive: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id),
+  setActive: (id: ProviderId, temporary = false): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id, temporary),
   chat: (history: Turn[], note?: string): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history, note),
   /** el texto de la respuesta del cerebro según se va escribiendo (solo conversación, nunca ACCIONES) */
   onBrainPartial: (fn: (text: string) => void): (() => void) => {
