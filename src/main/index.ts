@@ -1025,6 +1025,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
   const actions = makeActions({
     dirs: userDirs,
     toolsScript: join(resDir(), 'win', 'sion-tools.ps1'),
+    progress: (say) => win?.webContents.send('task:later', { ok: true, say, meta: 'directo' }),
     startGoal: (g, done) => (goals ? goals.start(g, done) : 'Todavía no sé trabajar en tareas largas en este ordenador.'),
     ask: askBrain,
     askName: () => PROVIDERS[settings.brain.active].name,

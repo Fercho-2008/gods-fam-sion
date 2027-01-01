@@ -181,7 +181,8 @@ switch ($a.op) {
   # cerrar el cuadro abierto con Escape: el programa delante un instante, foco en su cuadro de texto, Escape y se devuelve la ventana
   'uiesc' { Add-Type -AssemblyName System.Windows.Forms; [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 120; $r = [SionUia]::FocusDialogEdit([long]$a.h); Start-Sleep -Milliseconds 120; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 250; if ([long]$a.back) { [void][SionWin]::Focus([long]$a.back) }; $r }
   # un menú (p. ej. los de VLC) no se abre si el programa no está delante: se trae delante solo entonces
-  'uiact' { if ([string]$a.type -eq 'MenuItem' -and -not [SionUia]::IsFront([long]$a.h)) { [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 200 }; $r = [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text)
+  'uiact' { if ([string]$a.type -eq 'MenuItem' -and -not [SionUia]::IsFront([long]$a.h)) { [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 200 }; $web = [string]$a.act -eq 'type' -and [string]$a.type -ne 'ComboBox' -and ([SionUia]::ProcName([long]$a.h) -match '^(chrome|msedge|brave|firefox|opera|vivaldi)$') -and -not ([string]$a.name -match '^Barra de direcciones')
+    $r = if ($web) { 'en «' + [string]$a.name + '» no se puede escribir' } else { [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text) }
     # los editores de las webs (p. ej. el título en YouTube Studio) no aceptan el texto de golpe: foco y teclado, y se devuelve la ventana
     if ([string]$a.act -eq 'type' -and $r -like 'en *no se puede escribir') {
       Add-Type -AssemblyName System.Windows.Forms; $back = [SionUia]::ForegroundHandle()

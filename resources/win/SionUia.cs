@@ -15,6 +15,8 @@ public static class SionUia {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   /** ¿Está delante alguna ventana de ese programa? (los menús de Qt, como los de VLC, solo se abren con el programa delante) */
+  /** nombre del programa de la ventana (chrome, msedge…) */
+  public static string ProcName(long hv) { uint p; GetWindowThreadProcessId(new IntPtr(hv), out p); try { return Process.GetProcessById((int)p).ProcessName.ToLowerInvariant(); } catch { return ""; } }
   public static long ForegroundHandle() { return GetForegroundWindow().ToInt64(); }
   public static bool IsFront(long hv) {
     uint a, b; GetWindowThreadProcessId(new IntPtr(hv), out a); GetWindowThreadProcessId(GetForegroundWindow(), out b);

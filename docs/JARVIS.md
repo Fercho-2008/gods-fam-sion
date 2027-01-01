@@ -376,6 +376,15 @@ Decisiones del usuario: frecuencia **elegible, Normal por defecto**; ofrecer ayu
 
 **Falta:** «aprenda los filtros de OBS» (OBS no está instalado aquí) y la sincronización real entre sus dos PCs.
 
+## Después de la Fase G (1-1-2027, pedido del usuario)
+| Qué | Estado |
+|---|---|
+| **Directo**: «prepara el directo» pregunta título e imagen («la más reciente de Descargas» vale). En Chrome: YouTube Studio → «Emitir en directo» → «Editar»: título y miniatura, «Guardar», SIN emitir; enlace con «Compartir». Facebook (perfil de la página de la iglesia) → «Foto/vídeo»: misma imagen + «Mira nuestra transmisión en vivo en YouTube: enlace». Publicar: SIEMPRE dos preguntas. Pasos fijos en `src/main/livePrep.ts` (medidos a mano; el piloto con IA se perdía) | ✅ probado en su Chrome hasta «¿La publico?» (contestado No). YouTube comprobado: título cambiado y devuelto. La segunda pregunta no se probó en la app (modo automático no dejó contestar «Sí» a la primera) |
+| **VLC**: añadir vídeos (también «X veces seguidas»), bucle, silencio, lista, aleatorio, pantalla completa (atajos de VLC) | ✅ probado (silencio: pulsado, sin poder confirmarlo desde fuera) |
+| Habilidades de VLC con el piloto | ❌ no salen: los botones de VLC no tienen nombre → órdenes fijas |
+| Piloto: atajos, menús, fuera de la vista, teclado en webs, cuadros dentro de páginas, 900 elementos, no da por hecho lo escrito que no se ve | ✅ |
+| Doble confirmación para todo lo «doble» (publicar, enviar, borrar), sin «no volver a preguntar» | 🟡 programado y con pruebas unitarias en verde |
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

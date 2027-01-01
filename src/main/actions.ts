@@ -15,6 +15,7 @@ import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
 import { addFact, forgetFacts, replacedBy, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
 import { listWindows, uiKeys, watchShow, ytEnsure, ytPauseAll } from './apps'
+import { prepareFacebook, prepareYouTube, publishFacebook } from './livePrep'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
 const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
@@ -54,6 +55,8 @@ export interface ActionDeps {
   log?: (e: { action: string; detail: string; result: 'ok' | 'error'; message: string }) => void
   /** empieza una tarea con objetivo por detrás (src/main/goals.ts); devuelve lo que se dice */
   startGoal?: (goal: string, done?: string) => string
+  /** aviso de cómo va una tarea larga (aparece en la conversación) */
+  progress?: (say: string) => void
 }
 
 const WHERE_TEXT: Record<Where, string> = { documentos: 'Documentos', escritorio: 'el Escritorio', descargas: 'Descargas', imagenes: 'Imágenes', musica: 'Música', videos: 'Vídeos', todo: 'sus carpetas' }
@@ -221,18 +224,16 @@ export function makeActions(d: ActionDeps) {
         const { files } = await findFiles({ roots: rootsFor(cmd.imageWhere ?? 'descargas', d.dirs), name: cmd.image || undefined, type: 'imagen', recent: !cmd.image, limit: 3 })
         const img = files[0]
         if (!img) return { handled: true, ok: false, say: `No encuentro ninguna imagen${cmd.image ? ` que se parezca a «${cmd.image}»` : ''} en ${WHERE_TEXT[cmd.imageWhere ?? 'descargas']}.` }
-        if (!d.startGoal) return { handled: true, ok: false, say: 'Todavía no sé trabajar en tareas largas en este ordenador.' }
         const text = cmd.text?.trim() || 'Mira nuestra transmisión en vivo en YouTube'
-        const page = cmd.page?.trim() || 'la página de la iglesia'
-        const goal = [
-          `Preparar el directo de la iglesia en Google Chrome (las cuentas ya están abiertas).`,
-          `1) YouTube: abre studio.youtube.com y pulsa «Emitir en directo»; en la sala de control, «Emitir» (menú de la izquierda): la emisión de la «Clave de emisión por defecto» (la de OBS). NO entres en «Gestionar» ni en emisiones programadas antiguas. Pulsa su «Editar» (junto a Título, Categoría y Privacidad), pon el título «${cmd.title}», en «Miniatura» sube el archivo ${img.path} y pulsa «Guardar». Comprueba que el título se ve cambiado. NO empieces a emitir.`,
-          `2) Apunta el enlace para ver el directo (botón «Compartir»: youtube.com/live/…).`,
-          `3) Facebook: en facebook.com con el perfil de ${page} (si no, cámbiate desde «Cuenta, tu perfil»). En el cuadro «¿Qué estás pensando?» elige «Foto/vídeo» (NO «Reel»), añade la imagen ${img.path} y escribe «${text}: <enlace del directo>». Pulsar «Publicar» necesita el permiso del usuario.`
-        ].join(' ')
-        return { handled: true, ok: true, say: `Uso la imagen «${img.name}». ${d.startGoal(goal, 'el directo de YouTube tiene ese título y esa miniatura, sin emitir, y la publicación de Facebook está publicada o esperando el permiso')}` }
-      }
-      case 'vlcCtl': {
+        const progress = (s: string) => d.progress?.(s)
+        progress(`Preparo el directo con la imagen «${img.name}»: primero YouTube, luego Facebook. No empiezo a emitir.`)
+        const yt = await prepareYouTube(cmd.title, img.path, progress)
+        if (!yt.ok) return { handled: true, ok: false, say: yt.say }
+        const post = yt.link ? `${text}: ${yt.link}` : text
+        const fb = await prepareFacebook(img.path, post, cmd.page, progress)
+        if (!fb.ok) return { handled: true, ok: false, say: `YouTube listo: título «${cmd.title}» y miniatura, sin emitir${yt.link ? ` (${yt.link})` : ''}. ${fb.say}` }
+        return guarded('web.publish', `Facebook: ${post}`, `YouTube listo: «${cmd.title}» con su miniatura, sin emitir. En Facebook tengo escrita la publicación «${post}» con la imagen «${img.name}». ¿La publico?`, () => publishFacebook())
+      }      case 'vlcCtl': {
         // con los atajos del propio VLC (sus botones no tienen nombre: el piloto no los distinguía, medido el 1-1-2027)
         const w = (await listWindows()).find((x) => /^vlc$/i.test(x.proc ?? ''))
         if (!w) return { handled: true, ok: false, say: 'VLC no está abierto.' }

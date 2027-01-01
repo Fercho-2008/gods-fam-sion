@@ -147,6 +147,21 @@ export function makeCommands(d: Deps) {
       return { handled: true, ...r }
     }
     const id = randomUUID()
+    // lo de doble confirmación (publicar, enviar, borrar) pregunta DOS veces y nunca ofrece «no volver a preguntar»
+    if (ACTIONS[action]?.level === 'double') {
+      pending.set(id, {
+        run: async () => {
+          const id2 = randomUUID()
+          pending.set(id2, { run: doIt, key, action, detail, at: Date.now() })
+          return { ok: true, say: '', confirm: { id: id2, once: true, question: 'Segunda confirmación: ¿seguro que lo hago? Después no se puede deshacer.' } }
+        },
+        key,
+        action,
+        detail,
+        at: Date.now()
+      })
+      return { handled: true, confirm: { id, once: true, question } }
+    }
     pending.set(id, { run: doIt, key, action, detail, at: Date.now() })
     return { handled: true, confirm: { id, question } }
   }
