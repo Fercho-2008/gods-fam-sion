@@ -44,8 +44,9 @@ S.I.O.N. aprende los programas solo y lo guarda en `programas/<proceso>.json` (d
 |---|---|
 | «Estudia X»: mira sus pestañas y menús por dentro sin pulsar botones y guarda un resumen | ✅ Bloc de notas |
 | GOD'S FAM: lee su ayuda de GitHub (25 explicaciones) | ✅ |
-| GOD'S FAM: lo que la ayuda no cuenta (Kairós) lo aprende leyendo el código de esa pantalla en GitHub | ✅ (pasos sacados de los textos reales de la pantalla; falta probarlos con GOD'S FAM abierto) |
-| «¿Cómo se hace X en Y?» / «guíame…»: le dice el paso 1 y mira la pantalla para darle el siguiente | 🟡 la respuesta ✅; seguir sus pasos mirando la pantalla, sin probar con GOD'S FAM abierto |
+| GOD'S FAM: lo que la ayuda no cuenta (Kairós) lo aprende leyendo el código de esa pantalla en GitHub | ✅ (solo orienta: manda lo que se ve de verdad) |
+| «¿Cómo se hace X en Y?» / «guíame…»: le dice el paso 1 y mira la pantalla para darle el siguiente | ✅ GOD'S FAM (Kairós): notó que se abrió el panel y dio el paso 2; con el botón equivocado, una sola ayuda |
+| Con el programa abierto despliega con cuidado el panel del objetivo (solo abrir y cerrar) y usa los botones REALES | ✅ Kairós: «Programar» (el código decía «Se proyecta») |
 | Reutiliza lo aprendido aunque se diga de otra forma o con otros valores (la IA elige entre lo que ya sabe) | ✅ |
 | Nunca enseña una guía inventada por la IA: solo la aprendida (ayuda, código, probándolo o Internet) | ✅ |
 | Cuando el piloto consigue algo, guarda los pasos como «probado» y la próxima vez lo usa | 🟡 |
