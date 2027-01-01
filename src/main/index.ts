@@ -469,7 +469,7 @@ app.whenReady().then(() => {
     // la vía rápida (abrir, cerrar, pausar, volumen…), se hace ya con eso, sin volver a preguntar a la IA
     // No depende de cómo lo diga la IA («Vídeo pausado», «GOD'S FAM cerrado»…): si la frase del usuario es una ORDEN clara
     // (abrir, cerrar, colocar, volumen, vídeo, web, GOD'S FAM) y la IA no ha escrito la acción, se hace igual.
-    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf'])
+    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask'])
     if (!plan && !teaching) {
       const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
       const local = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
@@ -822,6 +822,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     askName: () => PROVIDERS[settings.brain.active].name,
     browser: () => settings.web.browser,
     memory,
+    log: (e) => log?.add({ ...e, verdict: 'allow', approvedBy: 'auto' }),
     // la pregunta de permiso nombra a todos los que podrían recibir la imagen
     seeName: () => {
       const names = visionBrains().map((v) => PROVIDERS[v.id].name)
@@ -954,6 +955,8 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     joke,
     mail,
     pilot,
+    // lo que el piloto termina por detrás llega a la conversación (y se dice en voz alta)
+    later: (out) => win?.webContents.send('task:later', out),
     obs,
     whatsapp,
     extra: actions,

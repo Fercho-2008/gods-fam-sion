@@ -17,7 +17,7 @@ import type { Obs } from './obs'
 import { GF_PROCS, gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, revealWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, foreground, listWindows, revealWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeBack, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
 const quipMem = jokeMemory
@@ -42,6 +42,8 @@ interface Deps {
   gf?: GodsFam
   /** El piloto: hace cosas dentro de cualquier programa, por dentro, y aprende recetas. */
   pilot?: Pilot
+  /** Aviso de una tarea que ha terminado por detrás (el piloto trabaja en segundo plano): se enseña y se dice. */
+  later?: (out: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => void
   /** OBS por su WebSocket (apagado salvo que el usuario lo active en Ajustes). */
   obs?: Obs
   /** La IA inventa una broma corta para lo que se acaba de hacer (null = no hay IA). */
@@ -59,6 +61,11 @@ interface Deps {
 
 type RunOut = { ok: boolean; say: string; confirm?: { id: string; question: string; once?: boolean } }
 const pending = new Map<string, { run: () => Promise<RunOut>; key: string; action: string; detail: string; at: number; then?: Command[]; said?: string[]; task?: { id: string; i: number } }>()
+
+/** tareas del piloto trabajando por detrás, por ventana (una a la vez en cada programa) */
+const jobs = new Map<number, Promise<void>>()
+/** «para la tarea»: las tareas por detrás empezadas antes de esta marca se paran en el siguiente paso */
+let stopMark = 0
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -292,6 +299,12 @@ export function makeCommands(d: Deps) {
         })
         return { handled: true, confirm: { id, once: true, question: `Voy a enviar por WhatsApp a ${to.name} (${showPhone(to.phone, wa.prefix())}) este mensaje: «${text}». ¿Lo envío?` } }
       }
+      case 'stopTask': {
+        const n = jobs.size
+        stopMark = Date.now()
+        record('task.stop', 'parar tareas por detrás', 'allow', 'ok', `${n} en curso`)
+        return { handled: true, ok: true, say: n ? `Paro ${n === 1 ? 'la tarea' : `las ${n} tareas`} por detrás: no doy ni un paso más.` : 'No estoy haciendo nada por detrás ahora mismo.' }
+      }
       case 'ui': {
         const pilot = d.pilot
         if (!pilot) return { handled: true, ok: false, say: 'Todavía no sé manejar programas por dentro en este ordenador.' }
@@ -302,6 +315,8 @@ export function makeCommands(d: Deps) {
         const proc = entry ? await procOf(entry) : null
         let w = await locate(cmd.app, entry, proc)
         let opened = ''
+        // la ventana en la que trabaja el usuario: se le devuelve si el programa se la quita (trabaja por detrás)
+        const mine = d.later ? await foreground().catch(() => 0) : 0
         if (!w) {
           if (!entry) return { handled: true, ok: false, say: `No encuentro el programa «${cmd.app}» en este ordenador.` }
           const o = await run({ kind: 'open', app: cmd.app })
@@ -310,11 +325,21 @@ export function makeCommands(d: Deps) {
           if (!w) return { handled: true, ok: false, say: `He abierto ${entry.name}, pero su ventana no ha salido a tiempo. Pídamelo otra vez en unos segundos.` }
           opened = `Abro ${entry.name}. `
           await sleep(1200) // que termine de dibujarse
+          if (mine && mine !== w.h && (await foreground().catch(() => 0)) === w.h) await focusWindow(mine).catch(() => '')
         }
         const name = entry?.name ?? w.title
         const pr = proc ?? w.proc.toLowerCase()
+        const startedAt = Date.now()
+        const target = w.h
+        // tras cada paso: si el programa se ha puesto delante (los menús clásicos de Windows lo hacen al abrirse),
+        // se le devuelve su ventana al usuario en cuanto el menú se cierra (con el menú abierto, quitarle el foco lo cerraría)
+        const giveBack = async (act: string) => {
+          if (!mine || mine === target || act === 'expand') return
+          if ((await foreground().catch(() => 0)) === target) await focusWindow(mine).catch(() => '')
+        }
         const go = async (confirmed: boolean): Promise<RunOut> => {
-          const r = await pilot.run(w!.h, name, pr, cmd.goal, confirmed || !!cmd.confirmed)
+          const r = await pilot.run(w!.h, name, pr, cmd.goal, confirmed || !!cmd.confirmed, { stop: () => stopMark > startedAt, afterStep: giveBack })
+          await giveBack('end')
           if (r.needs && !confirmed) return ask(r.needs, r.say)
           return { ok: r.ok, say: opened + r.say }
         }
@@ -338,8 +363,27 @@ export function makeCommands(d: Deps) {
           })
           return { ok: false, say: first, confirm: { id, once: send || undefined, question: first } }
         }
-        const out = await go(false)
-        record('ui.control', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', out.ok ? 'ok' : 'error', out.say.slice(0, 200))
+        const job = async (): Promise<RunOut> => {
+          const out = await go(false)
+          record('ui.control', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', out.ok ? 'ok' : 'error', out.say.slice(0, 200))
+          return out
+        }
+        // EN SEGUNDO PLANO (petición del usuario, 1-1-2027): S.I.O.N. contesta ya y sigue escuchando; el piloto trabaja
+        // por dentro del programa sin tocar su ratón ni su teclado y, al terminar, le avisa. Una tarea por ventana a la vez.
+        if (d.later) {
+          const h = w.h
+          const waiting = jobs.has(h)
+          const before = jobs.get(h) ?? Promise.resolve()
+          const p = before
+            .then(job)
+            .then((out) => d.later!(out.confirm ? { confirm: out.confirm } : { ok: out.ok, say: out.say || 'Hecho.' }))
+            .catch((e: unknown) => d.later!({ ok: false, say: `No he podido terminarlo en ${name}: ${e instanceof Error ? e.message.slice(0, 120) : String(e)}` }))
+            .finally(() => jobs.get(h) === p && jobs.delete(h))
+          jobs.set(h, p)
+          const queued = waiting ? `Cuando acabe lo que estoy haciendo en ${name}, ` : ''
+          return { handled: true, ok: true, say: `${opened}${queued}${waiting ? 'me pongo' : 'Me pongo'} con ello en ${name}, por detrás. Siga con lo suyo: le aviso al terminar.` }
+        }
+        const out = await job()
         return out.confirm ? { handled: true, confirm: out.confirm } : { handled: true, ok: out.ok, say: out.say }
       }
       case 'gf': {
@@ -614,6 +658,8 @@ export function makeCommands(d: Deps) {
         const name = entry?.name ?? w.title
         const key = 'apps.type:' + (proc ?? w.proc.toLowerCase())
         const doIt = async () => {
+          // por detrás (sin quitarle la ventana al usuario); si ese programa no lo deja, como una persona con el teclado
+          if ((await typeBack(w.h, cmd.text).catch(() => '')) === 'ok') return { ok: true, say: `Escrito en ${name}, por detrás (sin quitarle su ventana).` }
           await typeInto(w.h, cmd.text)
           return { ok: true, say: `Escrito en ${name}.` }
         }
@@ -639,6 +685,23 @@ export function makeCommands(d: Deps) {
    */
   async function runMany(cmds: Command[], said: string[] = [], title = '', resume?: { id: string; from: number }, noQuip = false): Promise<CmdReply> {
     const tb = d.tasks
+    // «ábrelo y escribe / haz X en él»: si el programa ya está abierto, no se trae al frente (se trabaja por detrás,
+    // sin quitarle su ventana al usuario; medido el 1-1-2027: el «abrir» del plan ponía el Bloc de notas delante)
+    if (!resume && d.later) {
+      const keep: Command[] = []
+      for (let i = 0; i < cmds.length; i++) {
+        const c = cmds[i]
+        const same = (o: Command) => (o.kind === 'type' || o.kind === 'ui') && findApp(o.app)?.name === findApp(c.kind === 'open' ? c.app : '')?.name
+        if (c.kind === 'open' && !c.place && findApp(c.app) && cmds.slice(i + 1).some(same)) {
+          const entry = findApp(c.app)!
+          // el paso «ui» ya abre el programa él solo (y le devuelve su ventana al usuario)
+          if (cmds.slice(i + 1).some((o) => o.kind === 'ui' && same(o))) continue
+          if (await locate(c.app, entry, await procOf(entry).catch(() => null)).catch(() => null)) continue
+        }
+        keep.push(c)
+      }
+      if (keep.length && keep.length < cmds.length) cmds = keep
+    }
     const task = resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined)
     let allOk = true
     let lastOk: Command | null = null

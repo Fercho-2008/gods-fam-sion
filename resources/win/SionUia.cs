@@ -304,6 +304,29 @@ public static class SionUia {
   }
 
   /**
+   * Pone la barra de volumen de YouTube en `target` % POR DENTRO (sin teclas ni foco: se puede seguir usando el PC).
+   * Devuelve el volumen que queda (-1 si no hay barra o no se deja mover).
+   */
+  public static int YtSetVolume(long hv, int target) {
+    try {
+      var w = AutomationElement.FromHandle(new IntPtr(hv));
+      var cond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider);
+      foreach (AutomationElement s in w.FindAll(TreeScope.Descendants, cond)) {
+        var n = (s.Current.Name ?? "").ToLowerInvariant();
+        object o;
+        if (!n.StartsWith("volum") || !s.TryGetCurrentPattern(RangeValuePattern.Pattern, out o)) continue;
+        var r = (RangeValuePattern)o;
+        if (r.Current.IsReadOnly) return -1;
+        var max = r.Current.Maximum > 0 ? r.Current.Maximum : 100;
+        r.SetValue(Math.Max(0, Math.Min(100, target)) * max / 100.0);
+        System.Threading.Thread.Sleep(300);
+        return (int)Math.Round(r.Current.Value * 100 / max);
+      }
+    } catch { }
+    return -1;
+  }
+
+  /**
    * ¿El vídeo de YouTube de esa ventana se está reproduciendo? "playing", "paused" o "" (no se sabe).
    * 1.º el botón de YouTube («Pausa (k)» = suena, «Reproducir (k)» = en pausa); si no lo deja claro (reproductor pequeño),
    * 2.º si la barra de progreso avanza en 1,2 s.
@@ -361,8 +384,9 @@ public static class SionUia {
   public static string YtButton(long hv, string what) {
     try {
       var w = AutomationElement.FromHandle(new IntPtr(hv));
-      var cls = what == "next" ? "ytp-next-button ytp-button" : "ytp-play-button ytp-button";
+      var cls = what == "next" ? "ytp-next-button ytp-button" : what == "mute" ? "ytp-volume-icon ytp-button" : "ytp-play-button ytp-button";
       var b = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, cls));
+      if (b == null && what == "mute") b = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "ytp-mute-button ytp-button"));
       // el YouTube nuevo (2027) ya no tiene botón «siguiente» en el reproductor: se abre el primer vídeo sugerido
       // (la columna de la derecha, lo mismo que pondría la reproducción automática)
       if (b == null && what == "next") {

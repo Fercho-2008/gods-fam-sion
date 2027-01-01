@@ -72,6 +72,21 @@ public static class SionWin {
    * salir en la barra de tareas: pasó con Brave el 1-1-2027; el usuario pidió que NADA de lo que abra se esconda). Sin quitarle el foco a lo que esté usando (SW_SHOWNA).
    * Solo ventanas principales (sin dueño), con título y de tamaño normal. Devuelve cuántas ha sacado.
    */
+  /**
+   * Vigila durante `ms` las ventanas de esos programas y, en cuanto una sale escondida, la muestra (sin quitar el foco).
+   * Para encontrar por qué Brave a veces se abre oculto: devuelve {"shown":n,"first":ms desde el inicio o -1}.
+   */
+  public static string WatchShow(string procs, int ms) {
+    var sw = Stopwatch.StartNew();
+    int shown = 0; long first = -1;
+    while (sw.ElapsedMilliseconds < ms) {
+      int n = ShowHiddenOf(procs);
+      if (n > 0) { shown += n; if (first < 0) first = sw.ElapsedMilliseconds; }
+      System.Threading.Thread.Sleep(150);
+    }
+    return "{\"shown\":" + shown + ",\"first\":" + first + "}";
+  }
+
   public static int ShowHiddenOf(string procs) {
     var names = new HashSet<string>(procs.ToLowerInvariant().Replace(".exe", "").Split(','));
     // nunca los motores compartidos: GOD'S FAM y S.I.O.N. (electron) tienen ventanas ocultas A PROPÓSITO (proyección, esfera)
@@ -95,6 +110,90 @@ public static class SionWin {
     return hits.Count;
   }
   /** Ventanas principales visibles: [{"h":..,"title":"..","proc":"..","pid":..,"min":true}] */
+  [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public int l, t, r, b; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO gi);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr res);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr res);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  delegate bool ChildProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, ChildProc f, IntPtr l);
+  static string ClassOf(IntPtr h) { var sb = new StringBuilder(64); GetClassName(h, sb, 64); return sb.ToString(); }
+  static bool IsEditClass(string c) { return c == "Edit" || c.StartsWith("RichEdit") || c.StartsWith("WindowsForms10.EDIT") || c.StartsWith("WindowsForms10.RichEdit"); }
+  static int TextLen(IntPtr h) { IntPtr r; SendMessageTimeout(h, 0x000E, IntPtr.Zero, IntPtr.Zero, 2, 2000, out r); return r.ToInt32(); }
+
+  /**
+   * Escribe texto en un programa SIN traerlo al frente ni usar el teclado (el usuario puede seguir con lo suyo):
+   * lo pone donde está el cursor del cuadro de texto del programa (EM_REPLACESEL, lo que usan las herramientas de
+   * accesibilidad). Solo cuadros de texto normales y nunca uno de contraseña. Devuelve "ok" o "" si no se puede.
+   * (Idea de escribir en segundo plano comprobándolo después: Freefall, MIT, github.com/walidboulanouar/freefall.)
+   */
+  public static string TypeBack(long hv, string text) {
+    var top = new IntPtr(hv);
+    uint pid; uint tid = GetWindowThreadProcessId(top, out pid);
+    IntPtr target = IntPtr.Zero;
+    var gi = new GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(gi);
+    if (GetGUIThreadInfo(tid, ref gi) && gi.hwndFocus != IntPtr.Zero && IsEditClass(ClassOf(gi.hwndFocus))) target = gi.hwndFocus;
+    if (target == IntPtr.Zero) {
+      var found = new List<IntPtr>();
+      EnumChildWindows(top, (c, l) => { if (IsEditClass(ClassOf(c)) && IsWindowVisible(c)) found.Add(c); return true; }, IntPtr.Zero);
+      if (found.Count == 1) target = found[0]; // con varios cuadros no se adivina en cuál
+    }
+    if (target == IntPtr.Zero) return "";
+    if ((GetWindowLong(target, -16) & 0x20) != 0) return ""; // ES_PASSWORD: nunca
+    int before = TextLen(target);
+    IntPtr r;
+    var t = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+    SendMessageTimeout(target, 0x00C2, new IntPtr(1), t, 2, 3000, out r); // EM_REPLACESEL (se puede deshacer)
+    return TextLen(target) > before ? "ok" : "";
+  }
+
+  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll")] static extern IntPtr GetSubMenu(IntPtr m, int pos);
+  [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr m, int pos);
+  [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr m, uint id, uint flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint id, StringBuilder s, int n, uint flags);
+  static string JsonStr(string s) { return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\t", " ") + "\""; }
+  static void MenuWalk(IntPtr top, IntPtr m, string path, int depth, StringBuilder sb) {
+    // el programa pone las marcas (✓) y lo que está gris al prepararse el menú: se le avisa como si se fuera a abrir
+    IntPtr r; SendMessageTimeout(top, 0x0117, m, IntPtr.Zero, 2, 500, out r); // WM_INITMENUPOPUP
+    int n = GetMenuItemCount(m);
+    for (int i = 0; i < n && i < 80; i++) {
+      var t = new StringBuilder(160); GetMenuString(m, (uint)i, t, 160, 0x400);
+      string name = t.ToString().Replace("&", "").Trim();
+      if (name.Length == 0) continue; // separador
+      int tab = name.IndexOf('\t'); string keys = tab >= 0 ? name.Substring(tab + 1) : ""; if (tab >= 0) name = name.Substring(0, tab);
+      string p = path.Length > 0 ? path + " > " + name : name;
+      IntPtr sub = GetSubMenu(m, i);
+      if (sub != IntPtr.Zero) { if (depth < 3) MenuWalk(top, sub, p, depth + 1, sb); continue; }
+      uint id = GetMenuItemID(m, i); if (id == 0 || id == 0xFFFFFFFF) continue;
+      uint st = GetMenuState(m, (uint)i, 0x400);
+      if (sb.Length > 1) sb.Append(',');
+      sb.Append("{\"p\":" + JsonStr(p) + ",\"id\":" + id + ",\"c\":" + ((st & 0x8) != 0 ? 1 : 0) + ",\"g\":" + ((st & 0x3) != 0 ? 1 : 0) + ",\"k\":" + JsonStr(keys) + "}");
+    }
+  }
+  /**
+   * Menús clásicos de Windows (Bloc de notas, Notepad++, muchos programas de siempre): la lista de sus opciones
+   * («Formato > Ajuste de línea», con ✓ si está marcada). Se leen SIN abrir el menú ni traer el programa al frente.
+   */
+  public static string Menus(long hv) {
+    var top = new IntPtr(hv); var m = GetMenu(top);
+    var sb = new StringBuilder("[");
+    if (m != IntPtr.Zero) {
+      // muchos programas (el Bloc de notas) ponen las ✓ al recibir WM_INITMENU: sin esto se leían marcas viejas (medido el 1-1-2027)
+      IntPtr r; SendMessageTimeout(top, 0x0116, m, IntPtr.Zero, 2, 500, out r);
+      MenuWalk(top, m, "", 0, sb);
+    }
+    return sb.Append(']').ToString();
+  }
+  /** Da la orden de una opción de menú clásico directamente al programa (WM_COMMAND): por detrás, sin abrir el menú. */
+  public static string MenuDo(long hv, int id) {
+    return PostMessage(new IntPtr(hv), 0x0111, new IntPtr(id), IntPtr.Zero) ? "ok" : "el programa no ha aceptado la orden";
+  }
+
+  /** La ventana que tiene delante el usuario ahora mismo (para devolvérsela después de abrir algo por detrás). */
+  public static long Fg() { return GetForegroundWindow().ToInt64(); }
+
   public static string List() {
     var outp = new List<string>();
     EnumWindows((h, l) => {

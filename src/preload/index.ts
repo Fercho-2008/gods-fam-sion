@@ -139,6 +139,12 @@ const api = {
     ipcRenderer.on('settings:shared', h)
     return () => ipcRenderer.removeListener('settings:shared', h)
   },
+  /** una tarea que el piloto ha terminado por detrás (o que necesita permiso para seguir) */
+  onLater: (fn: (out: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => void): (() => void) => {
+    const h = (_e: unknown, o: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => fn(o)
+    ipcRenderer.on('task:later', h)
+    return () => ipcRenderer.removeListener('task:later', h)
+  },
   tasks: (): Promise<TaskState[]> => ipcRenderer.invoke('tasks:list'),
   stopTask: (id: string): Promise<boolean> => ipcRenderer.invoke('task:stop', id),
   onTask: (fn: (t: TaskState) => void): (() => void) => {

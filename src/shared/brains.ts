@@ -181,7 +181,7 @@ export function claimsAction(text: string): boolean {
   else if (/ACCIONES:/.test(text)) return true
   // «Subo el volumen…», «Perdone, señor; lo corrijo ahora mismo», «Le pongo…»: promete hacer algo (al principio o tras una disculpa)
   const head = text.slice(0, 200)
-  const verbs = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(sí, señor[.,]?\s*)?(ahora mismo\s*)?(le |se lo |se la |lo |la |los |las )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|subo|bajo|pauso|paro|silencio|quito|reanudo|paso|corrijo|arreglo|hago|cambio|leo|miro|consulto|proyecto|compruebo|preparo|cargo|investigo|averiguo|traigo|muestro|enseño|reviso|localizo|encuentro|voy a \w+|vamos a \w+)\b/i
+  const verbs = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(sí, señor[.,]?\s*)?(ahora mismo\s*)?(le |se lo |se la |lo |la |los |las )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|subo|bajo|pauso|paro|silencio|quito|reanudo|paso|corrijo|arreglo|hago|cambio|leo|miro|consulto|proyecto|compruebo|preparo|cargo|investigo|averiguo|traigo|muestro|enseño|reviso|localizo|encuentro|activo|desactivo|enciendo|apago|pulso|selecciono|marco|desmarco|elijo|guardo|muevo|copio|renombro|organizo|configuro|ajusto|instalo|voy a \w+|vamos a \w+)\b/i
   // «Buscando información sobre Segovia.», «Leyendo Deuteronomio 18.»: dice que lo está haciendo (medido el 1-1-2027: sin ACCIONES, no hacía nada)
   const doing = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(buscando|leyendo|abriendo|poniendo|proyectando|consultando|mirando|comprobando|reproduciendo|preparando|cargando|investigando|averiguando|localizando|revisando)\b/i
   const wait = /^(un momento|un segundo|déjeme|permítame|enseguida|ahora mismo)\b/i

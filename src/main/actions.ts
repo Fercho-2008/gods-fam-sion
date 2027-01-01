@@ -14,7 +14,7 @@ import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
 import { addFact, forgetFacts, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
-import { listWindows, revealWindows, ytEnsure, ytPauseAll } from './apps'
+import { listWindows, watchShow, ytEnsure, ytPauseAll } from './apps'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
 const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
@@ -36,6 +36,8 @@ export interface ActionDeps {
   browser: () => string
   /** memoria compartida (src/main/memorySync.ts) */
   memory: MemoryStore
+  /** apunta algo en el registro de acciones (para diagnosticar, p. ej. una ventana que salió escondida) */
+  log?: (e: { action: string; detail: string; result: 'ok' | 'error'; message: string }) => void
 }
 
 const WHERE_TEXT: Record<Where, string> = { documentos: 'Documentos', escritorio: 'el Escritorio', descargas: 'Descargas', imagenes: 'Imágenes', musica: 'Música', videos: 'Vídeos', todo: 'sus carpetas' }
@@ -382,7 +384,10 @@ export function makeActions(d: ActionDeps) {
       // sale oculta (pasó con Brave), se muestra sin quitar el foco. Dos veces: el navegador tarda en sacarla.
       if (!process.env.SION_TEST_NO_BROWSER) {
         const procs = exe ? [basename(exe).replace(/\.exe$/i, '').toLowerCase()] : ['chrome', 'msedge', 'brave', 'firefox', 'opera']
-        for (const ms of [2500, 7000]) setTimeout(() => void revealWindows(procs).catch(() => 0), ms)
+        // vigilancia de 15 s (cada 0,15 s): si la ventana se esconde, se muestra al momento y se apunta cuándo pasó
+        void watchShow(procs, 15000)
+          .then((r) => r.shown > 0 && d.log?.({ action: 'window.hidden', detail: `${procs.join(',')} ${url.slice(0, 80)}`, result: 'ok', message: `salió escondida a los ${(r.first / 1000).toFixed(1)} s de abrirla; mostrada (${r.shown} vez/veces)` }))
+          .catch(() => undefined)
         // «pon X»: si el vídeo se ha quedado parado (pasaba con la ventana oculta), se le da a reproducir una vez
         if (/youtube\.com\/watch/.test(url))
           setTimeout(async () => {

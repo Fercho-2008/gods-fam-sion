@@ -110,6 +110,10 @@ ${uiaLoad}
 $a = $env:SION_ARGS | ConvertFrom-Json
 switch ($a.op) {
   'list' { [SionWin]::List() }
+  'watchshow' { [SionWin]::WatchShow([string]$a.procs, [int]$a.ms) }
+  'fg' { [string][SionWin]::Fg() }
+  'menus' { [SionWin]::Menus([long]$a.h) }
+  'menudo' { [SionWin]::MenuDo([long]$a.h, [int]$a.id) }
   'place' { [SionWin]::Place([long]$a.h, [string]$a.where) }
   'close' { [SionWin]::Close([long]$a.h) }
   'focus' { [SionWin]::Focus([long]$a.h) }
@@ -150,6 +154,12 @@ switch ($a.op) {
     if (-not $yt) { '{"found":0}' }
     else {
       $b = [SionUia]::YtVolume($yt)
+      # 1.º POR DENTRO (sin teclas ni foco: el usuario puede seguir con lo suyo): barra de volumen y botón de silencio
+      $tgt = -1
+      if ($b -gt 0 -and $op -eq 'up') { $tgt = [Math]::Min(100, $b + 15) } elseif ($b -gt 0 -and $op -eq 'down') { $tgt = [Math]::Max(0, $b - 15) } elseif ($b -gt 0 -and $op -eq 'set' -and [int]$a.value -gt 0) { $tgt = [int]$a.value }
+      if ($tgt -ge 0) { $af = [SionUia]::YtSetVolume($yt, $tgt); if ($af -ge 0 -and [Math]::Abs($af - $tgt) -le 3) { '{"found":1,"pressed":"uia","ytBefore":' + $b + ',"ytAfter":' + $af + '}'; return } }
+      if (($op -eq 'mute' -and $b -gt 0) -or (($op -eq 'unmute' -or $op -eq 'up') -and $b -eq 0)) { if ([SionUia]::YtButton($yt, 'mute') -eq 'ok') { Start-Sleep -Milliseconds 350; $af = [SionUia]::YtVolume($yt); if (($op -eq 'mute' -and $af -eq 0) -or ($op -ne 'mute' -and $af -gt 0)) { '{"found":1,"pressed":"uia","ytBefore":' + $b + ',"ytAfter":' + $af + '}'; return } } }
+      # si no se deja por dentro: las teclas de YouTube, como antes
       $keys = [SionWin]::YtVolumeKeys($op, [int]$a.value, $b)
       if ($keys) { [void][SionWin]::KeysTo($yt, $keys); Start-Sleep -Milliseconds 350 }
       $af = [SionUia]::YtVolume($yt)
@@ -163,6 +173,7 @@ switch ($a.op) {
   }
   'keys' { [SionWin]::Keys([long]$a.h, [string]$a.keys) }
   'type' { [SionWin]::Type([long]$a.h, [string]$a.text) }
+  'typeback' { [SionWin]::TypeBack([long]$a.h, [string]$a.text) }
   'startapps' { Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress }
   'target' { (New-Object -ComObject WScript.Shell).CreateShortcut([string]$a.path).TargetPath }
   'uisnap' { [SionUia]::Snapshot([long]$a.h) }
@@ -192,11 +203,17 @@ export async function listWindows(): Promise<WinInfo[]> {
 export const placeWindow = (h: number, where: Place) => helper({ op: 'place', h, where })
 export const closeWindow = (h: number) => helper({ op: 'close', h })
 export const focusWindow = (h: number) => helper({ op: 'focus', h })
+/** la ventana que el usuario tiene delante ahora mismo (0 si no se sabe) */
+export const foreground = async () => Number(await helper({ op: 'fg' })) || 0
 /** Saca la ventana principal OCULTA de un programa abierto (número de ventana, o 0 si no hay). */
 /** saca las ventanas de esos programas que se han quedado ocultas (sin quitar el foco); devuelve cuántas. Nada de lo que abre S.I.O.N. debe quedar escondido. */
 export const revealWindows = async (procs: string[]): Promise<number> => (procs.length ? Number(await helper({ op: 'showhiddenof', procs: procs.join(',') })) || 0 : 0)
+/** vigila esas ventanas ms milisegundos y muestra al momento la que salga escondida */
+export const watchShow = async (procs: string[], ms: number): Promise<{ shown: number; first: number }> => JSON.parse((await helper({ op: 'watchshow', procs: procs.join(','), ms })) || '{"shown":0,"first":-1}')
 export const showHidden = async (procs: string[], prefix: string, not = ''): Promise<number> => Number(await helper({ op: 'showhidden', procs: procs.join(','), prefix, not })) || 0
 export const typeInto = (h: number, text: string) => helper({ op: 'type', h, text })
+/** escribir SIN traer el programa al frente ni usar el teclado: «ok» o '' si ese programa no lo permite */
+export const typeBack = (h: number, text: string) => helper({ op: 'typeback', h, text })
 export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, value })
 /** volumen de un programa en el mezclador de Windows (los navegadores: lo que suena en YouTube) */
 export const setAppVolume = async (procs: string[], vop: string, value = 0): Promise<{ found: number; level: number; muted: boolean }> => JSON.parse(await helper({ op: 'appvolume', procs: procs.join(','), vop, value }))
@@ -215,16 +232,35 @@ export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, ke
 export interface UiEl { i: number; t: string; n: string; a: string; p: string; v: string; s: string; en: boolean; /** dentro de (grupo con nombre) */ g?: string; /** tamaño «ancho x alto» */ z?: string }
 /** Lo que hay dentro de las ventanas del programa (sin mover el ratón ni quitarle el foco a nadie). */
 export async function uiSnapshot(h: number): Promise<UiEl[]> {
-  const out = await helper({ op: 'uisnap', h })
-  return out ? (JSON.parse(out) as UiEl[]) : []
+  const [out, menus] = await Promise.all([helper({ op: 'uisnap', h }), classicMenus(h).catch(() => [])])
+  const els = out ? (JSON.parse(out) as UiEl[]) : []
+  // menús clásicos de Windows: primero, porque se pulsan POR DETRÁS (sin abrir el menú ni traer el programa al frente)
+  return [...menus, ...els]
+}
+/** Tipo de los elementos que son opciones de un menú clásico (se pulsan con WM_COMMAND, sin abrir el menú). */
+export const MENU_TYPE = 'opción de menú (por detrás)'
+const MENU_BASE = 50_000
+async function classicMenus(h: number): Promise<UiEl[]> {
+  const out = await helper({ op: 'menus', h })
+  const list = out ? (JSON.parse(out) as { p: string; id: number; c: number; g: number; k: string }[]) : []
+  return list.map((m, n) => ({ i: MENU_BASE + n, t: MENU_TYPE, n: m.p, a: String(m.id), p: 'I', v: '', s: m.c ? 'marcado' : '', en: !m.g, ...(m.k ? { z: m.k } : {}) }))
 }
 /** Pulsa, escribe, marca, elige o despliega un elemento por dentro. Devuelve «ok» o por qué no se pudo. */
 /** ¿Aparece en la ventana algo con uno de estos nombres (inicio del nombre)? Busca en toda la página; espera hasta ms. Devuelve el nombre o ''. */
 export const uiWait = (h: number, names: string[], ms = 8000, type = '') => helper({ op: 'uiwait', h, names: names.join('|'), type, ms })
 /** Busca por nombre en toda la página y pulsa o escribe. «ok» o el motivo. */
 export const uiSeekAct = (h: number, names: string[], act: 'click' | 'type', ms = 8000, type = '', text = '') => helper({ op: 'uiseek', h, names: names.join('|'), type, act, text, ms })
-export const uiAct = (h: number, el: Pick<UiEl, 'i' | 'n' | 't'>, act: 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse', text = '') =>
-  helper({ op: 'uiact', h, i: el.i, name: el.n, type: el.t, act, text })
+export const uiAct = async (h: number, el: Pick<UiEl, 'i' | 'n' | 't'>, act: 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse', text = ''): Promise<string> => {
+  if (el.t === MENU_TYPE) {
+    if (act !== 'click' && act !== 'toggle') return 'a una opción de menú solo se le puede dar la orden («click»)'
+    // por el nombre (no por el número): así una receta aprendida sigue valiendo aunque el menú cambie de orden
+    const m = (await classicMenus(h)).find((x) => x.n === el.n)
+    if (!m) return `el menú ya no tiene «${el.n}»`
+    if (!m.en) return `«${el.n}» está en gris (no se puede usar ahora)`
+    return helper({ op: 'menudo', h, id: Number(m.a) })
+  }
+  return helper({ op: 'uiact', h, i: el.i, name: el.n, type: el.t, act, text })
+}
 
 const LAUNCHERS = new Set(['powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'conhost', 'explorer', 'rundll32', 'mshta', 'node', 'npm'])
 

@@ -18,6 +18,24 @@ Hay dos caminos:
 | Volumen, hora y fecha | ✅ |
 | Notas (`Documentos\S.I.O.N\Notas.txt`) | ✅ |
 
+## Modo en segundo plano (1-1-2027, fase 1 del «modo Skydive»)
+El usuario sigue usando su ratón, su teclado y su ventana mientras S.I.O.N. trabaja en otro programa.
+Probado de verdad en el PC del usuario con un vigilante de la ventana de delante (cada 0,1 s).
+
+| Qué | Estado |
+|---|---|
+| Tareas por detrás: contesta «me pongo con ello», sigue escuchando y avisa al terminar (`task:later`) | ✅ |
+| Preguntas mientras trabaja («¿qué hora es?») se contestan al momento | ✅ |
+| «Para la tarea» / «cancela la tarea» para lo que hace por detrás (no da ni un paso más) | ✅ |
+| Escribir sin traer el programa delante (EM_REPLACESEL en su cuadro de texto; nunca en uno de contraseña) | ✅ Bloc de notas |
+| Menús clásicos por detrás: los lee sin abrirlos (21 ms) y da la orden con WM_COMMAND; el programa no sale delante | ✅ Bloc de notas (barra de estado, ajuste de línea, 1 paso cada uno) |
+| Si un programa se pone delante (p. ej. un menú moderno al abrirse), le devuelve su ventana al usuario al cerrarse | 🟡 |
+| Volumen del vídeo de YouTube por dentro (barra «Volumen») | ❔ la pestaña de YouTube se había caído durante la prueba |
+| Vigilancia de 15 s al abrir el navegador: si sale escondido lo muestra y apunta cuándo (`window.hidden`) | 🟡 |
+
+Ideas tomadas (sin copiar código): escribir por detrás y comprobarlo después — Freefall (MIT,
+github.com/walidboulanouar/freefall); pilotar por nombres de botones — OpenUltron (Apache 2.0).
+
 ## Cualquier programa, por dentro (el «piloto», 31-12-2026)
 Para lo que no tiene una acción propia, S.I.O.N. maneja el programa **por dentro** con UI Automation de Windows:
 lee sus botones, menús, casillas y cuadros, y los pulsa sin mover el ratón ni quitarle la ventana en la que trabaja.

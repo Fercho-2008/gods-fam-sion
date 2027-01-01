@@ -30,6 +30,7 @@ export type Command =
   | { kind: 'info'; what: InfoWhat }
   | { kind: 'newFolder'; name: string; where?: Where }
   | { kind: 'lock' }
+  | { kind: 'stopTask' }
   | { kind: 'web'; op: WebOp; query?: string; site?: string; browser?: BrowserId }
   | { kind: 'media'; op: MediaOp; value?: number; auto?: boolean }
   /** Orden para GOD'S FAM (versículos, canciones, diapositivas…). status = contar qué hay. soft = si no está instalado, que conteste el cerebro. */
@@ -135,6 +136,7 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('info'), what: z.enum(INFO) }),
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
   z.object({ kind: z.literal('lock') }),
+  z.object({ kind: z.literal('stopTask') }),
   z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional(), browser: z.enum(BROWSER_IDS).optional() }),
   z.object({ kind: z.literal('media'), op: z.enum(MEDIA_OPS), value: z.number().int().min(0).max(100).optional(), auto: z.boolean().optional() }),
   z.object({ kind: z.literal('gf'), text: S.max(300), op: z.literal('status').optional(), soft: z.boolean().optional() }),
@@ -433,6 +435,8 @@ function parseCore(text: string): Command | null {
   if (m && Number(m[3]) <= 100) return { kind: 'setting', name: 'brillo', value: Number(m[3]) }
   if (/^(activa|pon|enciende|quita|desactiva|apaga) (la )?luz nocturna$/.test(t)) return { kind: 'setting', name: 'luzNocturna', value: /^(activa|pon|enciende)/.test(t) ? 'on' : 'off' }
   if (/^bloquea (el (ordenador|pc|equipo)|la pantalla|la sesion)$/.test(t)) return { kind: 'lock' }
+  // parar lo que hace por detrás (nunca «para» a secas: eso pausa el vídeo)
+  if (/^(para|paralo|deten|detente|cancela|abandona|deja|olvida)( ya)? (la |esa |esta |las |esas |todas las )?(tareas?|lo que (estas|esta) haciendo|eso que (estas|esta) haciendo)( (de|en|del) .+)?$/.test(t)) return { kind: 'stopTask' }
   m = t.match(/^(?:abre|abreme|h?abre|ensename|muestrame) (?:la carpeta (?:de )?|mis |la )?(descargas|documentos|escritorio|imagenes|fotos|musica|videos)$/)
   if (m) return { kind: 'openFolder', where: (m[1] === 'fotos' ? 'imagenes' : m[1]) as Where }
 

@@ -1015,6 +1015,22 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     wake.current.listenNow()
   }
 
+  // lo que el piloto acaba por detrás: se enseña siempre; se dice en voz alta si S.I.O.N. no está hablando ni escuchando
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  const sayRef = useRef(say)
+  sayRef.current = say
+  useEffect(
+    () =>
+      window.sion.onLater((o) => {
+        const text = 'confirm' in o ? o.confirm.question : o.say
+        if ('confirm' in o) push({ role: 'assistant', content: text, confirm: o.confirm.id, once: o.confirm.once, meta: 'tarea por detrás · en este PC' })
+        else push({ role: 'assistant', content: text, error: !o.ok, meta: 'tarea por detrás · en este PC' })
+        if (modeRef.current === 'idle') void sayRef.current(text)
+      }),
+    []
+  )
+
   async function answer(id: string, yes: boolean, remember: boolean) {
     setMsgs((m) => m.map((x) => (x.confirm === id ? { ...x, confirm: undefined } : x)))
     const r = await window.sion.answer(id, yes, remember)
