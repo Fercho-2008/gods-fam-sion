@@ -1,4 +1,4 @@
-import { readyPieces, splitSentences } from '../shared/voice'
+import { readyPieces, speakable, splitSentences } from '../shared/voice'
 import { applySink, micConstraints } from './audioDevices'
 
 /** Volumen actual (0–1) que mueve la esfera y las barras: de la voz de S.I.O.N. o del micrófono. */
@@ -148,7 +148,7 @@ export class StreamSpeaker {
     const { pieces, upto } = readyPieces(full, this.taken, final)
     this.taken = upto
     if (!pieces.length) return
-    for (const p of pieces) this.asked.push(window.sion.speak(p))
+    for (const p of pieces) this.asked.push(window.sion.speak(speakable(p))) // «Sion», «God's Fam»… como en la lectura normal
     if (!this.loop) {
       this.onStart()
       this.loop = this.play().catch((e) => this.onError('No he podido leer la respuesta en voz alta: ' + (e instanceof Error ? e.message : String(e))))
