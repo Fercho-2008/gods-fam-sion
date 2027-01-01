@@ -233,7 +233,14 @@ export interface UiEl { i: number; t: string; n: string; a: string; p: string; v
 /** Lo que hay dentro de las ventanas del programa (sin mover el ratón ni quitarle el foco a nadie). */
 export async function uiSnapshot(h: number): Promise<UiEl[]> {
   const [out, menus] = await Promise.all([helper({ op: 'uisnap', h }), classicMenus(h).catch(() => [])])
-  const els = out ? (JSON.parse(out) as UiEl[]) : []
+  let els = out ? (JSON.parse(out) as UiEl[]) : []
+  // los programas hechos con Chromium (GOD'S FAM, navegadores) enseñan sus botones ~2 s DESPUÉS de la primera
+  // pregunta (medido el 1-1-2027: 13 elementos y, al repetir, 163): si salen casi vacíos, se espera y se repite una vez
+  if (els.length && els.length < 20 && !menus.length) {
+    await new Promise((r) => setTimeout(r, 2200))
+    const again = await helper({ op: 'uisnap', h }).catch(() => '')
+    if (again) els = JSON.parse(again) as UiEl[]
+  }
   // menús clásicos de Windows: primero, porque se pulsan POR DETRÁS (sin abrir el menú ni traer el programa al frente)
   return [...menus, ...els]
 }

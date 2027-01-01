@@ -46,11 +46,11 @@ interface Deps {
   learn?: {
     study: (h: number, app: string, proc: string, stop: () => boolean) => Promise<{ ok: boolean; say: string }>
     /** los pasos para una persona: de lo aprendido, y si no lo sabe, lo aprende (ayuda, código, Internet) */
-    stepsFor: (proc: string, app: string, goal: string) => Promise<{ steps: string[]; source: string } | null>
+    stepsFor: (proc: string, app: string, goal: string, h?: number) => Promise<{ steps: string[]; source: string } | null>
     /** ¿ha hecho el usuario este paso? (mirando los elementos de ahora) */
     judge: (app: string, step: string, next: string | undefined, els: string) => Promise<{ done: boolean; hint?: string }>
     /** antes de que el piloto haga algo: que tenga a mano lo que se sabe (o lo aprenda) */
-    prepare: (proc: string, app: string, goal: string) => Promise<void>
+    prepare: (proc: string, app: string, goal: string, h?: number) => Promise<void>
   }
   /** Aviso de una tarea que ha terminado por detrás (el piloto trabaja en segundo plano): se enseña y se dice. */
   later?: (out: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => void
@@ -323,7 +323,8 @@ export function makeCommands(d: Deps) {
         const proc = entry ? await procOf(entry).catch(() => null) : null
         let w = await locate(cmd.app, entry, proc)
         const name = entry?.name ?? w?.title ?? cmd.app
-        const pr = (proc ?? w?.proc ?? cmd.app).toLowerCase()
+        // la memoria va por el NOMBRE del programa (GOD'S FAM es «electron» en desarrollo y «GodsFam» instalado)
+        const pr = name
         const startedAt = Date.now()
         const stopped = () => stopMark > startedAt
         const key = -startedAt // en la lista de tareas por detrás (para «para la tarea»)
@@ -356,7 +357,7 @@ export function makeCommands(d: Deps) {
           return { handled: true, ok: true, say: `Me pongo a estudiar ${name} por detrás: miro sus pestañas sin tocar nada delicado${/god.?s\s*fam/i.test(name) ? ' y leo su ayuda en GitHub' : ''}. Siga con lo suyo: le aviso al terminar.` }
         }
         // ---- modo guía: el usuario lo hace con su ratón; S.I.O.N. dice cada paso y mira si lo ha hecho ----
-        const got = await learn.stepsFor(pr, name, cmd.goal).catch(() => null)
+        const got = await learn.stepsFor(pr, name, cmd.goal, w?.h).catch(() => null)
         if (!got?.steps.length) return { handled: true, ok: false, say: `No sé todavía cómo se hace «${cmd.goal}» en ${name}, y no lo he encontrado ni en su ayuda ni en Internet. Si quiere, pídame que estudie ${name} y lo vuelvo a intentar.` }
         const steps = got.steps
         record('learn.guide', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', 'ok', `${steps.length} pasos (${got.source})`)
@@ -377,11 +378,14 @@ export function makeCommands(d: Deps) {
               }
               const els = await uiSnapshot(w.h).catch(() => [])
               if (!els.length) continue
-              const now = describeEls(els, 120)
-              if (now === prev) continue // no ha cambiado nada en la pantalla: no se gasta IA
+              // solo cuenta un cambio de verdad (se abre o se cierra algo, aparece un botón): no el reloj, la CPU o
+              // los segundos que faltan (1-1-2027: GOD'S FAM cambia números cada segundo y se mandaban 10 avisos)
+              const shape = [...new Set(els.filter((e) => e.n).map((e) => `${e.t}|${e.n.replace(/\d+([.,:]\d+)*\s*(%|°C?|min|s)?/g, '#')}`))].sort().join('\n')
+              if (shape === prev) continue // no ha cambiado nada que importe: no se gasta IA
               const firstLook = !prev
-              prev = now
+              prev = shape
               if (firstLook) continue // la primera mirada es la de partida
+              const now = describeEls(els, 140)
               calls++
               const r = await learn.judge(name, steps[i], steps[i + 1], now).catch(() => ({ done: false }) as { done: boolean; hint?: string })
               if (stopped()) return
@@ -389,7 +393,8 @@ export function makeCommands(d: Deps) {
                 i++
                 lastHint = ''
                 d.later!({ ok: true, say: i < steps.length ? `Bien. Paso ${i + 1} de ${steps.length}: ${steps[i]}` : `¡Hecho! Ya lo ha conseguido en ${name}. Lo tengo apuntado por si quiere que la próxima vez lo haga yo.` })
-              } else if (r.hint && r.hint !== lastHint) {
+              } else if (r.hint && !lastHint) {
+                // una sola ayuda por paso (no agobiar); la siguiente, cuando pase al paso siguiente
                 lastHint = r.hint
                 d.later!({ ok: true, say: r.hint })
               }
@@ -459,7 +464,7 @@ export function makeCommands(d: Deps) {
         }
         const job = async (): Promise<RunOut> => {
           // lo que ya sabe de este programa (o lo aprende ahora: ayuda, código, Internet) para no empezar de cero
-          await d.learn?.prepare(pr, name, cmd.goal).catch(() => undefined)
+          await d.learn?.prepare(name, name, cmd.goal, w!.h).catch(() => undefined)
           const out = await go(false)
           record('ui.control', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', out.ok ? 'ok' : 'error', out.say.slice(0, 200))
           return out

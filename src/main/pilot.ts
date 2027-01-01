@@ -174,7 +174,7 @@ export class Pilot {
     let searches = 0
     const fails = new Map<string, number>()
     let found = ''
-    const know = (() => { try { return this.d.know?.(proc || app, goal) ?? '' } catch { return '' } })()
+    const know = (() => { try { return this.d.know?.(app, goal) ?? '' } catch { return '' } })()
     for (let n = 0; n < 12; n++) {
       if (opts.stop?.()) return { ...STOPPED, steps: done.length }
       let els: UiEl[]
@@ -205,7 +205,7 @@ export class Pilot {
         if (done.length) {
           this.recipes[key] = { app, goal, steps: done, uses: 1, at: new Date().toISOString(), say: typeof s.say === 'string' ? s.say.slice(0, 200) : undefined }
           this.save()
-          try { this.d.learned?.(proc || app, app, goal, done.map(humanStep)) } catch { /* la memoria no debe tumbar la tarea */ }
+          try { this.d.learned?.(app, app, goal, done.map(humanStep)) } catch { /* la memoria no debe tumbar la tarea */ }
         }
         const say = typeof s.say === 'string' && s.say.trim() ? s.say.trim() : 'Hecho.'
         this.d.log(`${app}: ${goal}`, true, `${done.length} pasos${done.length ? ', aprendido' : ''}`)

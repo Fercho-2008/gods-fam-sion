@@ -35,7 +35,7 @@ import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
 import { Pilot } from './pilot'
 import { Knowledge } from './knowledge'
-import { isGodsFam, learnGodsFamFromCode, learnGodsFamHelp, studyProgram } from './study'
+import { exploreFor, isGodsFam, learnGodsFamFromCode, learnGodsFamHelp, studyProgram } from './study'
 import { Obs } from './obs'
 import { normPhone, sendWhatsApp, type WaContact } from './whatsapp'
 import { Gmail } from './gmail'
@@ -909,7 +909,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     }
   }
   /** Que sepa cómo se hace (de lo aprendido); si no lo sabe, lo aprende: GOD'S FAM (ayuda y código en GitHub) o Internet. */
-  const ensureHowTo = async (proc: string, app: string, goal: string): Promise<{ steps: string[]; source: string } | null> => {
+  const ensureHowTo = async (proc: string, app: string, goal: string, h?: number): Promise<{ steps: string[]; source: string } | null> => {
     const best = () => {
       const h = knowledge.relevant(proc, goal, 1)[0]
       return h ? { steps: h.steps, source: h.source === 'probado' ? 'lo que aprendí haciéndolo' : h.source === 'manual' ? `lo que aprendí de ${app}` : 'lo que encontré en Internet' } : null
@@ -929,11 +929,13 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
       const h = n >= 1 && n <= known.length ? known[n - 1] : null
       if (h) return { steps: h.steps, source: h.source === 'probado' ? 'lo que aprendí haciéndolo' : h.source === 'manual' ? `lo que aprendí de ${app} (como «${h.goal}»)` : 'lo que encontré en Internet' }
     }
+    // con el programa abierto: abrir con cuidado lo que tiene que ver y ver los botones REALES (manda sobre el código)
+    const seen = h ? await exploreFor(studyDeps, h, app, proc, goal).catch(() => '') : ''
     if (isGodsFam(app)) {
       if (!knowledge.get(proc)?.sources.includes('ayuda de GitHub')) await learnGodsFamHelp(studyDeps, proc, app).catch(() => 0)
       b = best()
       if (b) return b
-      const code = await learnGodsFamFromCode(studyDeps, proc, app, goal).catch(() => null)
+      const code = await learnGodsFamFromCode(studyDeps, proc, app, goal, seen).catch(() => null)
       if (code) return { steps: code, source: `el código de ${app} en GitHub` }
     }
     // cualquier otro programa (o GOD'S FAM si el código no lo aclara): Internet + lo que ya sabe del programa
@@ -942,7 +944,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     const steps = stepsJson(
       await think(
         'Eres S.I.O.N. Con lo que dice Internet y lo que ya sabes del programa, escribe los pasos para que una persona consiga el OBJETIVO. Responde SOLO con JSON: {"steps":["Pulse «…»", "…"]} (máx. 8 pasos, nombres de botones tal cual) o {"steps":[]} si no queda claro. No inventes.',
-        [`PROGRAMA: ${app}`, `OBJETIVO: ${goal}`, `LO QUE YA SABES:\n${knowledge.context(proc, goal) || '(nada)'}`, `LO QUE DICE INTERNET:\n${found.slice(0, 2500)}`].join('\n\n')
+        [`PROGRAMA: ${app}`, `OBJETIVO: ${goal}`, seen ? `LO QUE SE VE DE VERDAD EN EL PROGRAMA (manda sobre Internet; usa esos nombres):\n${seen}` : '', `LO QUE YA SABES:\n${knowledge.context(proc, goal) || '(nada)'}`, `LO QUE DICE INTERNET:\n${found.slice(0, 2500)}`].join('\n\n')
       )
     )
     if (!steps.length) return null
@@ -968,10 +970,10 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
         return { done: false }
       }
     },
-    prepare: async (proc: string, app: string, goal: string) => {
+    prepare: async (proc: string, app: string, goal: string, h?: number) => {
       if (knowledge.relevant(proc, goal, 1).length) return
       // GOD'S FAM: su ayuda y su código están en GitHub; lo lee antes de que el piloto empiece (no gasta si ya lo sabe)
-      if (isGodsFam(app)) await ensureHowTo(proc, app, goal)
+      if (isGodsFam(app)) await ensureHowTo(proc, app, goal, h)
     }
   }
   ipcMain.handle('knowledge:list', () => knowledge.list().map((k) => ({ app: k.app, proc: k.proc, updatedAt: k.updatedAt, howtos: k.howtos.length, screens: k.screens.length, sources: k.sources })))

@@ -50,7 +50,7 @@ export function visibleTexts(code: string, max = 3500): string {
  * Lo que la ayuda no cuenta (p. ej. Kairós, que llegó después): busca en el código de GOD'S FAM las pantallas que
  * más se parecen a lo que se quiere hacer, saca sus textos visibles y la IA escribe los pasos. Se guarda como manual.
  */
-export async function learnGodsFamFromCode(d: StudyDeps, proc: string, app: string, goal: string): Promise<string[] | null> {
+export async function learnGodsFamFromCode(d: StudyDeps, proc: string, app: string, goal: string, seen = ''): Promise<string[] | null> {
   const tree = JSON.parse(await d.fetchText(`https://api.github.com/repos/${GF_REPO}/git/trees/main?recursive=1`)) as { tree?: { path: string; type: string }[] }
   const files = (tree.tree ?? [])
     .filter((f) => f.type === 'blob' && /^src\/renderer\/(modules|components)\/.+\.tsx$/.test(f.path))
@@ -64,13 +64,15 @@ export async function learnGodsFamFromCode(d: StudyDeps, proc: string, app: stri
     const code = await d.fetchText(`https://raw.githubusercontent.com/${GF_REPO}/main/${f.path}`).catch(() => '')
     if (code) texts.push(`PANTALLA ${f.path.split('/').slice(-2).join('/')}: ${visibleTexts(code)}`)
   }
-  if (!texts.length) return null
+  if (!texts.length && !seen) return null
   const k = d.knowledge.get(proc)
   const reply = await d.think(
-    'Eres S.I.O.N. Te paso los TEXTOS VISIBLES (botones, etiquetas, avisos) de unas pantallas de GOD\'S FAM, sacados de su código, y el resumen del programa. ' +
-      'Escribe los pasos para que una persona consiga el OBJETIVO en el programa, usando los nombres EXACTOS de los botones que aparecen. ' +
-      'Responde SOLO con JSON: {"steps":["Pulse «…»","Escriba …"]} (máx. 8 pasos) o {"steps":[]} si con estos textos no se puede saber. No inventes botones que no estén.',
-    [`OBJETIVO: ${goal}`, k?.summary ? `RESUMEN: ${k.summary.slice(0, 800)}` : '', ...texts].filter(Boolean).join('\n\n')
+    'Eres S.I.O.N. Escribe los pasos para que una persona consiga el OBJETIVO en GOD\'S FAM. ' +
+      (seen
+        ? 'MANDA lo que SE VE DE VERDAD en el programa (lista LO QUE SE VE): usa SOLO esos nombres exactos y en el orden en que aparecen (el paso 1 es algo de la PANTALLA PRINCIPAL; lo que sale AL ABRIR un botón va después de abrirlo). Los textos del código solo sirven para entender para qué es cada cosa. '
+        : 'Te paso los TEXTOS VISIBLES de sus pantallas sacados de su código: usa los nombres EXACTOS. ') +
+      'Responde SOLO con JSON: {"steps":["Pulse «…»","Escriba …"]} (máx. 8 pasos) o {"steps":[]} si no se puede saber. No inventes botones.',
+    [`OBJETIVO: ${goal}`, k?.summary ? `RESUMEN: ${k.summary.slice(0, 800)}` : '', seen ? `LO QUE SE VE DE VERDAD:\n${seen}` : '', ...texts].filter(Boolean).join('\n\n')
   )
   const m = reply?.match(/\{[\s\S]*\}/)
   let steps: string[] = []
@@ -84,6 +86,51 @@ export async function learnGodsFamFromCode(d: StudyDeps, proc: string, app: stri
   const kk = d.knowledge.open(proc, app)
   if (!kk.sources.includes('código de GitHub')) (kk.sources.push('código de GitHub'), d.knowledge.save(kk))
   return steps
+}
+
+/**
+ * Mirar DE VERDAD lo que hace falta para un objetivo, con el programa abierto (1-1-2027: el código decía «Se proyecta»
+ * y el botón real de Kairós se llama «Programar»). Abre con cuidado lo que más se parece al objetivo (botones que
+ * despliegan un panel o menú, pestañas), apunta lo que aparece y lo vuelve a cerrar. Nunca pulsa botones normales.
+ * Devuelve el texto para la IA y guarda cada panel visto en la memoria del programa.
+ */
+export async function exploreFor(d: StudyDeps, h: number, app: string, key: string, goal: string): Promise<string> {
+  const base = await uiSnapshot(h).catch(() => [] as UiEl[])
+  if (!base.length) return ''
+  const sig = (e: UiEl) => `${e.t}|${e.n}`
+  const had = new Set(base.map(sig))
+  const main = controlNames(base)
+  const lines = [`PANTALLA PRINCIPAL (se ve ahora): ${main.slice(0, 90).join(', ')}`]
+  const cands = base
+    .filter((e) => e.n && e.en && (e.p.includes('E') || e.t === 'TabItem') && e.t !== MENU_TYPE)
+    .map((e) => ({ e, s: similarity(goal, e.n) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 2)
+  const k = d.knowledge.open(key, app)
+  for (const { e } of cands) {
+    const tab = e.t === 'TabItem'
+    const before = tab ? base.find((t) => t.t === 'TabItem' && /select/i.test(t.s)) : undefined
+    const r = await uiAct(h, e, tab ? 'select' : 'expand').catch(() => 'error')
+    if (r !== 'ok') continue
+    await sleep(1200)
+    const now = await uiSnapshot(h).catch(() => [] as UiEl[])
+    const fresh = now.filter((x) => x.n && !had.has(sig(x)) && !/^\d[\d:.,\s%°]*$/.test(x.n)).map((x) => `${x.t} «${x.n}»${x.v && !/^\d/.test(x.v) ? ` (=${x.v.slice(0, 30)})` : ''}`)
+    const uniq = [...new Set(fresh)].slice(0, 50)
+    if (uniq.length) {
+      lines.push(`AL ${tab ? 'ELEGIR LA PESTAÑA' : 'ABRIR EL BOTÓN'} «${e.n}» APARECE: ${uniq.join(', ')}`)
+      const name = `${tab ? 'Pestaña' : 'Panel'} «${e.n}»`
+      k.screens = [...k.screens.filter((s) => s.name !== name), { name, controls: [...new Set(now.filter((x) => x.n && !had.has(sig(x)) && CONTROL.has(x.t)).map((x) => x.n))].slice(0, 40) }]
+    }
+    // dejarlo como estaba
+    if (tab) {
+      if (before) await uiAct(h, before, 'select').catch(() => '')
+    } else await uiAct(h, e, 'collapse').catch(() => '')
+    await sleep(400)
+  }
+  if (!k.sources.includes('mirándolo por dentro')) k.sources.push('mirándolo por dentro')
+  d.knowledge.save(k)
+  return lines.join('\n')
 }
 
 /** Estudiar un programa abierto (ventana h). Devuelve lo que se le dice al usuario. */
