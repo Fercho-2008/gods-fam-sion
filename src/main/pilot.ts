@@ -11,7 +11,7 @@
  * «Enviar», «Desinstalar»…) se para y pide permiso, salvo que el usuario ya lo haya confirmado para esta tarea.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { uiAct, uiKeys, uiSnapshot, type UiEl } from './apps'
+import { uiAct, uiKeys, uiSnapshot, uiWait, type UiEl } from './apps'
 
 export type UiAction = 'click' | 'type' | 'toggle' | 'select' | 'expand' | 'collapse'
 export interface Step { act: UiAction | 'keys'; n: string; t: string; i: number; text?: string }
@@ -241,6 +241,7 @@ export class Pilot {
     const done: Step[] = []
     const history: string[] = []
     let searches = 0
+    let checks = 0
     const fails = new Map<string, number>()
     let found = ''
     /** cómo estaba el programa antes de cada paso (nombres, valores y estados): si cambia, repetir no es dar vueltas */
@@ -274,6 +275,25 @@ export class Pilot {
         continue
       }
       if (s.do === 'done') {
+        // no se da por hecho si lo escrito no se ve (medido el 1-1-2027: dijo «he cambiado el título» en YouTube Studio y seguía el de antes)
+        const typed = [...new Set(done.filter((x) => x.act === 'type' && (x.text ?? '').trim().length >= 3).map((x) => (x.text ?? '').trim().slice(0, 40)))]
+        const missing: string[] = []
+        if (typed.length) {
+          const now = await uiSnapshot(h).catch(() => [] as UiEl[])
+          for (const tx of typed) {
+            const low = tx.toLowerCase()
+            const seen = now.some((e) => (e.v ?? '').toLowerCase().includes(low) || (e.n ?? '').toLowerCase().includes(low)) || !!(await uiWait(h, [tx], 1500).catch(() => ''))
+            if (!seen) missing.push(tx)
+          }
+        }
+        if (missing.length) {
+          if (++checks > 2) {
+            this.d.log(`${app}: ${goal}`, false, `dice hecho pero no se ve: ${missing.join(' | ')}\n${history.join('\n')}`)
+            return { ok: false, say: `No lo doy por hecho: en ${app} no se ve «${missing[0]}» escrito.`, steps: done.length }
+          }
+          history.push(`(NO está hecho: «${missing.join('», «')}» no aparece en la pantalla; el texto no entró o no se guardó. Compruébalo, escríbelo otra vez o guárdalo)`)
+          continue
+        }
         if (done.length) {
           this.recipes[key] = { app, goal, steps: done, uses: 1, at: new Date().toISOString(), say: typeof s.say === 'string' ? s.say.slice(0, 200) : undefined }
           this.save()

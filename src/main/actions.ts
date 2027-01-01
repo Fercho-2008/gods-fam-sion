@@ -223,11 +223,12 @@ export function makeActions(d: ActionDeps) {
         if (!img) return { handled: true, ok: false, say: `No encuentro ninguna imagen${cmd.image ? ` que se parezca a «${cmd.image}»` : ''} en ${WHERE_TEXT[cmd.imageWhere ?? 'descargas']}.` }
         if (!d.startGoal) return { handled: true, ok: false, say: 'Todavía no sé trabajar en tareas largas en este ordenador.' }
         const text = cmd.text?.trim() || 'Mira nuestra transmisión en vivo en YouTube'
+        const page = cmd.page?.trim() || 'la página de la iglesia'
         const goal = [
-          `Preparar el directo de la iglesia en Google Chrome (sus cuentas de YouTube y Facebook ya están abiertas en Chrome).`,
-          `1) YouTube Studio (studio.youtube.com) → «Emitir en directo» → emisión con software (OBS). En «Editar» pon el título «${cmd.title}» y la miniatura con el archivo ${img.path} (en el cuadro «Abrir» de Windows se escribe la ruta completa). Guarda. NO empieces a emitir: OBS lo hará más tarde.`,
-          `2) Apunta el enlace para ver el directo (youtube.com/live/… o youtu.be/…).`,
-          `3) En la PÁGINA de Facebook de la iglesia (no el perfil personal), crea una publicación con la misma imagen (${img.path}) y el texto «${text}: <enlace del directo>». Pulsar «Publicar» necesita el permiso del usuario.`
+          `Preparar el directo de la iglesia en Google Chrome (las cuentas ya están abiertas).`,
+          `1) YouTube: abre studio.youtube.com y pulsa «Emitir en directo»; en la sala de control, «Emitir» (menú de la izquierda): la emisión de la «Clave de emisión por defecto» (la de OBS). NO entres en «Gestionar» ni en emisiones programadas antiguas. Pulsa su «Editar» (junto a Título, Categoría y Privacidad), pon el título «${cmd.title}», en «Miniatura» sube el archivo ${img.path} y pulsa «Guardar». Comprueba que el título se ve cambiado. NO empieces a emitir.`,
+          `2) Apunta el enlace para ver el directo (botón «Compartir»: youtube.com/live/…).`,
+          `3) Facebook: en facebook.com con el perfil de ${page} (si no, cámbiate desde «Cuenta, tu perfil»). En el cuadro «¿Qué estás pensando?» elige «Foto/vídeo» (NO «Reel»), añade la imagen ${img.path} y escribe «${text}: <enlace del directo>». Pulsar «Publicar» necesita el permiso del usuario.`
         ].join(' ')
         return { handled: true, ok: true, say: `Uso la imagen «${img.name}». ${d.startGoal(goal, 'el directo de YouTube tiene ese título y esa miniatura, sin emitir, y la publicación de Facebook está publicada o esperando el permiso')}` }
       }
