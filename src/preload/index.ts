@@ -56,6 +56,8 @@ export interface VoiceInfo {
   speak: boolean
   /** hay clave de Groq para el oído */
   ears: boolean
+  /** oídos con clave, en el orden en que se usan (Cloudflare, Groq) */
+  earsBy?: string[]
   /** velocidad (%) y tono (Hz) de la voz */
   rate?: number
   pitch?: number
@@ -179,7 +181,8 @@ const api = {
     ipcRenderer.on('cap:status', h)
     return () => ipcRenderer.removeListener('cap:status', h)
   },
-  transcribe: (audio: Uint8Array, mime: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => ipcRenderer.invoke('ears:transcribe', audio, mime)
+  transcribe: (audio: Uint8Array, mime: string): Promise<{ ok: true; text: string; by?: string } | { ok: false; error: string }> => ipcRenderer.invoke('ears:transcribe', audio, mime),
+  setCloudflare: (account: string, token: string): Promise<{ ok: true; earsBy: string[] } | { ok: false; error: string }> => ipcRenderer.invoke('ears:setCloudflare', account, token)
 }
 
 contextBridge.exposeInMainWorld('sion', api)

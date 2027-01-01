@@ -302,7 +302,13 @@ export class PushToTalk {
     })
     this.release()
     const blob = new Blob(this.chunks, { type: rec.mimeType })
-    return { data: new Uint8Array(await blob.arrayBuffer()), mime: rec.mimeType }
+    const data = new Uint8Array(await blob.arrayBuffer())
+    // a WAV 16 kHz mono: lo entienden seguro los dos oídos (Cloudflare no dice si acepta webm)
+    try {
+      return { data: await toWav16k(data), mime: 'audio/wav' }
+    } catch {
+      return { data, mime: rec.mimeType }
+    }
   }
 
   /** Escape: deja de grabar y tira lo grabado (no se manda nada). */
@@ -319,4 +325,32 @@ export class PushToTalk {
     this.stream = null
     this.rec = null
   }
+}
+
+/** Audio grabado (webm/opus) → WAV 16 kHz mono 16 bits. */
+async function toWav16k(bytes: Uint8Array): Promise<Uint8Array> {
+  const RATE = 16000
+  const buf = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes.slice().buffer)
+  const n = buf.length
+  const mono = new Float32Array(n)
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const d = buf.getChannelData(ch)
+    for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels
+  }
+  const out = new DataView(new ArrayBuffer(44 + n * 2))
+  const str = (o: number, s: string) => [...s].forEach((ch, i) => out.setUint8(o + i, ch.charCodeAt(0)))
+  str(0, 'RIFF')
+  out.setUint32(4, 36 + n * 2, true)
+  str(8, 'WAVEfmt ')
+  out.setUint32(16, 16, true)
+  out.setUint16(20, 1, true)
+  out.setUint16(22, 1, true)
+  out.setUint32(24, RATE, true)
+  out.setUint32(28, RATE * 2, true)
+  out.setUint16(32, 2, true)
+  out.setUint16(34, 16, true)
+  str(36, 'data')
+  out.setUint32(40, n * 2, true)
+  for (let i = 0; i < n; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, mono[i])) * 0x7fff, true)
+  return new Uint8Array(out.buffer)
 }

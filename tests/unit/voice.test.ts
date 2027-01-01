@@ -38,7 +38,7 @@ describe('oído (Whisper de Groq, respuestas simuladas)', () => {
       body = init.body as FormData
       return new Response(JSON.stringify({ text: ' Abre OBS, por favor. ' }), { status: 200 })
     }) as unknown as typeof fetch
-    expect(await transcribe(audio, 'audio/webm;codecs=opus', 'k', f)).toEqual({ ok: true, text: 'Abre OBS, por favor.' })
+    expect(await transcribe(audio, 'audio/webm;codecs=opus', 'k', f)).toEqual({ ok: true, text: 'Abre OBS, por favor.', by: 'Groq' })
     expect(body!.get('language')).toBe('es')
     expect(body!.get('model')).toBe('whisper-large-v3-turbo')
   })

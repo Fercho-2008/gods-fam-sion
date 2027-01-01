@@ -1,7 +1,7 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session, shell } from 'electron'
 import { EDGE_TTS_PIN, IRONY_SAMPLES, pickSwitchQuip, speakable, voiceCfg } from '@shared/voice'
 import { HUMOR_LEVELS, humorCfg, jokeMemory, noteJoke, recentJokes } from '@shared/humor'
-import { transcribe } from './voice/ears'
+import { CF_ACCOUNT_RE, checkCloudflare, hear } from './voice/ears'
 import { Tts } from './voice/tts'
 import { Cartesia } from './voice/cartesia'
 import { Inworld } from './voice/inworld'
@@ -423,11 +423,18 @@ app.whenReady().then(() => {
   app.on('will-quit', () => updater.applyOnQuit())
   ipcMain.handle('update:get', () => updater.st)
   ipcMain.handle('update:check', () => updater.check())
-  ipcMain.handle('voice:status', () => ({ ...tts.status(), speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') }))
+  const cfKey = () => {
+    const s = secrets.get('cloudflare')
+    const i = s ? s.indexOf(':') : -1
+    return s && i > 0 && CF_ACCOUNT_RE.test(s.slice(0, i)) ? { account: s.slice(0, i), token: s.slice(i + 1) } : undefined
+  }
+  /** qué oídos hay, en orden (para Ajustes) */
+  const earsBy = () => [cfKey() ? 'Cloudflare' : '', secrets.has('groq') ? 'Groq' : ''].filter(Boolean)
+  ipcMain.handle('voice:status', () => ({ ...tts.status(), speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') || secrets.has('cloudflare'), earsBy: earsBy() }))
   ipcMain.handle('voice:prepare', async () => {
     const r = await tts.prepare()
     log?.add({ action: 'voice.prepare', detail: EDGE_TTS_PIN, verdict: 'confirm', approvedBy: 'user', result: r.ready ? 'ok' : 'error', message: r.detail })
-    return { ...r, speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') }
+    return { ...r, speak: settings.voice.speak, rate: settings.voice.rate, pitch: settings.voice.pitch, ears: secrets.has('groq') || secrets.has('cloudflare'), earsBy: earsBy() }
   })
   voiceCfg.rate = settings.voice.rate
   voiceCfg.pitch = settings.voice.pitch
@@ -603,11 +610,29 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
   ipcMain.handle('ears:transcribe', async (_e, audioRaw: unknown, mimeRaw: unknown) => {
     const audio = z.instanceof(Uint8Array).parse(audioRaw)
     if (audio.byteLength > 20 * 1024 * 1024) return { ok: false, error: 'Grabación demasiado larga.' }
-    const key = secrets.get('groq')
-    if (!key) return { ok: false, error: 'El oído usa Groq: ponga su clave de Groq en Ajustes.' }
-    settings = countRequest(settings, 'groq')
-    saveSettings()
-    return transcribe(audio, z.string().max(80).parse(mimeRaw), key)
+    const cf = cfKey()
+    const groq = secrets.get('groq') ?? undefined
+    if (!cf && !groq) return { ok: false, error: 'Para oírle necesito una clave del oído (Cloudflare o Groq) en Ajustes.' }
+    const r = await hear(audio, z.string().max(80).parse(mimeRaw), { cf, groq })
+    if (r.ok && r.by === 'Groq') {
+      settings = countRequest(settings, 'groq')
+      saveSettings()
+    }
+    if (!r.ok && cf) log?.add({ action: 'ears', detail: 'oído', verdict: 'allow', approvedBy: 'auto', result: 'error', message: r.error })
+    return r
+  })
+  // clave del oído de Cloudflare: «cuenta:token», cifrada; se comprueba antes de guardarla (sin gastar cupo)
+  ipcMain.handle('ears:setCloudflare', async (_e, accRaw: unknown, tokRaw: unknown) => {
+    const account = z.string().max(64).parse(accRaw).trim().toLowerCase()
+    const token = z.string().max(200).parse(tokRaw).trim().replace(/^Bearer\s+/i, '')
+    if (!account && !token) {
+      secrets.remove('cloudflare')
+      return { ok: true, earsBy: earsBy() }
+    }
+    const r = await checkCloudflare(account, token)
+    if (!r.ok) return { ok: false, error: r.error }
+    secrets.set('cloudflare', `${account}:${token}`)
+    return { ok: true, earsBy: earsBy() }
   })
 
   // ---- órdenes simples sin IA (abrir, cerrar, colocar, volumen, hora) ----

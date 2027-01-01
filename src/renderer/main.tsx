@@ -1120,7 +1120,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   async function talkStart() {
     if (busy || ptt.current.recording) return
     if (!voice?.ears) {
-      push({ role: 'assistant', content: 'Para oírle necesito la clave de Groq (el oído). Póngala en Ajustes.', error: true })
+      push({ role: 'assistant', content: 'Para oírle necesito una clave del oído (Cloudflare o Groq). Póngala en Ajustes.', error: true })
       return
     }
     setMode('listening')
@@ -1799,14 +1799,60 @@ function VoicePanel({ voice, onVoice }: { voice: VoiceInfo | null; onVoice: (v: 
       <div className="vrow">
         <div>
           <b>Oído</b>
-          <p>Mantenga pulsado el botón del micrófono (o Ctrl+Espacio) mientras habla. Solo se graba mientras pulsa y el audio se envía a Whisper de Groq para pasarlo a texto.</p>
+          <p>Mantenga pulsado el botón del micrófono (o Ctrl+Espacio) mientras habla. Solo se graba mientras pulsa y el audio se envía a Whisper (el mismo en Cloudflare y en Groq) para pasarlo a texto. Primero Cloudflare; si se queda sin cupo o falla, Groq.</p>
         </div>
-        <div className="vact">{voice.ears ? <span className="ok">Listo (usa su clave de Groq)</span> : <span className="dim">Necesita la clave de Groq</span>}</div>
+        <div className="vact">{voice.ears ? <span className="ok">Listo: {(voice.earsBy ?? ['Groq']).join(' y luego ')}</span> : <span className="dim">Necesita una clave de Cloudflare o de Groq</span>}</div>
       </div>
+      <CloudflareEar has={(voice.earsBy ?? []).includes('Cloudflare')} onChange={(earsBy) => onVoice({ ...voice, earsBy, ears: earsBy.length > 0 })} />
     </section>
   )
 }
 
+/** Clave del oído de Cloudflare (Workers AI): ID de cuenta + token, guardados cifrados. */
+function CloudflareEar({ has, onChange }: { has: boolean; onChange: (earsBy: string[]) => void }) {
+  const [acc, setAcc] = useState('')
+  const [tok, setTok] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const save = async (a: string, t: string) => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await window.sion.setCloudflare(a, t)
+      if (r.ok) {
+        onChange(r.earsBy)
+        setAcc('')
+        setTok('')
+        setMsg({ ok: true, text: a ? 'Clave comprobada y guardada. El oído usa Cloudflare primero.' : 'Clave de Cloudflare quitada.' })
+      } else setMsg({ ok: false, text: r.error })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="vrow cf-ear">
+      <div>
+        <b>Oído de Cloudflare {has ? '(puesto)' : ''}</b>
+        <p>
+          Gratis, unos 200 minutos de voz al día. En cloudflare.com (cuenta gratis): «Workers AI» → «Use REST API» → «Create a Workers AI API Token» → «Copy API Token», y copie también el «Account ID».
+        </p>
+      </div>
+      <div className="vact">
+        <input className="cf-acc" placeholder="Account ID" value={acc} onChange={(e) => setAcc(e.target.value)} spellCheck={false} />
+        <input className="cf-tok" type="password" placeholder="API Token" value={tok} onChange={(e) => setTok(e.target.value)} spellCheck={false} />
+        <button disabled={busy || !acc.trim() || !tok.trim()} onClick={() => void save(acc, tok)}>
+          {busy ? 'Comprobando…' : 'Guardar'}
+        </button>
+        {has && (
+          <button disabled={busy} onClick={() => void save('', '')}>
+            Quitar
+          </button>
+        )}
+        {msg && <span className={msg.ok ? 'ok' : 'err'}>{msg.text}</span>}
+      </div>
+    </div>
+  )
+}
 function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, quick, onQuick, version }: { status: BrainStatus | null; onStatus: (s: BrainStatus) => void; voice: VoiceInfo | null; onVoice: (v: VoiceInfo) => void; orb: OrbSettings | null; onOrb: (o: OrbSettings) => void; wake: { enabled: boolean; model: boolean } | null; onWake: (w: { enabled: boolean; model: boolean }) => void; quick: QuickAction[]; onQuick: (q: QuickAction[]) => void; version: string }) {
   if (!status) return null
   return (
