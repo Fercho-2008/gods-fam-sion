@@ -122,6 +122,7 @@ export class PcWatch {
     const now = Date.now()
     if (this.devices) for (const ev of deviceEvents(this.devices, list, now, this.isOpen(['obs64', 'obs32', 'obs']))) this.add(ev)
     this.devices = list
+    this.snap.devices = { list, at: now }
   }
 
   private sample(): void {

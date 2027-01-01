@@ -68,6 +68,8 @@ interface Deps {
   /** Gmail (API oficial) y quien resume los correos (el cerebro, con los correos marcados como «no fiables»). */
   mail?: { gmail: Gmail; summarize(mails: string): Promise<string | null> }
   /** WhatsApp Web: contactos de este ordenador y el envío (solo tras la doble confirmación). */
+  /** Fase F: tareas con objetivo (src/main/goals.ts) */
+  goals?: { start(goal: string, done?: string): string; ctl(op: 'pause' | 'resume' | 'stop' | 'status', which?: string): string; stopAll(): number }
   /** órdenes para luego (src/main/scheduler.ts) */
   schedule?: { add(text: string, at: number): { id: string; at: number }; list(): { text: string; at: number }[]; cancel(): number }
   whatsapp?: {
@@ -175,7 +177,8 @@ export function makeCommands(d: Deps) {
     return { ok: true, say: `${cap(entry?.name ?? app)} ${PLACE_TEXT[where]}.` }
   }
 
-  async function run(cmd: Command): Promise<CmdReply> {
+  /** wait: esperar al resultado real aunque el piloto suela trabajar por detrás (lo usan las tareas con objetivo) */
+  async function run(cmd: Command, wait = false): Promise<CmdReply> {
     const now = new Date()
     switch (cmd.kind) {
       case 'time':
@@ -323,11 +326,19 @@ export function makeCommands(d: Deps) {
         return { handled: true, confirm: { id, once: true, question: `Voy a enviar por WhatsApp a ${to.name} (${showPhone(to.phone, wa.prefix())}) este mensaje: «${text}». ¿Lo envío?` } }
       }
       case 'stopTask': {
-        const n = jobs.size
+        const n = jobs.size + (d.goals?.stopAll() ?? 0)
         stopMark = Date.now()
         record('task.stop', 'parar tareas por detrás', 'allow', 'ok', `${n} en curso`)
         return { handled: true, ok: true, say: n ? `Paro ${n === 1 ? 'la tarea' : `las ${n} tareas`} por detrás: no doy ni un paso más.` : 'No estoy haciendo nada por detrás ahora mismo.' }
       }
+      case 'goal': {
+        if (!d.goals) return { handled: true, ok: false, say: 'Todavía no sé trabajar en tareas largas en este ordenador.' }
+        record('goal.start', cmd.goal, 'allow', 'ok', cmd.done ?? '')
+        return { handled: true, ok: true, say: d.goals.start(cmd.goal, cmd.done) }
+      }
+      case 'goalCtl':
+        if (!d.goals) return { handled: true, ok: false, say: 'No tengo tareas largas en este ordenador.' }
+        return { handled: true, ok: true, say: d.goals.ctl(cmd.op, cmd.which) }
       case 'later': {
         const s = d.schedule
         if (!s) return { handled: true, ok: false, say: 'Todavía no sé dejar órdenes para luego en este ordenador.' }
@@ -564,7 +575,7 @@ export function makeCommands(d: Deps) {
         }
         // EN SEGUNDO PLANO (petición del usuario, 1-1-2027): S.I.O.N. contesta ya y sigue escuchando; el piloto trabaja
         // por dentro del programa sin tocar su ratón ni su teclado y, al terminar, le avisa. Una tarea por ventana a la vez.
-        if (d.later) {
+        if (d.later && !wait) {
           const h = w.h
           const waiting = jobs.has(h)
           const before = jobs.get(h) ?? Promise.resolve()
@@ -887,7 +898,7 @@ export function makeCommands(d: Deps) {
    * Varias órdenes seguidas (encadenadas o el plan del cerebro). Si una necesita permiso, se para ahí y lo
    * que falta se hace al contestar «sí» (con «no» no se hace nada más).
    */
-  async function runMany(cmds: Command[], said: string[] = [], title = '', resume?: { id: string; from: number }, noQuip = false): Promise<CmdReply> {
+  async function runMany(cmds: Command[], said: string[] = [], title = '', resume?: { id: string; from: number }, noQuip = false, noBoard = false): Promise<CmdReply> {
     const tb = d.tasks
     // «ábrelo y escribe / haz X en él»: si el programa ya está abierto, no se trae al frente (se trabaja por detrás,
     // sin quitarle su ventana al usuario; medido el 1-1-2027: el «abrir» del plan ponía el Bloc de notas delante)
@@ -906,7 +917,8 @@ export function makeCommands(d: Deps) {
       }
       if (keep.length && keep.length < cmds.length) cmds = keep
     }
-    const task = resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined)
+    // noBoard: la tarea con objetivo (Fase F) lleva su propia entrada en el panel
+    const task = noBoard ? undefined : (resume ?? (tb && cmds.length ? { id: tb.create(title || said[0] || 'Orden', cmds).id, from: 0 } : undefined))
     let allOk = true
     let lastOk: Command | null = null
     let failedAt: number | undefined
@@ -950,7 +962,7 @@ export function makeCommands(d: Deps) {
     if (task) tb?.finish(task.id, allOk ? 'done' : 'error')
     // humor (casi siempre), solo si todo fue bien: nunca en errores ni permisos
     // sin bromas en las guías, los estudios y lo pendiente (se mezclaban con el paso: «Paso 1 de 5: ya sabe, señor…»)
-    if (allOk && lastOk && !noQuip && !cmds.some((c) => ['guide', 'study', 'later', 'pending', 'stopTask'].includes(c.kind))) {
+    if (allOk && lastOk && !noQuip && !cmds.some((c) => ['guide', 'study', 'later', 'pending', 'stopTask', 'goal', 'goalCtl'].includes(c.kind))) {
       const q = quipFor(lastOk, title || said.join(' '), quipMem)
       if (q) {
         // la broma la inventa la IA para ESTA situación (sin repetir); la lista fija solo si no hay IA o tarda
@@ -963,7 +975,23 @@ export function makeCommands(d: Deps) {
   }
 
   /** Respuesta del usuario a una pregunta del guardián. `remember` = «sí, y no volver a preguntar». */
+  /** Fase F: quien espera la respuesta a una pregunta (una tarea con objetivo), por id de la pregunta */
+  const answerHooks = new Map<string, (r: { ok: boolean; say: string; declined: boolean }) => void>()
+  function onAnswered(id: string, cb: (r: { ok: boolean; say: string; declined: boolean }) => void) {
+    answerHooks.set(id, cb)
+  }
   async function answer(id: string, yes: boolean, remember: boolean): Promise<CmdReply> {
+    const r = await answerInner(id, yes, remember)
+    const h = answerHooks.get(id)
+    if (h) {
+      answerHooks.delete(id)
+      // doble confirmación: se sigue esperando la segunda respuesta
+      if (r.handled && 'confirm' in r) answerHooks.set(r.confirm.id, h)
+      else h({ ok: r.handled && 'ok' in r ? r.ok && yes : false, say: r.handled && 'say' in r ? r.say : '', declined: !yes })
+    }
+    return r
+  }
+  async function answerInner(id: string, yes: boolean, remember: boolean): Promise<CmdReply> {
     const p = pending.get(id)
     pending.delete(id)
     const tb = d.tasks
@@ -1028,7 +1056,7 @@ export function makeCommands(d: Deps) {
     }
     return null
   }
-  return { run, runMany, answer, guideReply }
+  return { run, runMany, answer, guideReply, onAnswered }
 }
 
 /** Lo que hay en GOD'S FAM contado en una o dos frases. */

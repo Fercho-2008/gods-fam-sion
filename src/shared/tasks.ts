@@ -5,7 +5,7 @@
 import { PLACE_TEXT, type Command } from './commands'
 
 export type StepState = 'pending' | 'running' | 'done' | 'error' | 'waiting' | 'skipped'
-export type TaskStatus = 'running' | 'waiting' | 'done' | 'error' | 'stopped'
+export type TaskStatus = 'running' | 'waiting' | 'paused' | 'done' | 'error' | 'stopped'
 export interface TaskStep {
   label: string
   state: StepState
@@ -19,6 +19,8 @@ export interface TaskState {
   status: TaskStatus
   startedAt: number
   endedAt?: number
+  /** lo que necesita o el último aviso (tareas con objetivo) */
+  note?: string
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -50,6 +52,8 @@ export function stepLabel(c: Command): string {
     case 'newFolder': return `Crear la carpeta ${q(c.name)}`
     case 'lock': return 'Bloquear el ordenador'
     case 'stopTask': return 'Parar las tareas por detrás'
+    case 'goal': return `Tarea: ${c.goal}`
+    case 'goalCtl': return ({ pause: 'Pausar la tarea', resume: 'Seguir con la tarea', stop: 'Parar la tarea', status: 'Decir cómo va la tarea' } as const)[c.op]
     case 'later': return `Para luego: ${c.text}`
     case 'pending': return c.op === 'list' ? 'Decir lo pendiente' : 'Quitar lo pendiente'
     case 'study': return `Estudiar ${cap(c.app)}`
@@ -105,6 +109,24 @@ export class TaskBoard {
     if (!t || !t.steps[i]) return
     t.steps[i] = { ...t.steps[i], state, ...(note ? { note: note.slice(0, 300) } : {}) }
     t.status = state === 'waiting' ? 'waiting' : t.status === 'waiting' ? 'running' : t.status
+    this.emit(t)
+  }
+  /** Fase F: las tareas con objetivo van añadiendo pasos según los deciden */
+  addStep(id: string, label: string): number {
+    const t = this.get(id)
+    if (!t) return -1
+    t.steps.push({ label: label.slice(0, 120), state: 'running' })
+    if (t.steps.length > 60) t.steps.splice(0, t.steps.length - 60)
+    this.emit(t)
+    return t.steps.length - 1
+  }
+  /** estado de una tarea con objetivo (en pausa, esperando, en marcha…) y una nota */
+  setStatus(id: string, status: TaskStatus, note?: string) {
+    const t = this.get(id)
+    if (!t) return
+    if (status === 'done' || status === 'error' || status === 'stopped') return this.finish(id, status)
+    t.status = status
+    if (note) t.note = note.slice(0, 300)
     this.emit(t)
   }
   /** pedir que se pare: el paso en curso termina, los siguientes no se hacen */

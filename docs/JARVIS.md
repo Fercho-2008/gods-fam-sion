@@ -337,6 +337,30 @@ Decisiones del usuario: frecuencia **elegible, Normal por defecto**; ofrecer ayu
 
 **Falta:** una tarde de uso real revisada con usted (la aceptación del plan) y probarlo con la voz encendida.
 
+## Fase F hecha (1-1-2027)
+| Qué | Cómo | Estado |
+|---|---|---|
+| Tarea con objetivo | `src/shared/goals.ts` (reglas puras) + `src/main/goals.ts` (motor). Guarda objetivo, condición de fin, estado, prioridad, pasos con su resultado real, errores, informe, tiempo y peticiones gastadas. En disco tras cada paso (`tareas.json`) | ✅ 10 unitarias |
+| Cómo trabaja | cada vuelta la IA ve lo hecho y sus resultados reales y elige 1–3 acciones del catálogo (`{"do":"act"}`), o termina (`done` con informe / `fail`), o le pide algo exacto (`ask`). Las acciones pasan por el ejecutor de siempre, con el guardián: lo delicado pregunta | ✅ |
+| Empezarla | la IA la elige para objetivos de varios pasos; y siempre, sin IA: «encárgate de…», «ocúpate de…», «trabaja en…» | ✅ |
+| Control | «pausa la tarea», «sigue con la tarea (de OBS)», «¿cómo va la tarea?», «para la tarea» (para también las demás). Varias a la vez; un paso cada vez entre todas | ✅ probado |
+| Sobrevive a reiniciar | al abrir S.I.O.N. sigue las que estaban en marcha o esperando y lo dice | ✅ probado |
+| Límites (sin los 12 pasos) | 20 min de trabajo real, 40 peticiones de IA, 80 pasos, 3 fallos seguidos; con «sigue» se amplía otro tanto. Con fallos seguidos, una última vuelta solo para dar el informe real | ✅ |
+| Sin dar vueltas | un paso que falló no se repite; uno que salió bien 2 veces tampoco (se le devuelve el resultado que ya tiene). Al revisar, solo acciones que miran | ✅ |
+| Búsquedas | tareas que pide usted: hasta 5 cada una. **Investigar por su cuenta** (Fase E): cada 45 min, si no está hablando ni ausente y la iniciativa no está apagada, coge un proyecto o pendiente suyo de los últimos 14 días (cada uno una sola vez) y busca un dato útil; cupo diario `initiative.researchPerDay` (3). Solo dice algo si encuentra algo | ✅ probado |
+| Panel | cada tarea sale en «Tarea activa» con sus pasos según se deciden y los estados «En pausa» y «Esperando por usted» | ✅ |
+
+**Pruebas reales** (copia de sus datos, con la IA de verdad):
+- «prepara OBS para el directo»: OBS **no está instalado en este PC** (solo queda su carpeta vacía en el menú Inicio). Tras 3 intentos: «No se ha podido… OBS no está instalado en este PC… Qué haría falta: instalar OBS Studio… activar el servidor WebSocket». Sin «hecho» falso.
+- Revisión del ordenador: cerrado S.I.O.N. a mitad (4 pasos hechos) → al abrir: «Sigo con la tarea… donde la dejé (4 pasos hechos)» → informe con disco, memoria, GOD'S FAM, y «no he podido comprobar OBS ni el micrófono».
+- Pausa → «¿cómo va la tarea?» → «¿qué hora es?» → «sigue con la tarea»: no perdió los pasos.
+- Cerrar una ventana de prueba: preguntó dentro de la tarea; con «No» no la cerró y dio el informe real.
+- Cupo de búsquedas gastado: no buscó y lo dijo. Investigar por su cuenta: con un proyecto en memoria («micrófono inalámbrico para el púlpito») hizo 2 búsquedas y dijo un modelo, precio y la fuente.
+
+**Fallos encontrados y arreglados:** repetía 3 veces «abrir OBS»; se pausaba sin explicar; intentaba crear una tarea dentro de la tarea; el informe traía asteriscos (la voz los leería); miraba GOD'S FAM 10 veces y la IP 6 (28 pasos para 7); **puso Juan 3:16 en directo en su GOD'S FAM real «para probar»** (la proyección estaba cerrada; ahora al revisar solo mira); una broma decía «Hecho» al empezar la tarea; la lista de micrófonos y cámaras no le llegaba a la IA (ahora sí, como [visto]).
+
+**Falta:** la aceptación con OBS de verdad (instalado y con el WebSocket encendido), en su PC o en el de la iglesia.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

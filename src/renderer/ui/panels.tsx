@@ -83,7 +83,7 @@ export function HealthPanel({ apps, onAdd }: { apps: AppStatus[]; onAdd: () => v
 export const APP_STATE: Record<AppStatus['state'], string> = { abierta: 'Abierto', instalada: 'Instalado', 'no-instalada': 'No instalado' }
 
 const STEP_ICON: Record<StepState, string> = { pending: '', running: '', done: '✓', error: '✕', waiting: '?', skipped: '–' }
-const STATUS_TEXT: Record<TaskState['status'], string> = { running: 'En curso', waiting: 'Esperando su permiso', done: 'Completada', error: 'Con errores', stopped: 'Detenida' }
+const STATUS_TEXT: Record<TaskState['status'], string> = { running: 'En curso', waiting: 'Esperando por usted', paused: 'En pausa', done: 'Completada', error: 'Con errores', stopped: 'Detenida' }
 
 export function TaskSteps({ t, details }: { t: TaskState; details: boolean }) {
   return (

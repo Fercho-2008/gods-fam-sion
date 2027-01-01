@@ -16,7 +16,8 @@ import { browserExe, makeActions } from './actions'
 import { appsStatus, pcHealth, resetAppsCache, startMenuNames } from './health'
 import { TaskBoard } from '@shared/tasks'
 import { SionMonitor } from './monitor'
-import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
+import { ACTION_CATALOG, extractPlan, parseCommand, parseCompound } from '@shared/commands'
+import { Goals } from './goals'
 import { isTeaching, TEACH_NOTE, addFact, liveFacts, liveShortcuts, matchShortcut, memoryPrompt, removeFact, removeShortcut, saveShortcut, shortcutId, shortcutRequest } from '@shared/memory'
 import { MemoryStore } from './memorySync'
 import { ShareSync } from './shareSync'
@@ -1349,7 +1350,14 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     else win?.webContents.send('task:due', p.text)
   })
   const lateOnes = scheduler.load()
+  // Fase F: tareas con objetivo (se crean justo después, porque usan el ejecutor)
+  let goals: Goals | undefined
   const commands = makeCommands({
+    goals: {
+      start: (g, dn) => goals!.start(g, dn),
+      ctl: (op, w) => goals!.ctl(op, w),
+      stopAll: () => goals?.stopAll() ?? 0
+    },
     gf,
     joke,
     schedule: scheduler,
@@ -1373,6 +1381,63 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     ownPids: () => app.getAppMetrics().map((m) => m.pid),
     tasks
   })
+  // cupo diario de búsquedas por su cuenta y temas ya investigados (no se repiten)
+  const researchFile = join(dir, 'investigar.json')
+  const researchSt = (): { day: string; n: number; topics: string[] } => {
+    const day = new Date().toDateString()
+    try {
+      const o = JSON.parse(readFileSync(researchFile, 'utf8'))
+      const topics = Array.isArray(o.topics) ? o.topics.map(String) : []
+      return { day, n: o.day === day ? Number(o.n) || 0 : 0, topics }
+    } catch {
+      return { day, n: 0, topics: [] }
+    }
+  }
+  const saveResearch = (st: { day: string; n: number; topics: string[] }) => writeFileSync(researchFile, JSON.stringify(st))
+  goals = new Goals({
+    file: join(dir, 'tareas.json'),
+    catalog: ACTION_CATALOG,
+    think: (s, u) => think(s, u),
+    context: async (goal) => {
+      const ctx0 = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf }).catch(() => '')
+      const parts = [ctx0, envPrompt(pcWatch.snap, Date.now()), memoryPrompt(memory.memory, goal)]
+      if (/obs/i.test(goal) && obs.connected) {
+        const s = await obs.request('GetStats').catch(() => null)
+        if (s) parts.push(`OBS DICE [comprobado]: ${Math.round(Number(s.activeFps ?? 0))} fotogramas/s, procesador ${Math.round(Number(s.cpuUsage ?? 0))} %, fotogramas perdidos al emitir/grabar ${s.outputSkippedFrames ?? 0} de ${s.outputTotalFrames ?? 0}.`)
+      }
+      return parts.filter(Boolean).join('\n\n')
+    },
+    exec: (c) => commands.run(c, true),
+    research: { left: () => settings.initiative.researchPerDay - researchSt().n, use: () => { const st = researchSt(); saveResearch({ ...st, n: st.n + 1 }) } },
+    onAnswered: (id, cb) => commands.onAnswered(id, cb),
+    tell: (out, by) => win?.webContents.send('task:later', 'confirm' in out ? out : { ...out, meta: by === 'sion' ? 'por iniciativa · investigación' : 'tarea por detrás' }),
+    board: tasks,
+    log: (action, detail, ok, message) => log?.add({ action, detail: detail.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: ok ? 'ok' : 'error', message })
+  })
+  // las tareas que quedaron a medias siguen (cuando la ventana ya está lista para decirlo)
+  if (!process.env.SION_BENCH) setTimeout(() => goals?.resumeAll(), Number(process.env.SION_GOALS_DELAY_MS) || 8000)
+  // investigar por su cuenta (decisión del usuario: con cupo diario, por defecto 3): sobre proyectos y pendientes que él
+  // mencionó; nunca mientras habla, si no está o con la iniciativa apagada; cada tema una sola vez
+  const researchTick = () => {
+    if (settings.initiative.level === 'apagada' || uiBusy || pcWatch.away || Date.now() - lastTalk < 90_000) return
+    const st = researchSt()
+    if (st.n >= settings.initiative.researchPerDay) return
+    if (goals?.all().some((g) => g.status === 'running' || g.status === 'waiting')) return
+    const f = liveFacts(memory.memory)
+      .filter((x) => (x.kind === 'proyecto' || x.kind === 'pendiente') && !st.topics.includes(x.id) && Date.now() - x.at < 14 * 86_400_000)
+      .sort((a, b) => b.at - a.at)[0]
+    if (!f) return
+    saveResearch({ ...st, topics: [...st.topics, f.id].slice(-300) })
+    log?.add({ action: 'init.investigar', detail: f.text.slice(0, 200), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: `cupo ${st.n}/${settings.initiative.researchPerDay}` })
+    goals?.start(`Por tu cuenta: busca en Internet UN dato práctico y útil para el usuario sobre esto que él mencionó: «${f.text}». Una o dos búsquedas como mucho. Si no encuentras nada que de verdad le sirva, termina con fail. El informe: 2 o 3 frases con la fuente, empezando por «He mirado por mi cuenta…».`, 'informe de 2 o 3 frases con la fuente', 'sion')
+  }
+  if (!process.env.SION_BENCH) {
+    const every = Number(process.env.SION_RESEARCH_MS) || 45 * 60_000
+    setTimeout(() => {
+      researchTick()
+      setInterval(researchTick, every)
+    }, Math.min(every, 10 * 60_000))
+  }
   ipcMain.handle('cmd:run', async (_e, textRaw: unknown, titleRaw: unknown, localRaw: unknown) => {
     lastTalk = Date.now()
     const text = z.string().max(500).parse(textRaw)
@@ -1391,7 +1456,9 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     const cmd = many ? null : parseCommand(text)
     if (!many && !cmd) return { handled: false }
     // casi todo lo razona la IA (decisión del usuario): la vía rápida queda de respaldo si la IA falla o no hay clave
-    if (!forceLocal && settings.brain.first && secrets.has(settings.brain.active)) return { handled: false, local: true }
+    // salvo las tareas con objetivo y su control (Fase F): «encárgate de…», «pausa la tarea»… son explícitas
+    const explicit = !many && !!cmd && (cmd.kind === 'goal' || cmd.kind === 'goalCtl')
+    if (!explicit && !forceLocal && settings.brain.first && secrets.has(settings.brain.active)) return { handled: false, local: true }
     // «abre X» con un X que no es ningún programa: mejor que lo entienda el cerebro (p. ej. «abre notas y…»)
     if ([...(many ?? []), ...(cmd ? [cmd] : [])].some((c) => c.kind === 'open' && !findApp(c.app))) return { handled: false }
     let out: Awaited<ReturnType<typeof commands.runMany>>

@@ -34,6 +34,8 @@ export interface EnvSnapshot {
   /** GB libres en el disco del sistema */
   disk?: Reading
   gpu?: Reading
+  /** dispositivos conectados ahora (los da la ventana de S.I.O.N.) y cuándo se leyeron */
+  devices?: { list: Device[]; at: number }
 }
 
 export const MAX_EVENTS = 150
@@ -252,6 +254,10 @@ export function envPrompt(s: EnvSnapshot, now: number): string {
   r('Memoria del ordenador', s.ram, ' %')
   r('Disco del sistema libre', s.disk, ' GB')
   if (s.gpu) r('Gráfica', s.gpu, ' %')
+  if (s.devices) {
+    const by = (k: Device['kind']) => [...new Set(s.devices!.list.filter((d) => d.kind === k).map((d) => cleanDevice(d.label)).filter(Boolean))].join(', ') || 'ninguno'
+    lines.push(`Conectados (Windows los ve; que den señal NO está comprobado) [visto, ${ago(now - s.devices.at)}]: micrófonos: ${by('audioinput')} · cámaras: ${by('videoinput')} · salidas de sonido: ${by('audiooutput')}`)
+  } else lines.push('Micrófonos y cámaras conectados: [sin comprobar]')
   const important = recent.filter((e) => e.level !== 'info' || !/^(open|close)$/.test(e.kind)).slice(-12)
   const opens = recent.filter((e) => e.kind === 'open').length
   const closes = recent.filter((e) => e.kind === 'close').length

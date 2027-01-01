@@ -103,7 +103,7 @@ export function AppsPage({ apps, onRun, busy, onChanged }: { apps: AppStatus[]; 
 }
 
 export function TasksPage({ tasks }: { tasks: TaskState[] }) {
-  const STATUS: Record<TaskState['status'], string> = { running: 'En curso', waiting: 'Esperando permiso', done: 'Completada', error: 'Con errores', stopped: 'Detenida' }
+  const STATUS: Record<TaskState['status'], string> = { running: 'En curso', waiting: 'Esperando por usted', paused: 'En pausa', done: 'Completada', error: 'Con errores', stopped: 'Detenida' }
   return (
     <div className="page">
       <section className="p intro">
