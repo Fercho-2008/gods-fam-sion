@@ -321,14 +321,28 @@ app.whenReady().then(() => {
       ...asked,
       ...(note ? [{ role: 'user' as const, content: `(Aviso del programa, no del usuario) Lo intenté sin IA y salió esto: «${note}». Razona qué quería de verdad el usuario con el estado del ordenador y hazlo con el catálogo, o explica claro qué pasa.` }] : [])
     ]
-    const ask = async (h: ChatMessage[]) => {
+    const ask = async (h: ChatMessage[], onDelta?: (t: string) => void) => {
       settings = countRequest(settings, id)
       saveSettings()
-      const res = await chat(id, key, model, h)
+      const res = await chat(id, key, model, h, fetch, new Date(), onDelta)
       if (res.quota) quotas[id] = res.quota
       return res
     }
-    let r = await ask(history)
+    // la respuesta llega a trozos: si es conversación (no ACCIONES), la ventana la enseña y la va leyendo según se escribe
+    const sender = _e.sender
+    let live = true
+    const partial = (t: string) => {
+      if (!live || sender.isDestroyed()) return
+      const s = t.replace(/<think>[\s\S]*?<\/think>/g, '').trimStart()
+      if (s.startsWith('<think>') || (s.length < 9 && ('ACCIONES:'.startsWith(s) || 'DECIR:'.startsWith(s)))) return
+      if (/^(ACCIONES|DECIR)/.test(s) || /ACCIONES:/.test(s)) {
+        live = false
+        return
+      }
+      sender.send('brain:partial', s)
+    }
+    let r = await ask(history, partial)
+    live = false
     if (!r.ok) return { ...r, suggest: nextProvider(settings.brain.order, id, (p) => secrets.has(p)) } // se PROPONE otro, no se cambia solo
     // ¿el cerebro propone acciones? Solo las del catálogo, validadas, y cada una pasa por el guardián
     let plan = extractPlan(r.text)

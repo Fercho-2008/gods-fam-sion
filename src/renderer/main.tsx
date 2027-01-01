@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
-import { PushToTalk, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking } from './voice'
+import { PushToTalk, StreamSpeaker, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking } from './voice'
 
 /** la voz que está hablando (o la última que habló) */
 function useVoiceBy(): string {
@@ -1054,7 +1054,16 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     // las respuestas de órdenes que fallaron SÍ cuentan (si no, el cerebro ve peticiones sin contestar y las repite)
     // si la vía rápida lo intentó y no salió, el cerebro recibe qué pasó y razona otra forma
     const tried = 'tried' in c ? c.tried : undefined
-    const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })), tried)
+    // habla y enseña la respuesta MIENTRAS el cerebro la escribe (solo conversación; las acciones van como siempre)
+    const canSpeak = !!(voice?.ready && voice.speak && !hushed.current)
+    const speaker = canSpeak ? new StreamSpeaker((e) => push({ role: 'assistant', content: e, error: true }), () => setMode('speaking')) : null
+    const offPartial = window.sion.onBrainPartial((t) => {
+      setMsgs([...history, { role: 'assistant', content: t, meta: 'escribiendo…' }])
+      if (!hushed.current) speaker?.push(t)
+    })
+    const r = await window.sion.chat(history.filter((m) => !m.error || !!m.meta).map(({ role, content }) => ({ role, content })), tried).finally(offPartial)
+    const streamed = !!speaker?.started && !hushed.current
+    if (speaker && (!r.ok || r.cmd?.handled)) speaker.close()
     if (r.ok) onBrain({ provider: r.provider, ok: true })
     else if (status) onBrain({ provider: status.active, ok: false })
     const brainName = r.ok ? `${status?.providers.find((p) => p.id === r.provider)?.name ?? r.provider} · ${(r.ms / 1000).toFixed(1)} s` : ''
@@ -1078,7 +1087,8 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       if (voice?.ready && voice.speak && !hushed.current) {
         said.text = r.text.replace(/\s+/g, ' ').slice(0, 600)
         setMode('speaking')
-        await speakText(r.text, (e) => push({ role: 'assistant', content: e, error: true }))
+        if (streamed && speaker) await speaker.end(r.text) // ya iba hablando: solo termina lo que falta
+        else await speakText(r.text, (e) => push({ role: 'assistant', content: e, error: true }))
       }
       setMode('idle')
       awaitAnswer(r.text)

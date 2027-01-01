@@ -64,6 +64,35 @@ export function fishSpeech(text: string, voiceId: string) {
   }
 }
 
+/**
+ * Mientras el cerebro escribe: qué trozos de `text` (desde el carácter `from`) ya se pueden leer en voz alta.
+ * Un trozo acaba en fin de frase (. ! ? seguido de espacio; «…» no corta). El PRIMERO también puede acabar en una coma
+ * si ya lleva 35 letras: así S.I.O.N. empieza a hablar antes de que la frase entera esté escrita.
+ * final = el texto ya está completo (lo que quede es el último trozo).
+ */
+export function readyPieces(text: string, from: number, final: boolean): { pieces: string[]; upto: number } {
+  const pieces: string[] = []
+  let upto = from
+  const re = /(?<![.…])[.!?](?=\s)|[,;:](?=\s)/g // «...» no corta: el último punto va detrás de otro
+  re.lastIndex = from
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) {
+    const end = m.index + 1
+    const piece = text.slice(upto, end).trim()
+    const comma = /[,;:]/.test(m[0])
+    if (comma && !(from === 0 && pieces.length === 0 && piece.length >= 35)) continue
+    if (piece.replace(/[^\p{L}\p{N}]/gu, '').length === 0) continue
+    pieces.push(piece)
+    upto = end
+  }
+  if (final) {
+    const rest = text.slice(upto).trim()
+    if (rest.replace(/[^\p{L}\p{N}]/gu, '')) pieces.push(rest)
+    upto = text.length
+  }
+  return { pieces, upto }
+}
+
 /** Bromas cortas al pasar a la voz siguiente porque la anterior se quedó sin saldo (decisión del usuario, 1-1-2027). */
 export const VOICE_SWITCH_QUIPS = [
   'Se me ha acabado la voz de lujo, señor; sigo con la de repuesto.',

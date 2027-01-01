@@ -117,6 +117,12 @@ const api = {
   removeKey: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:removeKey', id),
   setActive: (id: ProviderId): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id),
   chat: (history: Turn[], note?: string): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history, note),
+  /** el texto de la respuesta del cerebro según se va escribiendo (solo conversación, nunca ACCIONES) */
+  onBrainPartial: (fn: (text: string) => void): (() => void) => {
+    const h = (_e: unknown, t: string) => fn(t)
+    ipcRenderer.on('brain:partial', h)
+    return () => ipcRenderer.removeListener('brain:partial', h)
+  },
   voiceStatus: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:status'),
   prepareVoice: (): Promise<VoiceInfo> => ipcRenderer.invoke('voice:prepare'),
   tuneVoice: (v: { rate: number; pitch: number }): Promise<{ rate: number; pitch: number }> => ipcRenderer.invoke('voice:tune', v),
