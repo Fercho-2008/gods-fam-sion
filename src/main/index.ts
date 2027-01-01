@@ -154,6 +154,11 @@ app.whenReady().then(() => {
     encrypt: (t) => safeStorage.encryptString(t),
     decrypt: (b) => safeStorage.decryptString(b)
   })
+  // banco de pruebas del cerebro (docs/JARVIS.md, Fase A): solo con SION_BENCH=1 y datos aparte; no abre ventanas
+  if (process.env.SION_BENCH === '1' && process.env.GODSFAMSION_DATA_DIR) {
+    void import('./bench').then((b) => b.runBench((id) => secrets.get(id), process.env.SION_BENCH_OUT || join(dir, 'bench.json'))).finally(() => app.exit(0))
+    return
+  }
   settingsFile = join(dir, 'settings.json')
   settings = parseSettings(existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {})
   // modelos de NVIDIA que en la cuenta gratuita tardan más de 15 s: se pasa al que contesta en <1 s

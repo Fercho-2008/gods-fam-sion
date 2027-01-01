@@ -209,6 +209,29 @@ No se empieza una fase si la anterior no pasa.
   - «aprenda a usar los filtros de OBS» deja una habilidad que funciona 3 de 3 veces;
   - aprender algo nuevo no rompe nada de lo anterior (pruebas de todo en verde).
 
+## Resultados del banco de pruebas (Fase A, 1-1-2027)
+40 órdenes reales (`src/main/bench.ts`), clave de NVIDIA del usuario, cuenta gratuita. Cada celda: aciertos y tiempo mediano.
+
+| Modelo | Formato actual («ACCIONES:») | Herramientas del API |
+|---|---|---|
+| qwen/qwen4-35b-a3b | **39/40** · 3,8 s | **39/40** · 6,1 s |
+| nvidia/nemotron-3-ultra-550b-a55b (el de ahora) | 36/40 · 0,8 s | 36/40 · 1,2 s |
+| thinkingmachines/inkling-2-small | 36/40 · 2,3 s | sin probar |
+| nvidia/nemotron-3.5-lightning-30b-a3b | 34/40 · 0,8 s | 35/40 · 1,2 s |
+| nvidia/nemotron-3.5-super-vl-120b-a12b | 35/40 · 0,8 s | 31/40 · 1,2 s |
+| minimax-m3.1-flash, kimi-k3.1-pro, glm-5.3-flash, step-5-preview | 0: no contestan en 45 s | sin probar |
+
+**Los fallos por modelo:**
+- El único fallo de qwen4 («para la tarea» sin tarea) lo fallan todos. Es ambiguo y ya lo resuelve la vía rápida.
+- nemotron-3-ultra:
+  - confunde «el volumen del ordenador» con el del vídeo;
+  - dice la hora de memoria;
+  - responde la guía de GOD'S FAM hablando de OBS;
+  - con herramientas, pierde la segunda orden de «abre X **y** haz Y».
+- lightning: dice «lo he apuntado» sin guardarlo.
+
+**Conclusión: las herramientas del API no mejoran los aciertos y son más lentas.** Se sigue con el formato actual y su red de seguridad. La elección del modelo (qwen4, más acertado pero más lento, frente al actual) la decide el usuario.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.
