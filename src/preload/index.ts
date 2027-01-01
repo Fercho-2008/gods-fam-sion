@@ -146,8 +146,8 @@ const api = {
     ipcRenderer.on('task:due', h)
     return () => ipcRenderer.removeListener('task:due', h)
   },
-  onLater: (fn: (out: { ok: boolean; say: string; live?: boolean } | { confirm: { id: string; question: string; once?: boolean } }) => void): (() => void) => {
-    const h = (_e: unknown, o: { ok: boolean; say: string; live?: boolean } | { confirm: { id: string; question: string; once?: boolean } }) => fn(o)
+  onLater: (fn: (out: { ok: boolean; say: string; live?: boolean; meta?: string } | { confirm: { id: string; question: string; once?: boolean } }) => void): (() => void) => {
+    const h = (_e: unknown, o: { ok: boolean; say: string; live?: boolean; meta?: string } | { confirm: { id: string; question: string; once?: boolean } }) => fn(o)
     ipcRenderer.on('task:later', h)
     return () => ipcRenderer.removeListener('task:later', h)
   },
@@ -171,6 +171,8 @@ const api = {
   /** la conversación de hoy (Fase B: sobrevive a reiniciar) */
   loadConversation: (): Promise<{ role: 'user' | 'assistant'; content: string; meta?: string; error?: boolean; topic?: boolean }[] | null> => ipcRenderer.invoke('conv:load'),
   saveConversation: (msgs: Turn[]): Promise<boolean> => ipcRenderer.invoke('conv:save', msgs),
+  /** Fase D: cámaras, micrófonos y salidas de sonido conectados (solo los nombres; nunca se abre ninguno) */
+  reportDevices: (list: { kind: string; label: string }[]): void => ipcRenderer.send('env:devices', list),
   setActive: (id: ProviderId, temporary = false): Promise<BrainStatus> => ipcRenderer.invoke('brain:setActive', id, temporary),
   chat: (history: Turn[], note?: string): Promise<ChatReply> => ipcRenderer.invoke('brain:chat', history, note),
   /** el texto de la respuesta del cerebro según se va escribiendo (solo conversación, nunca ACCIONES) */

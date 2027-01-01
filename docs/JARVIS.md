@@ -295,6 +295,20 @@ Decisiones del usuario:
 
 **Banco tras la Fase C:** solo la IA, 39/40 y 0 promesas. «Para la tarea» lo cubre la red de seguridad.
 
+## Fase D hecha (1-1-2027)
+| Qué | Cómo | Estado |
+|---|---|---|
+| Vigilante de ventanas | `resources/win/SionWatch.cs`: programa aparte (se compila una vez con lo que trae Windows), mira las ventanas cada 2 s y solo avisa de lo que cambia: abierta, cerrada, no responde, vuelve a responder, informe de fallos de Windows | ✅ probado: una ventana mía que se cuelga adrede → «no responde» y «vuelve a responder» |
+| Procesador en reposo | el vigilante gastó **0 ms de procesador en 60 s** (16 MB de memoria). Los recursos del ordenador se leen de Node cada 10 s (gratis) | ✅ medido (aceptación: < 1 %) |
+| Cada dato con lo seguro que es | comprobado / visto / supuesto / sin comprobar (`src/shared/environment.ts`). Las lecturas de más de 1 min pasan solas a «sin comprobar». Regla al cerebro: «funciona» solo con [comprobado] | ✅ unitarias y prueba real |
+| Respuestas con datos | con «¿qué pasa en el ordenador?», «¿por qué X gasta tanto?»… se mide en ese momento la memoria y el procesador de cada programa (~1 s) | ✅ probado: «…salvo por la ventana de prueba que se ha colgado hace once segundos»; Chrome: «1,5 GB entre 19 procesos» |
+| «¿va bien GOD'S FAM?» | ya no se manda a GOD'S FAM como orden: lo contesta S.I.O.N. con su estado comprobado | ✅ probado |
+| Cámaras, micrófonos y salidas de sonido | la ventana avisa con «devicechange» (solo nombres; nunca abre ninguno). Con OBS abierto, una cámara que se desconecta es **urgente** y se dice en voz alta como suposición («si OBS la usaba…») | 🟡 unitarias y nombres leídos de verdad (Chicony, Realtek, VB-Cable). **Falta la prueba de desenchufar una cámara con OBS abierto: solo puede hacerla usted** |
+| OBS | mientras su ventana está abierta, S.I.O.N. escucha sus eventos (emisión, reconexión, grabación, escena, cierre) y cada 30 s mira los fotogramas perdidos | ❔ sin probar: su OBS tiene el WebSocket apagado. Si está apagado, lo de dentro de OBS queda «sin comprobar» y S.I.O.N. lo dice |
+| Avisos en voz alta | solo lo urgente (cámara fuera con OBS, fallo de Windows, GOD'S FAM u OBS sin responder, disco casi lleno, emisión reconectando, fotogramas perdidos), como mucho 1 por minuto y sin repetir en 10 min. Lo demás queda apuntado para el cerebro y para la Fase E | ✅ unitarias |
+
+**Banco tras la Fase D:** solo la IA, 39/40 y 0 promesas. Las tres búsquedas del boletín con otras palabras ahora cuentan como acierto. Queda «para la tarea», que cubre la red de seguridad.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

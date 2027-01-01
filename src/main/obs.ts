@@ -53,7 +53,12 @@ export interface ObsDeps {
   password(): string | null
   /** pruebas: cierre por inactividad más rápido */
   idleMs?: number
+  /** Fase D: los eventos de OBS (escena, emisión, grabación, salir) mientras se vigila */
+  onEvent?(type: string, data: Record<string, unknown>): void
 }
+
+/** General (1) + Escenas (4) + Salidas (64): pocos eventos, solo los que importan. */
+const WATCH_EVENTS = 1 | 4 | 64
 
 export class Obs {
   private ws: WebSocket | null = null
@@ -91,7 +96,28 @@ export class Obs {
 
   private touch(): void {
     if (this.idle) clearTimeout(this.idle)
+    if (this.watching) return // vigilando: la conexión sigue abierta mientras OBS lo esté
     this.idle = setTimeout(() => this.close(), this.d.idleMs ?? 120_000)
+  }
+
+  private watching = false
+  /**
+   * Fase D: escuchar a OBS mientras su ventana está abierta. Devuelve si ha conectado
+   * (false = sin WebSocket o sin contraseña: lo que pase en OBS queda «sin comprobar»).
+   */
+  async watch(on: boolean): Promise<boolean> {
+    this.watching = on
+    if (!on) {
+      this.touch()
+      return false
+    }
+    try {
+      await this.connect()
+      if (this.idle) clearTimeout(this.idle)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private connect(): Promise<void> {
@@ -130,7 +156,8 @@ export class Obs {
         }
         if (m.op === 0) {
           const auth = m.d.authentication as { challenge: string; salt: string } | undefined
-          const id: Record<string, unknown> = { rpcVersion: 1, eventSubscriptions: 0 } // sin eventos: solo órdenes
+          // sin vigilar: solo órdenes; vigilando (Fase D): los pocos eventos que importan
+          const id: Record<string, unknown> = { rpcVersion: 1, eventSubscriptions: this.d.onEvent ? WATCH_EVENTS : 0 }
           if (auth) {
             const pass = this.d.password()
             if (!pass) return fail(new ObsError('needPassword'))
@@ -141,6 +168,12 @@ export class Obs {
           done = true
           clearTimeout(timer)
           resolve()
+        } else if (m.op === 5) {
+          try {
+            this.d.onEvent?.(String(m.d.eventType ?? ''), (m.d.eventData as Record<string, unknown>) ?? {})
+          } catch {
+            /* un fallo al apuntar un evento no corta la conexión */
+          }
         } else if (m.op === 7) {
           const p = this.pending.get(String(m.d.requestId ?? ''))
           if (!p) return

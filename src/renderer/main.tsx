@@ -1010,7 +1010,12 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   }, [msgs, busy])
   // micrófonos conectados (sin pedir permiso ni abrir ninguno: solo se cuentan)
   useEffect(() => {
-    const count = () => void navigator.mediaDevices?.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'communications').length))
+    const count = () =>
+      void navigator.mediaDevices?.enumerateDevices().then((d) => {
+        setMics(d.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'communications').length)
+        // Fase D: el vigilante sabe qué se conecta y desconecta (solo nombres)
+        window.sion.reportDevices(d.map((x) => ({ kind: x.kind, label: x.label })))
+      })
     count()
     navigator.mediaDevices?.addEventListener('devicechange', count)
     return () => navigator.mediaDevices?.removeEventListener('devicechange', count)
@@ -1081,7 +1086,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
         return
       }
       if ('confirm' in o) push({ role: 'assistant', content: text, confirm: o.confirm.id, once: o.confirm.once, meta: 'tarea por detrás · en este PC' })
-      else push({ role: 'assistant', content: text, error: !o.ok, meta: 'tarea por detrás · en este PC' })
+      else push({ role: 'assistant', content: text, error: !o.ok, meta: o.meta ?? 'tarea por detrás · en este PC' })
       inbox.current.push(async () => {
         await sayRef.current(text)
         listenAfter()

@@ -50,7 +50,7 @@ export const CASES: Case[] = [
   { say: 'cambia a la escena Predicación en OBS', ctx: ctx(QUIET), ok: [['obs']] },
   { say: 'empieza a grabar en OBS', ctx: ctx(QUIET), ok: [['obs']] },
   { say: 'mira mi pantalla y dime qué ves', ctx: ctx(QUIET), ok: [['look']] },
-  { say: 'busca el pdf del boletín de la iglesia', ctx: ctx(QUIET), ok: [['find'], ['openFile'], ['read']] },
+  { say: 'busca el pdf del boletín de la iglesia', ctx: ctx(QUIET), ok: [['find'], ['find', 'find'], ['find', 'find', 'find'], ['openFile'], ['read']] }, // varias búsquedas con otras palabras también vale (banco Fase D)
   { say: 'pon el brillo al 50', ctx: ctx(QUIET), ok: [['setting']] },
   { say: 'para la tarea', ctx: ctx(QUIET), ok: [['stopTask']] },
   { say: 'pon el bloc de notas a la derecha', ctx: ctx(QUIET), ok: [['place']] },

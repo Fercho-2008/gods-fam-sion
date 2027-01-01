@@ -36,6 +36,8 @@ import { SecretStore } from './secrets'
 import { VERSION } from './version'
 import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
+import { PcWatch } from './watch'
+import { asksAboutPc, envPrompt, obsEvent, obsFrames, procsPrompt, type Device } from '@shared/environment'
 import { Pilot } from './pilot'
 import { Knowledge } from './knowledge'
 import { exploreFor, isGodsFam, learnGodsFamFromCode, learnGodsFamHelp, studyProgram } from './study'
@@ -398,7 +400,68 @@ app.whenReady().then(() => {
 
   const gf = new GodsFam()
   // ---- OBS: solo conecta cuando se le pide algo y cierra a los 2 min; la contraseña, cifrada aparte ----
-  const obs = new Obs({ config: () => settings.obs, password: () => secrets.get('obs') })
+  const obs = new Obs({
+    config: () => settings.obs,
+    password: () => secrets.get('obs'),
+    // Fase D: lo que pasa en OBS (emisión, grabación, escena) llega solo mientras está abierto
+    onEvent: (type, d) => {
+      const ev = obsEvent(type, d, Date.now())
+      if (ev) pcWatch.add(ev)
+    }
+  })
+  // ---- Fase D: vigilante del ordenador (ventanas, dispositivos, recursos, OBS), sin IA ni capturas ----
+  const pcWatch = new PcWatch({
+    dataDir: dir,
+    resources: resDir(),
+    ownPids: () => app.getAppMetrics().map((m) => m.pid),
+    announce: (ev) => win?.webContents.send('task:later', { ok: ev.level !== 'urgente', say: ev.text, meta: 'aviso del vigilante · en este PC' }),
+    logged: (ev) => {
+      if (ev.kind !== 'open' && ev.kind !== 'close') log?.add({ action: `env.${ev.kind}`, detail: ev.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: `[${ev.state}] ${ev.level}` })
+    },
+    obsWatch: (on) => obsWatch(on)
+  })
+  let obsTry: ReturnType<typeof setTimeout> | undefined
+  let obsStats: ReturnType<typeof setInterval> | undefined
+  let obsPrev: Record<string, number> | null = null
+  const obsWatch = (on: boolean) => {
+    clearTimeout(obsTry)
+    clearInterval(obsStats)
+    obsPrev = null
+    if (!on) return void obs.watch(false)
+    if (!settings.obs.enabled) {
+      pcWatch.add({ t: Date.now(), kind: 'obs-watch', text: 'OBS está abierto, pero la conexión con OBS está apagada en Ajustes: lo que pase dentro de OBS queda sin comprobar.', level: 'info', state: 'sin comprobar', app: 'obs64' })
+      return
+    }
+    let tries = 0
+    const attempt = async () => {
+      if (await obs.watch(true)) {
+        pcWatch.add({ t: Date.now(), kind: 'obs-watch', text: 'OBS está abierto y le escucho por su WebSocket.', level: 'info', state: 'comprobado', app: 'obs64' })
+        obsStats = setInterval(() => {
+          void obs
+            .request('GetStats')
+            .then((s) => {
+              const cur = Object.fromEntries(Object.entries(s).filter(([, v]) => typeof v === 'number')) as Record<string, number>
+              const ev = obsFrames(obsPrev, cur, Date.now())
+              obsPrev = cur
+              if (ev) pcWatch.add(ev)
+            })
+            .catch(() => {})
+        }, 30_000)
+        return
+      }
+      // OBS tarda unos segundos en encender su WebSocket tras abrirse
+      if (++tries < 6) obsTry = setTimeout(() => void attempt(), 10_000)
+      else pcWatch.add({ t: Date.now(), kind: 'obs-watch', text: 'OBS está abierto, pero no consigo hablar con él (su servidor WebSocket está apagado o falta la contraseña): lo que pase dentro de OBS queda sin comprobar.', level: 'info', state: 'sin comprobar', app: 'obs64' })
+    }
+    void attempt()
+  }
+  ipcMain.on('env:devices', (e, raw: unknown) => {
+    if (e.sender !== win?.webContents) return
+    const r = z.array(z.object({ kind: z.string(), label: z.string().max(200) })).max(100).safeParse(raw)
+    if (r.success) pcWatch.setDevices(r.data.filter((d): d is Device => d.kind === 'videoinput' || d.kind === 'audioinput' || d.kind === 'audiooutput'))
+  })
+  if (!process.env.SION_BENCH) pcWatch.start()
+  app.on('before-quit', () => pcWatch.stop())
   app.on('before-quit', () => obs.close())
   const obsInfo = () => ({ enabled: settings.obs.enabled, port: settings.obs.port, hasPassword: secrets.has('obs') })
   ipcMain.handle('obs:get', () => obsInfo())
@@ -480,7 +543,23 @@ app.whenReady().then(() => {
       return { ok: false, error: `No hay clave de ${PROVIDERS[id].name}. Póngala en Ajustes.`, suggest: alt }
     }
     // lo que pasa ahora en el PC (ventanas, sonido del navegador, GOD'S FAM): razona con datos, no adivina
-    const ctx = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
+    const ctx0 = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
+    // Fase D: lo que ha visto el vigilante y, si pregunta por el ordenador o lo que gasta algo, medido ahora
+    const saidNow = asked.filter((m) => m.role === 'user').at(-1)?.content ?? ''
+    const envParts = [envPrompt(pcWatch.snap, Date.now())]
+    if (asksAboutPc(saidNow)) {
+      const [rows, obsStat] = await Promise.all([
+        pcWatch.procs(),
+        /obs/i.test(saidNow) && obs.connected ? obs.request('GetStats').catch(() => null) : Promise.resolve(null)
+      ])
+      if (rows) envParts.push(procsPrompt(rows, saidNow, Date.now()))
+      else envParts.push('PROGRAMAS: no he podido medirlos ahora [sin comprobar].')
+      if (obsStat) {
+        const n = (k: string) => Math.round(Number(obsStat[k] ?? 0) * 10) / 10
+        envParts.push(`OBS DICE [comprobado]: memoria ${n('memoryUsage')} MB, procesador ${n('cpuUsage')} %, ${n('activeFps')} fotogramas/s, fotogramas perdidos al dibujar ${n('renderSkippedFrames')} de ${n('renderTotalFrames')}, al emitir/grabar ${n('outputSkippedFrames')} de ${n('outputTotalFrames')}.`)
+      } else if (/obs/i.test(saidNow) && pcWatch.isOpen(['obs64', 'obs32', 'obs'])) envParts.push('OBS: está abierto, pero no puedo preguntarle por dentro (WebSocket apagado o sin contraseña) [sin comprobar].')
+    }
+    const ctx = [ctx0, envParts.join('\n')].filter(Boolean).join('\n\n')
     // lo relevante de la memoria para lo que acaba de decir (y lo anterior), no los últimos 60 datos sin más (Fase C)
     const memPrompt = memoryPrompt(memory.memory, asked.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join(' '))
     const history: ChatMessage[] = [
