@@ -179,6 +179,20 @@ export function brainError(status: number, provider: string): string {
 }
 
 /** ¿La respuesta del cerebro dice que hace algo (o trae un bloque ACCIONES) aunque no haya acciones válidas? */
+/**
+ * ¿Lo único que «promete» es haberlo apuntado («Queda anotado», «Lo tendré en cuenta»)? Entonces no hace falta
+ * repetir ni tirar la respuesta: el programa lo guarda de verdad en la memoria (Fase C, prueba real del 1-1-2027).
+ */
+export function claimsKeptOnly(text: string, said = ''): boolean {
+  if (/ACCIONES:\s*\[\s*\{/.test(text)) return false
+  const t = text.replace(/ACCIONES:\s*\[\s*\]\s*/, '').replace(/^DECIR:\s*/m, '')
+  const kept = /(apuntad[oa]|anotad[oa]|guardad[oa]|memorizad[oa]|lo (recordaré|apunto|guardo|memorizo|anoto)|lo tendré (en cuenta|presente|en mente)|queda (apuntad[oa]|guardad[oa]|anotad[oa]|grabad[oa]))/i
+  if (!kept.test(t.slice(0, 200))) return false
+  // si además promete hacer otra cosa (abrir, poner…), no es solo apuntar
+  // (también «…y le abro DaVinci»: se mira cada trozo por separado)
+  const rest = t.replace(new RegExp(kept.source, 'gi'), '')
+  return !rest.split(/\s+y\s+|\s+e\s+|[;]/).some((p) => claimsAction(p.trim(), said))
+}
 export function claimsAction(text: string, said = ''): boolean {
   // «¿quién eres?», «¿qué puedes hacer?»: la respuesta enumera lo que sabe hacer («abro programas, pongo música…»); no promete
   if (said && /\b(quien eres|que eres|que puedes hacer|que sabes hacer|que haces|para que sirves|que cosas (puedes|sabes)|como funcionas)\b/.test(said.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')) && !/ACCIONES:\s*\[\s*\{/.test(text)) return false

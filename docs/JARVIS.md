@@ -282,6 +282,19 @@ Decisiones del usuario:
 
 **Banco tras la Fase B:** solo la IA, 39/40 y 0 promesas (igual que antes). El único fallo, «para la tarea», lo cubre la red de seguridad.
 
+## Fase C hecha (1-1-2027)
+| Qué | Cómo | Estado |
+|---|---|---|
+| Tipos de recuerdo | `FactSchema` con `kind` (personal, preferencia, proyecto, pendiente, decisión, fallo visto, cómo se hace, programa), `key` (de qué trata), `src` (usuario / conversación / corrección) y la fecha. Todo opcional: los datos de antes siguen valiendo | ✅ |
+| Corregir sustituye al viejo | la misma `key` borra el dato anterior y lo dice: «Corregido: antes tenía… ahora…» | ✅ probado: azul → verde, solo queda verde (marcado «corregido») |
+| Resumen al acabar la conversación | 8 min sin hablar, o al abrir otro día. La IA saca como mucho 5 cosas importantes, nunca contraseñas ni datos bancarios (`src/shared/summary.ts`). Queda marcado como «lo dedujo de una conversación» | ✅ probado: del aniversario con DaVinci y fecha límite guardó 1 proyecto; de lo de OBS, 1 pendiente |
+| Recordar lo relevante | a la IA le llegan los 40 datos más relacionados con lo último que dijo (`relevantFacts`), no los 60 últimos sin más | ✅ **aceptación**: «¿recuerdas lo que queríamos mejorar de OBS?" con la conversación borrada (como al día siguiente) → cámara 2 oscura y micro del púlpito |
+| «Queda anotado» sin guardarlo | se guarda de verdad (bien escrito y con su tipo), en vez de tirar la respuesta | ✅ unitarias; con la IA real esta vez no lo dijo |
+| Memoria en pantalla | cada dato con su tipo, la fecha y si se dedujo o se corrigió | ❔ sin revisar en pantalla |
+| Sincronizar entre PCs | ya existía (Cloudflare). **Ojo:** un PC con la 0.3.6 o anterior no conoce los campos nuevos y los quita al juntar. Hay que actualizar los dos PCs | 🟡 sin probar (las pruebas usan una copia sin la clave de Cloudflare, para no tocar su memoria real) |
+
+**Banco tras la Fase C:** solo la IA, 39/40 y 0 promesas. «Para la tarea» lo cubre la red de seguridad.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

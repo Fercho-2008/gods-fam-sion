@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { MemoryView } from '../../preload/index'
+import { KIND_NAMES } from '../../shared/memory'
 
 type Shortcut = MemoryView['shortcuts'][number]
 
@@ -29,7 +30,8 @@ export function MemoryPage({ view, onView, onRun, busy }: { view: MemoryView | n
       <section className="p intro">
         <h2>Memoria</h2>
         <p>
-          Lo que S.I.O.N. sabe de usted y sus atajos de voz. Solo recuerda lo que usted le pide: «Sion, acuérdate de que mi canción favorita es…», «olvida lo de…» o
+          Lo que S.I.O.N. sabe de usted y sus atajos de voz. Recuerda lo que usted le pide («Sion, acuérdate de que mi canción favorita es…», «olvida lo de…») y, al acabar
+          cada conversación, lo importante que salió en ella (lo marca como «lo dedujo de una conversación»; puede olvidarlo aquí). Si corrige un dato, el viejo se sustituye. También:
           «cuando diga “prepara el culto”, pon una instrumental, abre GOD&apos;S FAM…». Es la misma en este PC y en el de la iglesia.
         </p>
         <div className={`memsync ${st.ok ? 'ok' : 'warn'}`}>
@@ -60,7 +62,15 @@ export function MemoryPage({ view, onView, onRun, busy }: { view: MemoryView | n
         <ul className="memlist">
           {view?.facts.map((f) => (
             <li key={f.id}>
-              <span>{f.text}</span>
+              <span>
+                {f.text}
+                {(f.kind || f.src === 'conversacion' || f.src === 'correccion') && (
+                  <small className="dimc memkind">
+                    {' '}
+                    {[f.kind ? KIND_NAMES[f.kind] : '', f.src === 'conversacion' ? 'lo dedujo de una conversación' : f.src === 'correccion' ? 'corregido' : '', new Date(f.at).toLocaleDateString('es-ES')].filter(Boolean).join(' · ')}
+                  </small>
+                )}
+              </span>
               <button type="button" className="quiet" aria-label={`Olvidar «${f.text}»`} onClick={() => void window.sion.memoryRemoveFact(f.id).then(onView)}>
                 Olvidar
               </button>

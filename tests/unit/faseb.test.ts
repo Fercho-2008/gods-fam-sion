@@ -84,3 +84,47 @@ describe('Fase B: la misma personalidad, sin coletillas', () => {
     expect(tidyReply('¡Claro! Abro el bloc de notas.')).toBe('Abro el bloc de notas.')
   })
 })
+
+import { addFact, emptyMemory, liveFacts, memoryPrompt, relevantFacts } from '../../src/shared/memory'
+import { parseSummary, toSummarize } from '../../src/shared/summary'
+describe('Fase C: memoria por tipos', () => {
+  it('corregir un dato con la misma key sustituye al viejo (nunca dos versiones)', () => {
+    let m = addFact(emptyMemory(), 'su canción favorita es Tu Hijo Soy', 1, { kind: 'preferencia', key: 'canción favorita', src: 'usuario' })
+    m = addFact(m, 'su canción favorita es Océanos', 2, { kind: 'preferencia', key: 'Canción favorita', src: 'usuario' })
+    expect(liveFacts(m).map((f) => f.text)).toEqual(['su canción favorita es Océanos'])
+    expect(liveFacts(m)[0].src).toBe('correccion')
+  })
+  it('los datos viejos (sin tipo) siguen valiendo', () => {
+    const m = addFact(emptyMemory(), 'vive en Madrid', 1)
+    expect(memoryPrompt(m)).toMatch(/vive en Madrid/)
+  })
+  it('recupera lo relevante para la pregunta aunque haya muchos datos', () => {
+    let m = emptyMemory()
+    for (let i = 0; i < 60; i++) m = addFact(m, `dato de relleno número ${i} sobre cosas varias`, i + 1)
+    m = addFact(m, 'quiere mejorar la escena de OBS para el culto del domingo', 100, { kind: 'proyecto', key: 'mejorar OBS' })
+    for (let i = 0; i < 20; i++) m = addFact(m, `otro dato ${i} más reciente`, 200 + i)
+    expect(relevantFacts(m, '¿recuerdas lo que queríamos mejorar de OBS?', 10).some((f) => /OBS/.test(f.text))).toBe(true)
+  })
+})
+describe('Fase C: resumen al acabar la conversación', () => {
+  it('solo lo válido, nunca contraseñas, como mucho 5', () => {
+    const r = parseSummary('[{"type":"proyecto","key":"excursión Segovia","text":"organiza una excursión de la iglesia a Segovia"},{"type":"personal","key":"clave","text":"su contraseña es 1234"},{"type":"raro","key":"x","text":"xxx"}]')
+    expect(r.map((x) => x.text)).toEqual(['organiza una excursión de la iglesia a Segovia'])
+    expect(parseSummary('no hay nada')).toEqual([])
+  })
+  it('resume solo lo que falta desde la última vez', () => {
+    const msgs = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }]
+    expect(toSummarize(msgs, 'b').map((m) => m.content)).toEqual(['c'])
+    expect(toSummarize(msgs, null)).toHaveLength(3)
+  })
+})
+
+import { claimsKeptOnly } from '../../src/shared/brains'
+describe('Fase C: «Queda anotado» sin guardarlo se guarda de verdad', () => {
+  it('solo cuando lo único que promete es apuntarlo', () => {
+    expect(claimsKeptOnly('Entendido, señor. Queda anotado: vídeo para el aniversario del 14 de febrero, sin tocar nada.')).toBe(true)
+    expect(claimsKeptOnly('Queda anotado y le abro DaVinci Resolve.')).toBe(false)
+    expect(claimsKeptOnly('ACCIONES: [{"kind":"remember","text":"x"}]')).toBe(false)
+    expect(claimsKeptOnly('Son las siete, señor.')).toBe(false)
+  })
+})

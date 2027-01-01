@@ -25,7 +25,8 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { restore as restoreConv, toSaved } from '@shared/conversation'
 import { oneSir, stripOpener, tidyReply } from '@shared/persona'
-import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimSentences, claimsAction, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
+import { SUMMARY_IDLE_MS, SUMMARY_MIN_USER, SUMMARY_SYSTEM, parseSummary, summaryRequest, toSummarize } from '@shared/summary'
+import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimSentences, claimsAction, claimsKeptOnly, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
 import { chat, checkKey, complete, vision, VISION_MODELS, type Quota } from './brain'
@@ -166,7 +167,11 @@ app.whenReady().then(() => {
   ipcMain.handle('conv:load', () => {
     try {
       if (!existsSync(convFile) || !safeStorage.isEncryptionAvailable()) return null
-      return restoreConv(JSON.parse(safeStorage.decryptString(readFileSync(convFile))))
+      const raw = JSON.parse(safeStorage.decryptString(readFileSync(convFile)))
+      const today = restoreConv(raw)
+      // la de otro día ya no sigue: antes de dejarla, se resume lo importante (Fase C)
+      if (!today && Array.isArray(raw?.msgs)) setTimeout(() => void summarizeNow(raw.msgs).catch(() => {}), 8000)
+      return today
     } catch {
       return null
     }
@@ -175,8 +180,12 @@ app.whenReady().then(() => {
     if (!safeStorage.isEncryptionAvailable()) return false
     const msgs = z.array(z.object({ role: z.string(), content: z.string(), meta: z.string().optional(), error: z.boolean().optional(), confirm: z.string().optional(), topic: z.boolean().optional() }).passthrough()).max(2000).parse(raw)
     writeFileSync(convFile, safeStorage.encryptString(JSON.stringify(toSaved(msgs))))
+    summarizeLater(msgs)
     return true
   })
+  // resumen al acabar la conversación (8 min sin hablar): se conecta más abajo, cuando ya hay cerebro
+  let summarizeNow: (msgs: { role: string; content: string; error?: boolean }[]) => Promise<void> = async () => {}
+  let summarizeLater: (msgs: { role: string; content: string; error?: boolean }[]) => void = () => {}
   ipcMain.handle('pc:sound', async () => {
     const r = await Promise.race([setAppVolume(['chrome', 'msedge', 'brave', 'firefox', 'opera'], 'get').catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 1200))])
     return r ? !!r.found : true // sin saber, se filtra (mejor ignorar un vídeo que obedecerlo)
@@ -472,9 +481,11 @@ app.whenReady().then(() => {
     }
     // lo que pasa ahora en el PC (ventanas, sonido del navegador, GOD'S FAM): razona con datos, no adivina
     const ctx = await pcContext({ ownPids: () => app.getAppMetrics().map((m) => m.pid), gf })
+    // lo relevante de la memoria para lo que acaba de decir (y lo anterior), no los últimos 60 datos sin más (Fase C)
+    const memPrompt = memoryPrompt(memory.memory, asked.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join(' '))
     const history: ChatMessage[] = [
       ...(ctx ? [{ role: 'system' as const, content: ctx }] : []),
-      ...(memoryPrompt(memory.memory) ? [{ role: 'system' as const, content: memoryPrompt(memory.memory) }] : []),
+      ...(memPrompt ? [{ role: 'system' as const, content: memPrompt }] : []),
       ...asked,
       ...(teaching ? [{ role: 'user' as const, content: TEACH_NOTE }] : []),
       ...(note ? [{ role: 'user' as const, content: `(Aviso del programa, no del usuario) Lo intenté sin IA y salió esto: «${note}». Razona qué quería de verdad el usuario con el estado del ordenador y hazlo con el catálogo, o explica claro qué pasa.` }] : [])
@@ -546,6 +557,20 @@ app.whenReady().then(() => {
         plan = { actions: local, say: learning ? '' : r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() }
         log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'sin ACCIONES: lo hago con la vía rápida (' + local.map((c) => c.kind).join(', ') + ')' })
       }
+    }
+    // «Queda anotado» sin guardar nada: se guarda de verdad lo que contó (no se tira la respuesta ni se pregunta otra vez)
+    let keptSay = ''
+    if (!plan && !teaching && userSaid && claimsAction(r.text, userSaid) && claimsKeptOnly(r.text, userSaid)) {
+      // lo que hay que guardar, bien escrito y con su tipo (como el resumen de la conversación); si no sale, lo que dijo tal cual
+      const known = liveFacts(memory.memory).slice(-80).map((f) => `- ${f.text}${f.key ? ` [key: ${f.key}]` : ''}`)
+      const rep = await think(SUMMARY_SYSTEM, summaryRequest([{ role: 'user', content: userSaid }], known)).catch(() => null)
+      const items = rep ? parseSummary(rep) : []
+      const acts = items.length
+        ? items.map((it) => ({ kind: 'remember' as const, text: it.text, type: it.kind, key: it.key }))
+        : [{ kind: 'remember' as const, text: userSaid.replace(/\s+/g, ' ').trim().slice(0, 300) }]
+      plan = { actions: acts, say: '' }
+      keptSay = tidyReply(r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim())
+      log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'dijo que lo apuntaba sin hacerlo: lo guardo yo en la memoria' })
     }
     if (!plan && claimsAction(r.text, userSaid)) {
       log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'respuesta sin acciones válidas: se repite' })
@@ -624,7 +649,7 @@ app.whenReady().then(() => {
           r = { ...r, ms: r.ms + retry.ms }
         }
       }
-      if (cmd.handled && 'say' in cmd) cmd = { ...cmd, say: tidyReply(cmd.say) }
+      if (cmd.handled && 'say' in cmd) cmd = { ...cmd, say: keptSay && cmd.ok ? keptSay : tidyReply(cmd.say) }
       return { ...r, text: tidyReply(plan.say), provider: id, cmd }
     } catch (e) {
       return { ...r, text: 'No he podido hacerlo: ' + (e instanceof Error ? e.message : String(e)).slice(0, 200), provider: id }
@@ -953,6 +978,43 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
       const r = await complete(id, key, model, system, user)
       if (r.quota) quotas[id] = r.quota
       return r.ok ? r.text : null
+  }
+  // ---- resumen automático de cada conversación (Fase C: «lo importante, él decide») ----
+  const summFile = join(dir, 'resumen.json')
+  const summMarker = (): string | null => {
+    try {
+      return z.object({ last: z.string() }).parse(JSON.parse(readFileSync(summFile, 'utf8'))).last
+    } catch {
+      return null
+    }
+  }
+  let summTimer: ReturnType<typeof setTimeout> | undefined
+  let summRunning = false
+  summarizeNow = async (msgs) => {
+    if (summRunning) return
+    const part = toSummarize(msgs, summMarker())
+    if (part.filter((m) => m.role === 'user').length < SUMMARY_MIN_USER) return
+    summRunning = true
+    try {
+      const known = liveFacts(memory.memory).slice(-80).map((f) => `- ${f.text}${f.key ? ` [key: ${f.key}]` : ''}`)
+      const reply = await think(SUMMARY_SYSTEM, summaryRequest(part, known))
+      if (reply === null) {
+        // sin cerebro ahora: se intentará la próxima vez (queda apuntado para poder verlo)
+        log?.add({ action: 'memory.summary', detail: `${part.length} mensajes`, verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'el cerebro no contestó; lo intento en la próxima conversación' })
+        return
+      }
+      const items = parseSummary(reply)
+      for (const it of items) memory.update((m) => addFact(m, it.text, Date.now(), { kind: it.kind, key: it.key, src: 'conversacion' }))
+      writeFileSync(summFile, JSON.stringify({ last: part.at(-1)!.content, at: Date.now() }))
+      log?.add({ action: 'memory.summary', detail: (items.map((i) => `[${i.kind}] ${i.text}`).join(' | ') || '(nada importante)').slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: `${items.length} recuerdo(s) de la conversación` })
+    } finally {
+      summRunning = false
+    }
+  }
+  const idleMs = Number(process.env.SION_SUMMARY_MS) || SUMMARY_IDLE_MS // las pruebas lo acortan
+  summarizeLater = (msgs) => {
+    clearTimeout(summTimer)
+    summTimer = setTimeout(() => void summarizeNow(msgs).catch(() => {}), idleMs)
   }
   // lo que sabe de cada programa (modo estudio): dentro de los datos, así se copia y sincroniza con la memoria
   const knowledge = new Knowledge(join(dir, 'programas'))

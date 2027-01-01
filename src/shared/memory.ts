@@ -9,7 +9,23 @@ import { z } from 'zod'
  * también lo borre: al juntar dos copias gana siempre el cambio más reciente de cada elemento.
  */
 const Id = z.string().min(1).max(80)
-export const FactSchema = z.object({ id: Id, text: z.string().max(300), at: z.number(), del: z.boolean().optional() })
+/**
+ * Tipos de recuerdo (docs/JARVIS.md, Fase C). Todos opcionales: los datos de antes siguen valiendo y se sincronizan igual.
+ * key = de qué trata en pocas palabras («canción favorita»): un dato nuevo con la misma key SUSTITUYE al viejo
+ * (corregir no deja dos versiones). src = de dónde sale: lo dijo él, lo sacó S.I.O.N. de una conversación o es una corrección.
+ */
+export const FACT_KINDS = ['personal', 'preferencia', 'proyecto', 'pendiente', 'decision', 'error', 'procedimiento', 'programa'] as const
+export type FactKind = (typeof FACT_KINDS)[number]
+export const KIND_NAMES: Record<FactKind, string> = { personal: 'Personal', preferencia: 'Preferencia', proyecto: 'Proyecto', pendiente: 'Pendiente', decision: 'Decisión', error: 'Fallo visto', procedimiento: 'Cómo se hace', programa: 'Programa' }
+export const FactSchema = z.object({
+  id: Id,
+  text: z.string().max(300),
+  at: z.number(),
+  del: z.boolean().optional(),
+  kind: z.enum(FACT_KINDS).optional(),
+  key: z.string().max(60).optional(),
+  src: z.enum(['usuario', 'conversacion', 'correccion']).optional()
+})
 export const ShortcutSchema = z.object({
   id: Id,
   phrase: z.string().max(60),
@@ -72,12 +88,43 @@ export function mergeMemory(a: Memory, b: Memory): Memory {
 /** ¿Las dos copias dicen lo mismo? (para no subir si no ha cambiado nada) */
 export const sameMemory = (a: Memory, b: Memory) => JSON.stringify(mergeMemory(a, emptyMemory())) === JSON.stringify(mergeMemory(b, emptyMemory()))
 
-export function addFact(m: Memory, text: string, now: number): Memory {
+export interface FactOpts {
+  kind?: FactKind
+  key?: string
+  src?: 'usuario' | 'conversacion' | 'correccion'
+}
+/** Los datos vivos que un dato nuevo con esta key sustituye. */
+export function replacedBy(m: Memory, key?: string): Fact[] {
+  const k = key ? plainPhrase(key) : ''
+  return k ? liveFacts(m).filter((f) => f.key && plainPhrase(f.key) === k) : []
+}
+export function addFact(m: Memory, text: string, now: number, o: FactOpts = {}): Memory {
   const t = text.trim().replace(/\s+/g, ' ').slice(0, 300)
   if (!t) return m
   // lo mismo dicho otra vez no se repite
   if (liveFacts(m).some((f) => plainPhrase(f.text) === plainPhrase(t))) return m
-  return { ...m, facts: [...m.facts, { id: newFactId(now), text: t, at: now }] }
+  const old = replacedBy(m, o.key)
+  let out = m
+  for (const f of old) out = removeFact(out, f.id, now) // corregir: el dato viejo se va, nunca quedan dos versiones
+  const key = o.key?.trim().replace(/\s+/g, ' ').slice(0, 60)
+  const src = old.length ? 'correccion' : o.src
+  return { ...out, facts: [...out.facts, { id: newFactId(now), text: t, at: now, ...(o.kind ? { kind: o.kind } : {}), ...(key ? { key } : {}), ...(src ? { src } : {}) }] }
+}
+
+/**
+ * Lo relevante para lo que acaba de decir (Fase C): los datos que comparten palabras con la pregunta van primero;
+ * lo personal y las preferencias, después (son pocos y cambian cómo se le habla). Como mucho `max`.
+ */
+export function relevantFacts(m: Memory, query: string, max = 40): Fact[] {
+  const all = liveFacts(m)
+  if (all.length <= max) return all
+  const q = [...new Set(plainPhrase(query).split(' ').filter((w) => w.length > 3 && !STOP.has(w)))]
+  const score = (f: Fact) => {
+    const words = plainPhrase(f.text + ' ' + (f.key ?? '')).split(' ')
+    const hits = words.filter((w) => q.some((x) => w === x || (x.length > 4 && w.startsWith(x.slice(0, 5))))).length
+    return hits * 10 + (f.kind === 'personal' || f.kind === 'preferencia' ? 5 : 0) + f.at / 1e13
+  }
+  return [...all].sort((a, b) => score(b) - score(a)).slice(0, max).sort((a, b) => a.at - b.at)
 }
 export const removeFact = (m: Memory, id: string, now: number): Memory => ({
   ...m,
@@ -152,13 +199,13 @@ export function shortcutRequest(s: Shortcut): string {
 }
 
 /** Lo que sabe del usuario, para el cerebro (solo lo que él le pidió recordar). */
-export function memoryPrompt(m: Memory): string {
-  const f = liveFacts(m).slice(-60)
+export function memoryPrompt(m: Memory, query = ''): string {
+  const f = relevantFacts(m, query, 40)
   const s = liveShortcuts(m).slice(-30)
   if (!f.length && !s.length) return ''
   return [
-    'MEMORIA (lo que el usuario te pidió recordar; úsalo cuando venga a cuento, p. ej. «pon mi canción favorita» → la que diga aquí):',
-    ...f.map((x) => '- ' + x.text),
+    'MEMORIA (lo que sabes del usuario; úsalo cuando venga a cuento, p. ej. «pon mi canción favorita» → la que diga aquí). Entre corchetes, el tipo y de qué trata (key), y la fecha en que se apuntó. Si el usuario corrige un dato, guarda el nuevo con la MISMA key: el viejo se sustituye. Lo «deducido de una conversación» no lo dijo él así: no lo des por seguro.',
+    ...f.map((x) => `- ${x.text}${x.kind || x.key ? ` [${[x.kind, x.key].filter(Boolean).join(' · ')}]` : ''} (${new Date(x.at).toLocaleDateString('es-ES')}${x.src === 'conversacion' ? ', deducido de una conversación' : ''})`),
     ...(s.length
       ? [
           'Sus atajos de voz (si dice la frase, el programa ya hace los pasos; para cambiarlos usa shortcut con la misma frase):',

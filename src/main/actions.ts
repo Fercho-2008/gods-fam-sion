@@ -13,7 +13,7 @@ import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile }
 import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
-import { addFact, forgetFacts, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
+import { addFact, forgetFacts, replacedBy, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
 import { listWindows, watchShow, ytEnsure, ytPauseAll } from './apps'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
@@ -296,7 +296,10 @@ export function makeActions(d: ActionDeps) {
         return web(cmd, guarded)
       case 'remember':
         return guarded('memory.remember', cmd.text, '', async () => {
-          d.memory.update((m) => addFact(m, cmd.text, Date.now()))
+          const old = replacedBy(d.memory.memory, cmd.key).map((f) => f.text)
+          d.memory.update((m) => addFact(m, cmd.text, Date.now(), { kind: cmd.type, key: cmd.key, src: 'usuario' }))
+          // corregir: se dice qué cambia (nunca quedan dos versiones)
+          if (old.length && !old.includes(cmd.text)) return { ok: true, say: `Corregido: antes tenía «${old.join('», «')}»; ahora, «${cmd.text}».${where(d.memory)}` }
           return { ok: true, say: `Apuntado, señor: «${cmd.text}».${where(d.memory)}` }
         })
       case 'forget':
