@@ -36,6 +36,21 @@ Probado de verdad en el PC del usuario con un vigilante de la ventana de delante
 Ideas tomadas (sin copiar código): escribir por detrás y comprobarlo después — Freefall (MIT,
 github.com/walidboulanouar/freefall); pilotar por nombres de botones — OpenUltron (Apache 2.0).
 
+## Modo estudio y modo guía (1-1-2027)
+S.I.O.N. aprende los programas solo y lo guarda en `programas/<proceso>.json` (dentro de sus datos). Código:
+`src/main/knowledge.ts` (memoria de cada programa) y `src/main/study.ts` (estudiar, aprender de GitHub).
+
+| Qué | Estado |
+|---|---|
+| «Estudia X»: mira sus pestañas y menús por dentro sin pulsar botones y guarda un resumen | ✅ Bloc de notas |
+| GOD'S FAM: lee su ayuda de GitHub (25 explicaciones) | ✅ |
+| GOD'S FAM: lo que la ayuda no cuenta (Kairós) lo aprende leyendo el código de esa pantalla en GitHub | ✅ (pasos sacados de los textos reales de la pantalla; falta probarlos con GOD'S FAM abierto) |
+| «¿Cómo se hace X en Y?» / «guíame…»: le dice el paso 1 y mira la pantalla para darle el siguiente | 🟡 la respuesta ✅; seguir sus pasos mirando la pantalla, sin probar con GOD'S FAM abierto |
+| Reutiliza lo aprendido aunque se diga de otra forma o con otros valores (la IA elige entre lo que ya sabe) | ✅ |
+| Nunca enseña una guía inventada por la IA: solo la aprendida (ayuda, código, probándolo o Internet) | ✅ |
+| Cuando el piloto consigue algo, guarda los pasos como «probado» y la próxima vez lo usa | 🟡 |
+| Que lo aprendido pase al otro PC | ⏳ (se guarda en este PC; falta sincronizarlo) |
+
 ## Cualquier programa, por dentro (el «piloto», 31-12-2026)
 Para lo que no tiene una acción propia, S.I.O.N. maneja el programa **por dentro** con UI Automation de Windows:
 lee sus botones, menús, casillas y cuadros, y los pulsa sin mover el ratón ni quitarle la ventana en la que trabaja.

@@ -34,6 +34,8 @@ import { VERSION } from './version'
 import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
 import { Pilot } from './pilot'
+import { Knowledge } from './knowledge'
+import { isGodsFam, learnGodsFamFromCode, learnGodsFamHelp, studyProgram } from './study'
 import { Obs } from './obs'
 import { normPhone, sendWhatsApp, type WaContact } from './whatsapp'
 import { Gmail } from './gmail'
@@ -469,12 +471,15 @@ app.whenReady().then(() => {
     // la vía rápida (abrir, cerrar, pausar, volumen…), se hace ya con eso, sin volver a preguntar a la IA
     // No depende de cómo lo diga la IA («Vídeo pausado», «GOD'S FAM cerrado»…): si la frase del usuario es una ORDEN clara
     // (abrir, cerrar, colocar, volumen, vídeo, web, GOD'S FAM) y la IA no ha escrito la acción, se hace igual.
-    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask'])
+    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask', 'study', 'guide'])
     if (!plan && !teaching) {
       const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
       const local = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
       if (local && local.length && (claimsAction(r.text) || local.every((c) => ORDERS.has(c.kind))) && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
-        plan = { actions: local, say: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() }
+        // estudiar o guiar: lo que diga la IA de memoria NO se enseña (1-1-2027: inventó botones de Kairós que no existen);
+        // habla solo la guía de verdad (aprendida de la ayuda, del código o probándolo)
+        const learning = local.some((c) => c.kind === 'guide' || c.kind === 'study')
+        plan = { actions: local, say: learning ? '' : r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() }
         log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'sin ACCIONES: lo hago con la vía rápida (' + local.map((c) => c.kind).join(', ') + ')' })
       }
     }
@@ -507,7 +512,7 @@ app.whenReady().then(() => {
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
-      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'remember', 'forget', 'shortcut', 'ui', 'obs'].includes(a.kind))
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'remember', 'forget', 'shortcut', 'ui', 'obs', 'study', 'guide'].includes(a.kind))
       const intro = results ? '' : p.say
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
@@ -870,17 +875,106 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
       if (r.quota) quotas[id] = r.quota
       return r.ok ? r.text : null
   }
+  // lo que sabe de cada programa (modo estudio): dentro de los datos, así se copia y sincroniza con la memoria
+  const knowledge = new Knowledge(join(dir, 'programas'))
+  // cómo se hace algo según Internet: resúmenes + el primer resultado (lo usan el piloto y el modo guía)
+  const pilotHowTo = async (q: string) => {
+    const hits = await search(q)
+    const first = hits[0] ? await readPage(hits[0].url, fetch, 1200).catch(() => '') : ''
+    return [...hits.slice(0, 4).map((h) => `- ${h.title}: ${h.snippet}`), first ? `Primer resultado: ${first}` : ''].join('\n')
+  }
   const pilot = new Pilot({
     think,
     // cuando se atasca: qué dice Internet de cómo se hace (resúmenes + el primer resultado)
-    howTo: async (q) => {
-      const hits = await search(q)
-      const first = hits[0] ? await readPage(hits[0].url, fetch, 1200).catch(() => '') : ''
-      return [...hits.slice(0, 4).map((h) => `- ${h.title}: ${h.snippet}`), first ? `Primer resultado: ${first}` : ''].join('\n')
-    },
+    howTo: (q) => pilotHowTo(q),
     recipesFile: join(dir, 'recetas.json'),
+    know: (proc, goal) => knowledge.context(proc, goal),
+    learned: (proc, app, goal, steps) => knowledge.addHowTo(proc, app, goal, steps, 'probado'),
     log: (detail, ok, message) => (process.env.SION_PILOT_DEBUG && console.log('[piloto]', detail, ok, message), log?.add({ action: 'ui.control', detail: detail.slice(0, 200), verdict: 'allow', approvedBy: 'auto', result: ok ? 'ok' : 'error', message: message.slice(0, 1500) }))
   })
+  // ---- modo estudio y modo guía (src/main/study.ts): aprender programas solo, guardarlo y guiar paso a paso ----
+  const fetchText = async (url: string) => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'SION-asistente' } })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return (await r.text()).slice(0, 400_000)
+  }
+  const studyDeps = { knowledge, think, fetchText }
+  const stepsJson = (reply: string | null): string[] => {
+    const m = reply?.match(/\{[\s\S]*\}/)
+    try {
+      const s = m ? (JSON.parse(m[0]) as { steps?: unknown }).steps : null
+      return Array.isArray(s) ? s.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 10) : []
+    } catch {
+      return []
+    }
+  }
+  /** Que sepa cómo se hace (de lo aprendido); si no lo sabe, lo aprende: GOD'S FAM (ayuda y código en GitHub) o Internet. */
+  const ensureHowTo = async (proc: string, app: string, goal: string): Promise<{ steps: string[]; source: string } | null> => {
+    const best = () => {
+      const h = knowledge.relevant(proc, goal, 1)[0]
+      return h ? { steps: h.steps, source: h.source === 'probado' ? 'lo que aprendí haciéndolo' : h.source === 'manual' ? `lo que aprendí de ${app}` : 'lo que encontré en Internet' } : null
+    }
+    let b = best()
+    if (b) return b
+    // lo mismo con otras palabras u otros valores («el vídeo de bienvenida dentro de 5 minutos» = «programar un vídeo
+    // con Kairós»): la IA elige entre lo que ya sabe (una petición corta) antes de volver a aprenderlo de cero
+    const known = knowledge.get(proc)?.howtos ?? []
+    if (known.length) {
+      const list = known.slice(0, 80).map((h, i) => `${i + 1}. ${h.goal}`).join('\n')
+      const reply = await think(
+        'Eres S.I.O.N. Te paso un OBJETIVO y las TAREAS que ya sabes hacer en un programa. Si una de ellas se hace de la MISMA forma (aunque cambien los valores: qué vídeo, cuántos minutos, qué texto), responde SOLO su número. Si ninguna sirve de verdad, responde 0. Sin explicaciones.',
+        `PROGRAMA: ${app}\nOBJETIVO: ${goal}\nTAREAS:\n${list}`
+      ).catch(() => null)
+      const n = Number(reply?.match(/\d+/)?.[0] ?? 0)
+      const h = n >= 1 && n <= known.length ? known[n - 1] : null
+      if (h) return { steps: h.steps, source: h.source === 'probado' ? 'lo que aprendí haciéndolo' : h.source === 'manual' ? `lo que aprendí de ${app} (como «${h.goal}»)` : 'lo que encontré en Internet' }
+    }
+    if (isGodsFam(app)) {
+      if (!knowledge.get(proc)?.sources.includes('ayuda de GitHub')) await learnGodsFamHelp(studyDeps, proc, app).catch(() => 0)
+      b = best()
+      if (b) return b
+      const code = await learnGodsFamFromCode(studyDeps, proc, app, goal).catch(() => null)
+      if (code) return { steps: code, source: `el código de ${app} en GitHub` }
+    }
+    // cualquier otro programa (o GOD'S FAM si el código no lo aclara): Internet + lo que ya sabe del programa
+    const found = await pilotHowTo(`cómo ${goal} en ${app} paso a paso`).catch(() => '')
+    if (!found) return null
+    const steps = stepsJson(
+      await think(
+        'Eres S.I.O.N. Con lo que dice Internet y lo que ya sabes del programa, escribe los pasos para que una persona consiga el OBJETIVO. Responde SOLO con JSON: {"steps":["Pulse «…»", "…"]} (máx. 8 pasos, nombres de botones tal cual) o {"steps":[]} si no queda claro. No inventes.',
+        [`PROGRAMA: ${app}`, `OBJETIVO: ${goal}`, `LO QUE YA SABES:\n${knowledge.context(proc, goal) || '(nada)'}`, `LO QUE DICE INTERNET:\n${found.slice(0, 2500)}`].join('\n\n')
+      )
+    )
+    if (!steps.length) return null
+    knowledge.addHowTo(proc, app, goal, steps, 'internet')
+    return { steps, source: 'lo que encontré en Internet' }
+  }
+  const learn = {
+    study: (h: number, app: string, proc: string, stop: () => boolean) => studyProgram({ ...studyDeps, stop }, h, app, proc),
+    stepsFor: ensureHowTo,
+    judge: async (app: string, step: string, next: string | undefined, els: string) => {
+      const reply = await think(
+        'Eres S.I.O.N. guiando a una persona en un programa. Te paso el PASO que debía hacer y los ELEMENTOS que se ven AHORA en el programa (número|tipo|nombre|valor|estado…). ' +
+          'Decide si ya lo ha hecho (por ejemplo: se ha abierto la pantalla o el cuadro de ese paso, el valor está escrito, la casilla marcada). ' +
+          'Responde SOLO JSON: {"done":true} o {"done":false,"hint":"frase MUY corta para ayudarle, tratándole de usted, o vacía si aún no ha hecho nada"}. ' +
+          'Si ha pulsado algo equivocado, díselo con amabilidad en hint. No inventes.',
+        [`PROGRAMA: ${app}`, `PASO: ${step}`, next ? `SIGUIENTE PASO (por si ya lo ha adelantado): ${next}` : '', `ELEMENTOS AHORA:\n${els}`].filter(Boolean).join('\n\n')
+      )
+      const m = reply?.match(/\{[\s\S]*\}/)
+      try {
+        const j = m ? (JSON.parse(m[0]) as { done?: unknown; hint?: unknown }) : {}
+        return { done: j.done === true, hint: typeof j.hint === 'string' && j.hint.trim() ? j.hint.trim().slice(0, 200) : undefined }
+      } catch {
+        return { done: false }
+      }
+    },
+    prepare: async (proc: string, app: string, goal: string) => {
+      if (knowledge.relevant(proc, goal, 1).length) return
+      // GOD'S FAM: su ayuda y su código están en GitHub; lo lee antes de que el piloto empiece (no gasta si ya lo sabe)
+      if (isGodsFam(app)) await ensureHowTo(proc, app, goal)
+    }
+  }
+  ipcMain.handle('knowledge:list', () => knowledge.list().map((k) => ({ app: k.app, proc: k.proc, updatedAt: k.updatedAt, howtos: k.howtos.length, screens: k.screens.length, sources: k.sources })))
   ipcMain.handle('recipes:list', () => pilot.list())
   ipcMain.handle('recipes:remove', (_e, k: unknown) => {
     pilot.remove(z.string().max(600).parse(k))
@@ -955,6 +1049,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     joke,
     mail,
     pilot,
+    learn,
     // lo que el piloto termina por detrás llega a la conversación (y se dice en voz alta)
     later: (out) => win?.webContents.send('task:later', out),
     obs,

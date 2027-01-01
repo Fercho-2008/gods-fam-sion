@@ -64,6 +64,23 @@ export interface PilotDeps {
   howTo: (query: string) => Promise<string>
   recipesFile: string
   log: (detail: string, ok: boolean, message: string) => void
+  /** lo que ya sabe de este programa (modo estudio, src/main/knowledge.ts) */
+  know?: (proc: string, goal: string) => string
+  /** apuntar en su memoria cómo lo ha conseguido (pasos para una persona) */
+  learned?: (proc: string, app: string, goal: string, steps: string[]) => void
+}
+
+/** Un paso hecho, contado para una persona (para la memoria y para guiar). */
+export function humanStep(s: Step): string {
+  const n = s.n || s.t
+  switch (s.act) {
+    case 'type': return `escribir «${(s.text ?? '').slice(0, 60)}» en «${n}»`
+    case 'toggle': return `marcar o desmarcar «${n}»`
+    case 'select': return `elegir «${n}»`
+    case 'expand': return `abrir «${n}»`
+    case 'collapse': return `cerrar «${n}»`
+    default: return `pulsar «${n}»`
+  }
 }
 
 /** Opciones de una tarea: pararla (por voz) y qué hacer tras cada paso (p. ej. devolverle su ventana al usuario). */
@@ -157,6 +174,7 @@ export class Pilot {
     let searches = 0
     const fails = new Map<string, number>()
     let found = ''
+    const know = (() => { try { return this.d.know?.(proc || app, goal) ?? '' } catch { return '' } })()
     for (let n = 0; n < 12; n++) {
       if (opts.stop?.()) return { ...STOPPED, steps: done.length }
       let els: UiEl[]
@@ -171,6 +189,7 @@ export class Pilot {
         `OBJETIVO: ${goal}`,
         history.length ? `PASOS HECHOS:\n${history.join('\n')}` : 'PASOS HECHOS: ninguno',
         found ? `LO QUE DICE INTERNET:\n${found}` : '',
+        know ? `LO QUE YA SABES DE ESTE PROGRAMA (aprendido antes; compruébalo con los elementos de ahora):\n${know}` : '',
         `ELEMENTOS AHORA:\n${describeEls(els)}`
       ]
         .filter(Boolean)
@@ -186,6 +205,7 @@ export class Pilot {
         if (done.length) {
           this.recipes[key] = { app, goal, steps: done, uses: 1, at: new Date().toISOString(), say: typeof s.say === 'string' ? s.say.slice(0, 200) : undefined }
           this.save()
+          try { this.d.learned?.(proc || app, app, goal, done.map(humanStep)) } catch { /* la memoria no debe tumbar la tarea */ }
         }
         const say = typeof s.say === 'string' && s.say.trim() ? s.say.trim() : 'Hecho.'
         this.d.log(`${app}: ${goal}`, true, `${done.length} pasos${done.length ? ', aprendido' : ''}`)

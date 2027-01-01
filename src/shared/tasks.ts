@@ -50,6 +50,8 @@ export function stepLabel(c: Command): string {
     case 'newFolder': return `Crear la carpeta ${q(c.name)}`
     case 'lock': return 'Bloquear el ordenador'
     case 'stopTask': return 'Parar las tareas por detrás'
+    case 'study': return `Estudiar ${cap(c.app)}`
+    case 'guide': return `Guiarle en ${cap(c.app)}: ${c.goal}`
     case 'research': return `Buscar en Internet: ${q(c.query)}`
     case 'remember': return 'Apuntar en la memoria'
     case 'forget': return `Olvidar ${q(c.about)}`
