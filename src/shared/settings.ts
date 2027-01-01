@@ -43,7 +43,10 @@ export const SettingsSchema = z.object({
     /** orden de las voces de pago (el usuario lo cambia en Ajustes); después de todas, Álvaro */
     order: z.array(z.enum(['inworld', 'fish', 'cartesia'])).max(3).default(['fish', 'inworld', 'cartesia']),
     /** ID de voz propio de cada clave (otra cuenta = otra copia de la voz con otro ID); vacío = el general */
-    keyVoices: z.record(z.string(), z.record(z.string(), z.string().max(200))).default({}) }).prefault({}),
+    keyVoices: z.record(z.string(), z.record(z.string(), z.string().max(200))).default({}),
+    /** velocidad (%) y tono (semitonos) de las voces de pago: S.I.O.N. los aplica al audio (Fish no deja elegirlos) */
+    paidRate: z.number().int().min(-15).max(15).default(0),
+    paidSemis: z.number().min(-3).max(3).multipleOf(0.5).default(0) }).prefault({}),
   /** cuánto bromea: nada / poco / normal / mucho (por defecto, casi siempre) */
   humor: z.object({ level: z.enum(['nada', 'poco', 'normal', 'mucho']).default('mucho'), /** bromear también al manejar GOD'S FAM (nunca con versículos) */ godsfam: z.boolean().default(true) }).prefault({}),
   /** «Oye Sion»: deja el micrófono abierto escuchando la llamada (en este PC). Apagado hasta que el usuario lo encienda. */

@@ -52,6 +52,12 @@ describe('oído (Whisper de Groq, respuestas simuladas)', () => {
     for (const t of ['¡Suscríbete al canal!', 'Gracias.', 'Subtítulos por la comunidad de Amara.org', '¡Gracias por ver!', 'Música']) expect(isPhantom(t)).toBe(true)
     for (const t of ['Abre OBS', 'Gracias por la ayuda con el culto', '¿Qué tiempo hace?']) expect(isPhantom(t)).toBe(false)
   })
+  it('la pista repetida en el ruido («Sion.», «GOD\'S FAM, OBS») no cuenta como orden; la pista no lleva órdenes', async () => {
+    const { isPhantom, WHISPER_HINT } = await import('../../src/main/voice/ears')
+    for (const t of ['Sion.', '.', "GOD'S FAM, OBS.", 'Oye Sion', 'YouTube, Brave.']) expect(isPhantom(t)).toBe(true)
+    for (const t of ["Oye Sion, abre GOD'S FAM", 'Sion, pon Juan 3:16']) expect(isPhantom(t)).toBe(false)
+    expect(WHISPER_HINT).not.toMatch(/abre|pon|proyecta/i)
+  })
   it('error de clave = mensaje claro', async () => {
     const f = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch
     const r = await transcribe(audio, 'audio/webm', 'k', f)

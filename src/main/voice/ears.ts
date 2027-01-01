@@ -6,10 +6,20 @@ import { brainError } from '@shared/brains'
  */
 export const WHISPER_MODEL = 'whisper-large-v3-turbo'
 
-/** Frases que Whisper «oye» en el silencio o el ruido (vienen de subtítulos de vídeos con los que aprendió). */
+/**
+ * Pista de vocabulario para Whisper: SOLO palabras sueltas, nunca una orden. Antes era «Oye Sion, pon una canción en
+ * YouTube. Abre GOD'S FAM y OBS.» y, con el micrófono oyendo solo ruido, Whisper devolvía la pista: «Abre GOD'S FAM.»
+ * (medido el 1-1-2027: 3 de 3 veces). Así S.I.O.N. abría GOD'S FAM y OBS sin que nadie se lo pidiera.
+ */
+export const WHISPER_HINT = "Sion, GOD'S FAM, OBS, YouTube, Brave, versículo, diapositiva."
+const HINT_WORDS = new Set(['oye', 'sion', 'sión', 'gods', 'god', 's', 'fam', 'obs', 'youtube', 'brave', 'versiculo', 'versículo', 'diapositiva', 'y'])
+
+/** Frases que Whisper «oye» en el silencio o el ruido (subtítulos de vídeos con los que aprendió, o la propia pista). */
 export function isPhantom(text: string): boolean {
-  const t = text.toLowerCase().replace(/[¡!¿?.,…"«»]/g, '').trim()
+  const t = text.toLowerCase().replace(/[¡!¿?.,…"«»:;]/g, '').trim()
   if (!t) return true
+  // solo palabras de la pista («Sion.», «GOD'S FAM, OBS»): es la pista repetida, no una orden
+  if (t.split(/[\s'’-]+/).filter(Boolean).every((w) => HINT_WORDS.has(w))) return true
   return /amara\.?org|subt[ií]tul|suscr[ií]b|dale (a )?like|gracias por (ver|vernos|su atenci[oó]n)|nos vemos en el pr[oó]ximo|^(gracias|m[uú]sica|aplausos|risas)$/.test(t)
 }
 
@@ -21,7 +31,7 @@ export async function transcribe(audio: Uint8Array, mime: string, key: string, f
   form.append('model', WHISPER_MODEL)
   form.append('language', 'es')
   // pista de vocabulario: así escribe «Oye Sion» y los programas bien, en vez de «Oresión» u «oye señor»
-  form.append('prompt', "Oye Sion, pon una canción en YouTube. Abre GOD'S FAM y OBS.")
+  form.append('prompt', WHISPER_HINT)
   form.append('response_format', 'json')
   form.append('temperature', '0')
   const ctl = new AbortController()

@@ -52,9 +52,14 @@ export function inworldSpeech(text: string, voiceId: string, rate: number, reaso
  * Petición a Fish Audio (modelo gratis s2.1-pro-free: solo velocidad 1 y volumen 0, si no da error 400).
  * Fish entiende marcas de tono entre corchetes ([sarcastic]…): se quitan las que vengan en el texto (solo las nuestras).
  */
+/** Texto que se manda a la voz: sin rayas ni guiones sueltos («—», «–», «--»), que Fish lee como un sonido raro. La pausa la pone S.I.O.N. */
+export function forVoice(text: string): string {
+  return text.replace(/\s*(?:—|–|--+)\s*/g, ' ').replace(/(?<=\s|^)-(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
 export function fishSpeech(text: string, voiceId: string) {
   return {
-    text: text.replace(/\[|\]|<|>/g, ' ').replace(/\s+/g, ' ').trim(),
+    text: forVoice(text.replace(/\[|\]|<|>/g, ' ')),
     reference_id: voiceId,
     format: 'mp3',
     mp3_bitrate: 128,
@@ -80,7 +85,8 @@ export function readyPieces(text: string, from: number, final: boolean): { piece
     const end = m.index + 1
     const piece = text.slice(upto, end).trim()
     const comma = /[,;:]/.test(m[0])
-    if (comma && !(from === 0 && pieces.length === 0 && piece.length >= 60)) continue
+    // (solo si no hay antes un «;», «—» o «:», que ya cortan con su pausa)
+    if (comma && !(from === 0 && pieces.length === 0 && piece.length >= 60 && !/[;:](?=\s)|\s—\s/.test(piece.slice(0, -1)))) continue
     if (piece.replace(/[^\p{L}\p{N}]/gu, '').length === 0) continue
     pieces.push(piece)
     upto = end
@@ -102,7 +108,10 @@ export function pauseAfter(piece: string): number {
   if (/[?!]["»”)]*$/.test(t)) return 0.32
   if (/…["»”)]*$/.test(t)) return 0.38 // «…» al final de un trozo: el remate viene en el siguiente
   if (/[.]["»”)]*$/.test(t)) return 0.28
-  if (/[,;:]$/.test(t)) return 0.12
+  if (/—$/.test(t)) return 0.3 // raya (o «--»)
+  if (/;$/.test(t)) return 0.26
+  if (/:$/.test(t)) return 0.22
+  if (/,$/.test(t)) return 0.16
   return 0.2
 }
 
@@ -123,6 +132,39 @@ export function trimBounds(d: ArrayLike<number>, sampleRate: number, rel = 0.02)
   return [Math.max(0, a - m), Math.min(d.length, z + 1 + m)]
 }
 
+/**
+ * Pausas DENTRO de un trozo (petición del usuario, 1-1-2027: «que las comas, punto y coma y -- los lea con las pausas debidas»).
+ * Medido ese día con Fish «Castellano» (s2.1-pro-free): coma, «;», «:», «—» y «--» dentro de una frase unas veces hacen
+ * pausa (0,12-0,15 s) y otras ninguna, al azar. Y un trozo pedido SUELTO baja el tono al final 3-5 semitonos, acabe como
+ * acabe (coma, raya, «…», sin signo). Por eso:
+ *  - en «;», «—» y «:» se corta siempre y S.I.O.N. pone la pausa (ahí una bajada de tono es natural);
+ *  - en una coma solo si las dos partes son largas (≥ 30 letras: donde uno respira). En una coma corta («Si quiere, se lo
+ *    abro») se deja la frase entera: cortada sonaría a frase acabada.
+ */
+export function breathSplit(piece: string): string[] {
+  const out: string[] = []
+  let rest = piece.trim()
+  const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').length
+  for (;;) {
+    const re = /[;:](?=\s)|\s—(?=\s)|,(?=\s)/g
+    let cut = -1
+    let m: RegExpExecArray | null
+    while ((m = re.exec(rest))) {
+      const end = m.index + m[0].length
+      const a = rest.slice(0, end)
+      const b = rest.slice(end)
+      if (letters(b) < 4 || letters(a) < 4) continue
+      if (m[0] === ',' && (letters(a) < 30 || letters(b) < 30)) continue
+      cut = end
+      break
+    }
+    if (cut < 0) break
+    out.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) out.push(rest)
+  return out
+}
 /** Bromas cortas al pasar a la voz siguiente porque la anterior se quedó sin saldo (decisión del usuario, 1-1-2027). */
 export const VOICE_SWITCH_QUIPS = [
   'Se me ha acabado la voz de lujo, señor; sigo con la de repuesto.',
@@ -163,6 +205,8 @@ export function speakable(text: string): string {
     .replace(/[*_#`>|~]/g, '')
     .replace(/[“”«»"]/g, '')
     .replace(/\.{3}/g, '…') // «...» = «…» (pausa, no tres finales de frase)
+    // «--», «–» o « - » entre palabras = raya «—» (pausa), no se lee «guion»
+    .replace(/\s*--+\s*|(?<!\d)\s+[-–]\s+(?!\d)/g, ' — ') // «Juan 3:16 - 18» no se toca
     .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '') // emojis: no se leen
     // «S.I.O.N.» (o «SION» en mayúsculas) se lee como una palabra: «Sion», no letra a letra
     // el punto final se conserva solo si cierra la frase (detrás viene mayúscula o nada)
@@ -200,7 +244,8 @@ export function splitSentences(text: string, maxLen = 220): string[] {
   }
   if (cur) out.push(cur)
   // el PRIMER trozo, corto (≤ 90): la voz tarda según la longitud y así empieza a hablar antes
-  if (out[0] && out[0].length > 90) {
+  // (si lleva «;», «—» o «:» antes, ya se corta ahí con su pausa: breathSplit)
+  if (out[0] && out[0].length > 90 && !/[;:](?=\s)|\s—\s/.test(out[0].slice(0, 90))) {
     const s = out[0]
     let cut = s.lastIndexOf(', ', 90)
     if (cut < 45) cut = s.lastIndexOf(' ', 80)

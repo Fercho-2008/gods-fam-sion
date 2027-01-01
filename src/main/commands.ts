@@ -14,10 +14,10 @@ import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
 import type { Pilot } from './pilot'
 import type { Obs } from './obs'
-import { gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
+import { GF_PROCS, gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
-import { closeWindow, findApp, findWindow, focusWindow, listWindows, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, listWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeInto, type AppEntry, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
 const quipMem = jokeMemory
@@ -496,9 +496,20 @@ export function makeCommands(d: Deps) {
           record('apps.open', entry.name, 'allow', 'ok', 'ya estaba abierto')
           return { handled: true, ok: true, say: `${entry.name} ya estaba abierto: se lo traigo${cmd.place ? ' ' + PLACE_TEXT[cmd.place] : ''}.` }
         }
-        const prev = new Set((await listWindows()).map((x) => x.h))
         // GOD'S FAM: puede haber varias copias (una instalada vieja que no lee los datos nuevos): se abre la más nueva
         const isGf = /god.?s\s*fam/i.test(entry.name) && !/sion/i.test(entry.name)
+        // GOD'S FAM a veces sigue abierto con la ventana ESCONDIDA (y no deja abrir otra copia): se saca la que ya hay
+        const unhide = () => (isGf ? showHidden(GF_PROCS, "GOD'S FAM", 'sion').catch(() => 0) : Promise.resolve(0))
+        const hidden = await unhide()
+        if (hidden) {
+          await sleep(400)
+          if ((await listWindows()).some((x) => x.h === hidden)) {
+            record('apps.open', entry.name, 'allow', 'ok', 'estaba abierto con la ventana escondida: sacada')
+            if (cmd.place) await placeWindow(hidden, cmd.place)
+            return { handled: true, ok: true, say: `${entry.name} ya estaba abierto, pero con la ventana escondida: se la he sacado${cmd.place ? ' ' + PLACE_TEXT[cmd.place] : ''}.` }
+          }
+        }
+        const prev = new Set((await listWindows()).map((x) => x.h))
         let note = ''
         let err = ''
         if (isGf) {
@@ -522,6 +533,12 @@ export function makeCommands(d: Deps) {
                 await sleep(500)
                 const w = (await listWindows()).find((x) => !prev.has(x.h) && !own.includes(x.pid) && isGfWindow(x.title, x.proc))
                 if (w) return w
+                // la copia nueva puede haber avisado a una ya abierta y escondida (y cerrarse): cada 5 s se mira si hay una que sacar
+                if (i % 10 === 9) {
+                  const h = await unhide()
+                  const again = h ? (await listWindows()).find((x) => x.h === h) : undefined
+                  if (again) return again
+                }
               }
               return null
             })()

@@ -1574,7 +1574,56 @@ function PaidVoices() {
       {order.map((p, i) => (
         <PaidVoicePanel key={p} p={p} pos={i} order={order} onOrder={setOrder} rev={rev} onShared={() => setRev((r) => r + 1)} />
       ))}
+      <PaidTune />
     </>
+  )
+}
+
+/** Velocidad y tono de las voces de pago (Fish, Inworld, Cartesia): S.I.O.N. los aplica al audio que recibe. */
+function PaidTune() {
+  const [t, setT] = useState<{ rate: number; semis: number } | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => void window.sion.paidVoice('fish').then((i) => setT(i.tune)), [])
+  if (!t) return null
+  const save = (v: { rate: number; semis: number }) => {
+    setT(v)
+    void window.sion.paidSet('fish', { tune: v }).then((i) => setT(i.tune))
+  }
+  const sg = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + String(Math.abs(n)).replace('.', ',')
+  return (
+    <section className="p voicep tunep">
+      <header className="ph">
+        <h2>Velocidad y tono (Fish, Inworld y Cartesia)</h2>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Velocidad: {sg(t.rate)} %</b>
+          <p>Más a la derecha, habla más rápido. Normal: 0.</p>
+        </div>
+        <div className="vact">
+          <input className="tune-rate" type="range" min={-15} max={15} step={1} value={t.rate} onChange={(e) => save({ ...t, rate: +e.target.value })} />
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Tono: {sg(t.semis)} semitonos</b>
+          <p>Más a la izquierda, más grave, sin cambiar la velocidad. Normal: 0.</p>
+        </div>
+        <div className="vact">
+          <input className="tune-semis" type="range" min={-3} max={3} step={0.5} value={t.semis} onChange={(e) => save({ ...t, semis: +e.target.value })} />
+          <button
+            onClick={() => {
+              setErr('')
+              void speakText('Así sueno ahora, señor. Si no le gusta, lo ajustamos… tengo más tonos que paciencia.', setErr)
+            }}
+          >
+            Probar
+          </button>
+          <button onClick={() => save({ rate: 0, semis: 0 })}>Normal</button>
+        </div>
+      </div>
+      {err && <div className="note err vpad">{err}</div>}
+    </section>
   )
 }
 

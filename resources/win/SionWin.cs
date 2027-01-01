@@ -23,6 +23,8 @@ public static class SionWin {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public struct RECT { public int L, T, R, B; }
 
   static string Esc(string s) {
     var b = new StringBuilder();
@@ -34,6 +36,37 @@ public static class SionWin {
     return b.ToString();
   }
 
+  /**
+   * Saca una ventana principal OCULTA de un programa ya abierto (p. ej. GOD'S FAM, que a veces sigue abierto con la
+   * ventana escondida y no deja abrir otra copia). Solo de esos procesos, sin dueño, de tamaño normal, cuyo título es
+   * exactamente `prefix` y no contiene `not`. Devuelve su número de ventana o 0 si no hay ninguna.
+   */
+  public static string ShowHidden(string procs, string prefix, string not) {
+    var names = new HashSet<string>(procs.ToLowerInvariant().Split(','));
+    long found = 0;
+    EnumWindows((h, l) => {
+      if (IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+      var sb = new StringBuilder(512);
+      GetWindowText(h, sb, 512);
+      var title = sb.ToString();
+      if (!string.Equals(title.Trim(), prefix, StringComparison.OrdinalIgnoreCase)) return true; // título EXACTO (nunca «— Proyección», «MEDIA»…)
+      if (not.Length > 0 && title.IndexOf(not, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+      RECT r; GetWindowRect(h, out r);
+      if (r.R - r.L < 300 || r.B - r.T < 200) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      string proc = "";
+      try { proc = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant(); } catch { }
+      if (!names.Contains(proc)) return true;
+      found = h.ToInt64();
+      return false;
+    }, IntPtr.Zero);
+    if (found == 0) return "0";
+    var w = new IntPtr(found);
+    ShowWindow(w, 5);
+    if (IsIconic(w)) ShowWindow(w, 9);
+    SetForegroundWindow(w);
+    return found.ToString();
+  }
   /** Ventanas principales visibles: [{"h":..,"title":"..","proc":"..","pid":..,"min":true}] */
   public static string List() {
     var outp = new List<string>();

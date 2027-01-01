@@ -65,5 +65,8 @@ export async function gfCopies(): Promise<GfCopy[]> {
 }
 
 /** ¿Es una ventana DEL PROGRAMA GOD'S FAM? (no S.I.O.N., ni otra ventana cuyo título lo mencione: navegador, Claude…) */
+/** procesos de GOD'S FAM: el instalado (GodsFam.exe) y la copia del escritorio (electron.exe) */
+export const GF_PROCS = ['godsfam', 'electron']
+
 export const isGfWindow = (title: string, proc = 'godsfam') =>
   /^(godsfam|electron)$/i.test(proc) && /^god.?s\s*fam\b/i.test(title.trim()) && !/s\.?\s*i\.?\s*o\.?\s*n|sion/i.test(title)

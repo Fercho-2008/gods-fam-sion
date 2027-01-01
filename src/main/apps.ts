@@ -113,6 +113,7 @@ switch ($a.op) {
   'place' { [SionWin]::Place([long]$a.h, [string]$a.where) }
   'close' { [SionWin]::Close([long]$a.h) }
   'focus' { [SionWin]::Focus([long]$a.h) }
+  'showhidden' { [SionWin]::ShowHidden([string]$a.procs, [string]$a.prefix, [string]$a.not) }
   'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
   'appvolume' { [SionWin]::AppVolume([string]$a.procs, [string]$a.vop, [int]$a.value) }
   'mediakey' { [SionWin]::MediaKey([string]$a.key) }
@@ -176,6 +177,8 @@ export async function listWindows(): Promise<WinInfo[]> {
 export const placeWindow = (h: number, where: Place) => helper({ op: 'place', h, where })
 export const closeWindow = (h: number) => helper({ op: 'close', h })
 export const focusWindow = (h: number) => helper({ op: 'focus', h })
+/** Saca la ventana principal OCULTA de un programa abierto (número de ventana, o 0 si no hay). */
+export const showHidden = async (procs: string[], prefix: string, not = ''): Promise<number> => Number(await helper({ op: 'showhidden', procs: procs.join(','), prefix, not })) || 0
 export const typeInto = (h: number, text: string) => helper({ op: 'type', h, text })
 export const setVolume =(vop: string, value = 0) => helper({ op: 'volume', vop, value })
 /** volumen de un programa en el mezclador de Windows (los navegadores: lo que suena en YouTube) */

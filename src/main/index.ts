@@ -514,7 +514,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
         const c = await paid[p].speak(text)
         if (c.ok) {
           lastVoice = p
-          return { ok: true, mp3: new Uint8Array(c.mp3), by: VOICE_NAME[p] }
+          return { ok: true, mp3: new Uint8Array(c.mp3), by: VOICE_NAME[p], tune: { rate: settings.voice.paidRate, semis: settings.voice.paidSemis } }
         }
         if (paidNote[p] !== c.error) {
           paidNote[p] = c.error
@@ -534,6 +534,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     hints: Array.from({ length: VOICE_SLOTS }, (_, i) => secrets.hint(`${p}.${i}`)),
     keyVoices: Array.from({ length: VOICE_SLOTS }, (_, i) => settings.voice.keyVoices[p]?.[String(i)] ?? ''),
     order: paidOrder(),
+    tune: { rate: settings.voice.paidRate, semis: settings.voice.paidSemis },
     note: paidNote[p]
   })
   const VoiceId = z.string().max(200).regex(/^[A-Za-z0-9_.:-]*$/)
@@ -558,10 +559,15 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
         engine: z.enum(['cartesia', 'alvaro']).optional(),
         voiceId: VoiceId.optional(),
         keyVoice: z.object({ slot: z.number().int().min(0).max(VOICE_SLOTS - 1), voiceId: VoiceId }).optional(),
-        move: z.enum(['up', 'down']).optional()
+        move: z.enum(['up', 'down']).optional(),
+        tune: z.object({ rate: z.number().int().min(-15).max(15), semis: z.number().min(-3).max(3).multipleOf(0.5) }).optional()
       })
       .parse(v)
     if (t.engine) settings.voice.engine = t.engine
+    if (t.tune) {
+      settings.voice.paidRate = t.tune.rate
+      settings.voice.paidSemis = t.tune.semis
+    }
     if (t.voiceId !== undefined && t.voiceId.trim() !== voiceOf(p)) {
       const id = t.voiceId.trim()
       if (p === 'inworld') settings.voice.inworldVoice = id

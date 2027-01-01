@@ -1,4 +1,5 @@
-import { pauseAfter, readyPieces, speakable, splitSentences, trimBounds } from '../shared/voice'
+import { tuneSamples } from '../shared/tune'
+import { breathSplit, forVoice, pauseAfter, readyPieces, speakable, splitSentences, trimBounds } from '../shared/voice'
 import { applySink, micConstraints } from './audioDevices'
 
 /** Volumen actual (0–1) que mueve la esfera y las barras: de la voz de S.I.O.N. o del micrófono. */
@@ -125,7 +126,8 @@ export class StreamSpeaker {
   /** Añade trozos ya listos para la voz. */
   add(pieces: string[]): void {
     if (!this.alive || this.closed || !pieces.length) return
-    this.texts.push(...pieces.filter((p) => p.trim()))
+    // «;», «—», «:» y las comas de frases largas: trozo aparte con su pausa (breathSplit)
+    this.texts.push(...pieces.flatMap(breathSplit).filter((p) => p.trim()))
     // se piden YA (no cuando acabe el trozo que suena): así llegan a tiempo
     for (let k = this.at; k <= this.at + AHEAD; k++) this.ensure(k)
     if (!this.loop) {
@@ -152,8 +154,9 @@ export class StreamSpeaker {
   private ensure(i: number): void {
     const ac = audio()
     if (i >= this.texts.length || this.asked[i]) return
-    this.asked[i] = window.sion.speak(this.texts[i]).then(
-      async (r): Promise<Prepared> => (r.ok ? { ok: true, buf: await ac.decodeAudioData(r.mp3.slice().buffer), by: r.by } : r),
+    // la raya «—» solo marca la pausa (pauseAfter): a la voz NO se le manda, Fish la lee como algo raro (aviso del usuario, 1-1-2027)
+    this.asked[i] = window.sion.speak(forVoice(this.texts[i])).then(
+      async (r): Promise<Prepared> => (r.ok ? { ok: true, buf: tuned(ac, await ac.decodeAudioData(r.mp3.slice().buffer), r.tune), by: r.by } : r),
       (e): Prepared => ({ ok: false, error: String(e) })
     )
   }
@@ -199,6 +202,14 @@ export class StreamSpeaker {
   }
 }
 
+/** Velocidad y tono elegidos para las voces de pago (Ajustes), aplicados al audio recibido (tuneSamples). */
+function tuned(ac: AudioContext, buf: AudioBuffer, tune?: { rate: number; semis: number }): AudioBuffer {
+  if (!tune || (!tune.rate && !tune.semis)) return buf
+  const y = tuneSamples(buf.getChannelData(0), buf.sampleRate, tune.rate, tune.semis)
+  const out = ac.createBuffer(1, y.length, buf.sampleRate)
+  out.copyToChannel(y as Float32Array<ArrayBuffer>, 0)
+  return out
+}
 /** Programa un trozo para sonar en `when` (reloj del audio), desde `offset` y durante `dur` segundos. */
 function schedule(ac: AudioContext, buf: AudioBuffer, when: number, offset: number, dur: number, token: number): void {
   const src = ac.createBufferSource()
