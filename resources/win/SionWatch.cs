@@ -23,6 +23,32 @@ public static class SionWatch
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO p);
+    static IntPtr LastFg = IntPtr.Zero;
+    static int LastAway = -1;
+
+    // Fase E: qué programa tiene delante el usuario y si está en el ordenador (5 min sin tocar nada = fuera)
+    static void Presence()
+    {
+        var fg = GetForegroundWindow();
+        if (fg != LastFg && fg != IntPtr.Zero)
+        {
+            LastFg = fg;
+            uint pid; GetWindowThreadProcessId(fg, out pid);
+            var sb = new StringBuilder(GetWindowTextLength(fg) + 1);
+            GetWindowText(fg, sb, sb.Capacity);
+            Say("{\"e\":\"fg\",\"h\":" + fg.ToInt64() + ",\"pid\":" + pid + ",\"proc\":\"" + Esc(ProcName(pid)) + "\",\"title\":\"" + Esc(sb.ToString()) + "\"}");
+        }
+        var li = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO)) };
+        if (GetLastInputInfo(ref li))
+        {
+            uint idle = (uint)Environment.TickCount - li.dwTime;
+            int away = idle >= 300000 ? 1 : 0;
+            if (away != LastAway) { LastAway = away; Say("{\"e\":\"input\",\"away\":" + away + ",\"idle\":" + (idle / 1000) + "}"); }
+        }
+    }
 
     class Win { public uint Pid; public string Proc; public string Title; public bool Min; public int HungScans; public bool HungSaid; }
 
@@ -153,7 +179,7 @@ public static class SionWatch
         Console.InputEncoding = Encoding.UTF8;
         Tick(true);
         Say("{\"e\":\"ready\",\"wins\":" + Known.Count + "}");
-        var timer = new Timer(_ => { try { Tick(false); } catch (Exception ex) { Say("{\"e\":\"error\",\"msg\":\"" + Esc(ex.Message) + "\"}"); } }, null, 2000, 2000);
+        var timer = new Timer(_ => { try { Tick(false); Presence(); } catch (Exception ex) { Say("{\"e\":\"error\",\"msg\":\"" + Esc(ex.Message) + "\"}"); } }, null, 2000, 2000);
         string line;
         while ((line = Console.In.ReadLine()) != null)
         {

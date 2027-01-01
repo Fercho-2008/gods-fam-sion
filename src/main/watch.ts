@@ -37,6 +37,8 @@ export interface WatchDeps {
   logged?(ev: EnvEvent): void
   /** OBS: ¿está configurado? se pide escuchar sus eventos cuando aparece su ventana */
   obsWatch?(on: boolean): void
+  /** Fase E: la ventana que el usuario tiene delante (own = es de S.I.O.N.) */
+  foreground?(proc: string, title: string, own: boolean): void
 }
 
 export class PcWatch {
@@ -55,6 +57,8 @@ export class PcWatch {
   private stopped = false
   /** true cuando el ejecutable del vigilante está en marcha y ha dicho «ready» */
   ready = false
+  /** el usuario lleva 5 min sin tocar teclado ni ratón (Fase E: no se le habla a una habitación vacía) */
+  away = false
 
   constructor(private d: WatchDeps) {}
 
@@ -214,6 +218,14 @@ export class PcWatch {
         this.waiting.delete(String(m.id))
         cb((m.list as ProcRow[]) ?? [])
       }
+      return
+    }
+    if (m.e === 'fg') {
+      this.d.foreground?.(String(m.proc ?? ''), String(m.title ?? ''), this.d.ownPids().includes(Number(m.pid)))
+      return
+    }
+    if (m.e === 'input') {
+      this.away = m.away === 1
       return
     }
     if (m.e === 'open' || m.e === 'close' || m.e === 'closehung' || m.e === 'hung' || m.e === 'unhung') {

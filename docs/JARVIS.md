@@ -309,6 +309,34 @@ Decisiones del usuario:
 
 **Banco tras la Fase D:** solo la IA, 39/40 y 0 promesas. Las tres búsquedas del boletín con otras palabras ahora cuentan como acierto. Queda «para la tarea», que cubre la red de seguridad.
 
+## Fase E hecha (1-1-2027)
+Decisiones del usuario: frecuencia **elegible, Normal por defecto**; ofrecer ayuda tras **20 min**; charla **siempre un poco**; investigar **3 al día** (el límite queda guardado; investigar es de la Fase F).
+
+| Qué | Cómo | Estado |
+|---|---|---|
+| Decidir SIN IA si hablar | `src/shared/initiative.ts` → `decide()`: 1) nunca mientras usted habla o S.I.O.N. está ocupado (se espera, no se pierde); 2) lo urgente siempre, aunque esté apagada; 3) lo demás solo si usted está en el ordenador (5 min sin tocar nada = fuera), pasados 90 s desde la última charla y según la frecuencia; 4) nada ya dicho | ✅ 11 unitarias |
+| La IA solo redacta | `src/main/initiative.ts`: una frase de como mucho 30 palabras, con la fecha y la hora reales, la memoria relevante y el entorno. Sin IA se dice el texto de respaldo; la charla, no | ✅ |
+| Frecuencias | Apagada (solo urgente) · Poca (útil cada 30 min, charla cada 3 h) · **Normal (útil cada 10 min, charla cada hora)** · Mucha (útil cada 3 min, charla cada 15 min) | ✅ panel Voz → «Iniciativa» |
+| Motivos | saludo (una vez al día, siempre primero) · pendiente de otro día (de la memoria de la Fase C) · lo que ve el vigilante (Fase D: lo urgente y los avisos) · ofrecer ayuda tras 20 min en OBS, GOD'S FAM, Photoshop, DaVinci, Word… · charla sobre lo que tiene delante | ✅ probado de verdad (abajo) |
+| Tarea terminada | ya se decía antes (el piloto avisa al acabar); no pasa por el motor | ✅ como antes |
+| Después de hablar | la ventana dice el aviso, lo apunta en la conversación y escucha 10 s (Fase B) | 🟡 con voz sin probar (las pruebas van sin voz) |
+
+**Prueba real** (copia de sus datos, esperas acortadas con `SION_INIT_SCALE`, un pendiente de ayer y una ventana que se cuelga adrede). En este orden, sin que nadie preguntara:
+1. «Buenas tardes, señor. El sistema respira tranquilo…» (saludo);
+2. «…el micrófono del púlpito sigue pendiente de revisión desde ayer; ¿lo probamos ahora antes de que llegue el domingo?»;
+3. «…el vigilante ha visto que la “Ventana de prueba que se cuelga” no responde; ¿quiere que la mate o prefiere que espere…?»;
+4. con una ventana de prueba «GOD'S FAM» delante: «¿Quiere que le prepare la plantilla de diapositivas para el domingo…?»;
+5. charla: «Vaya, señor, hasta las ventanas de prueba se toman el viernes libre.»
+
+**Fallos encontrados en las pruebas y arreglados:**
+- El pendiente salía antes que el saludo, y el saludo lo repetía.
+- Decía «hoy es domingo» un viernes: no le llegaba la fecha.
+- Un pendiente ya dicho tapaba a la charla.
+- La ventana de Claude con «GOD'S FAM» en el título contaba como GOD'S FAM.
+- La charla volvía sobre lo recién dicho.
+
+**Falta:** una tarde de uso real revisada con usted (la aceptación del plan) y probarlo con la voz encendida.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

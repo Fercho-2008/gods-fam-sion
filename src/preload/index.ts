@@ -99,6 +99,13 @@ import type { QuickAction } from '../shared/settings'
 import type { Fact, Shortcut } from '../shared/memory'
 import type { SyncState } from '../main/memorySync'
 import type { ShareState } from '../main/shareSync'
+export interface InitiativeCfg {
+  level: 'apagada' | 'poca' | 'normal' | 'mucha'
+  help: boolean
+  helpMinutes: number
+  researchPerDay: number
+}
+
 export interface MemoryView {
   facts: Fact[]
   shortcuts: Shortcut[]
@@ -187,6 +194,10 @@ const api = {
   humor: (): Promise<string> => ipcRenderer.invoke('humor:get'),
   setHumor: (l: string): Promise<string> => ipcRenderer.invoke('humor:set', l),
   humorGf: (on?: boolean): Promise<boolean> => ipcRenderer.invoke('humor:gf', on),
+  /** Fase E: iniciativa (frecuencia y ofrecer ayuda) */
+  initiative: (): Promise<InitiativeCfg> => ipcRenderer.invoke('init:get'),
+  setInitiative: (v: Partial<InitiativeCfg>): Promise<InitiativeCfg> => ipcRenderer.invoke('init:set', v),
+  reportBusy: (busy: boolean): void => ipcRenderer.send('ui:busy', busy),
   recipes: (): Promise<RecipeInfo[]> => ipcRenderer.invoke('recipes:list'),
   obs: (): Promise<ObsInfo> => ipcRenderer.invoke('obs:get'),
   setObs: (v: { enabled?: boolean; port?: number; password?: string }): Promise<ObsInfo> => ipcRenderer.invoke('obs:set', v),

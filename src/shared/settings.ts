@@ -51,6 +51,18 @@ export const SettingsSchema = z.object({
     paidSemis: z.number().min(-3).max(3).multipleOf(0.5).default(0) }).prefault({}),
   /** cuánto bromea: nada / poco / normal / mucho (por defecto, casi siempre) */
   humor: z.object({ level: z.enum(['nada', 'poco', 'normal', 'mucho']).default('mucho'), /** bromear también al manejar GOD'S FAM (nunca con versículos) */ godsfam: z.boolean().default(true) }).prefault({}),
+  /**
+   * Iniciativa (Fase E, decisiones del usuario del 1-1-2027): frecuencia elegible, Normal por defecto; ofrecer ayuda tras
+   * 20 min en el mismo programa; investigar por su cuenta como mucho 3 veces al día (Fase F). Lo urgente se dice siempre.
+   */
+  initiative: z
+    .object({
+      level: z.enum(['apagada', 'poca', 'normal', 'mucha']).default('normal'),
+      help: z.boolean().default(true),
+      helpMinutes: z.number().int().min(5).max(120).default(20),
+      researchPerDay: z.number().int().min(0).max(10).default(3)
+    })
+    .prefault({}),
   /** «Oye Sion»: deja el micrófono abierto escuchando la llamada (en este PC). Apagado hasta que el usuario lo encienda. */
   wake: z.object({ enabled: z.boolean().default(false) }).prefault({}),
   /** micrófono y altavoz elegidos (vacío = el predeterminado de Windows); por id y por nombre */

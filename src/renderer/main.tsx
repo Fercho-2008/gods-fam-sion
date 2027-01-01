@@ -1,5 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { INIT_LEVELS, LEVEL_NAMES } from '../shared/initiative'
+import type { InitiativeCfg } from '../preload/index'
 import type { AppStatus, BrainStatus, CapState, ObsInfo, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
 import { PushToTalk, StreamSpeaker, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking, takeInterrupted } from './voice'
 import { talkControl } from '../shared/talk'
@@ -693,6 +695,59 @@ function RecipesPanel() {
           </div>
         </div>
       ))}
+    </section>
+  )
+}
+
+/** Fase E: cuánto habla S.I.O.N. por su cuenta. Lo urgente lo dice siempre. */
+function InitiativePanel() {
+  const [cfg, setCfg] = useState<InitiativeCfg | null>(null)
+  useEffect(() => void window.sion.initiative().then(setCfg), [])
+  if (!cfg) return null
+  const set = (v: Partial<InitiativeCfg>) => void window.sion.setInitiative(v).then(setCfg)
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Iniciativa</h2>
+        <span className="ok">{LEVEL_NAMES[cfg.level].split(' (')[0]}</span>
+      </header>
+      <div className="vrow">
+        <div>
+          <b>Cuánto habla por su cuenta</b>
+          <p>
+            Le cuenta lo que ve el vigilante, lo que quedó pendiente de otro día, le saluda y comenta algo de vez en cuando. Nunca mientras usted habla ni si no está en el
+            ordenador. Lo urgente (una cámara que se cae con OBS abierto, un fallo, el disco lleno) lo dice siempre, aunque esté apagada.
+          </p>
+        </div>
+        <div className="vact">
+          <select value={cfg.level} onChange={(e) => set({ level: e.target.value as InitiativeCfg['level'] })}>
+            {INIT_LEVELS.map((k) => (
+              <option key={k} value={k}>
+                {LEVEL_NAMES[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="vrow">
+        <div>
+          <b>Ofrecer ayuda</b>
+          <p>Si lleva un rato seguido en OBS, GOD&apos;S FAM, Photoshop, DaVinci, Word… le pregunta si le echa una mano (una vez al día por programa).</p>
+        </div>
+        <div className="vact">
+          <label className="chk">
+            <input type="checkbox" checked={cfg.help} onChange={(e) => set({ help: e.target.checked })} />
+            Tras
+          </label>
+          <select value={cfg.helpMinutes} disabled={!cfg.help} onChange={(e) => set({ helpMinutes: Number(e.target.value) })}>
+            {[10, 20, 30, 45, 60].map((m) => (
+              <option key={m} value={m}>
+                {m} min
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
     </section>
   )
 }
@@ -2056,6 +2111,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
       <PaidVoices />
+      <InitiativePanel />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
       <ObsPanel />
@@ -2168,8 +2224,10 @@ function App() {
   // estado para la esfera flotante: al cambiar de modo y, mientras está activa, el volumen ~15 veces/s
   const modeRef = useRef(mode)
   modeRef.current = mode
+  // Fase E: S.I.O.N. no toma la iniciativa mientras escucha, piensa o habla
+  useEffect(() => window.sion.reportBusy(mode !== 'idle'), [mode])
   useEffect(() => {
-    const label = mode === 'speaking' && said.text ? said.text : { idle: '', listening: 'Escuchando…', transcribing: 'Entendiendo…', thinking: 'Pensando…', speaking: 'Respondiendo…' }[mode]
+    const label =mode === 'speaking' && said.text ? said.text : { idle: '', listening: 'Escuchando…', transcribing: 'Entendiendo…', thinking: 'Pensando…', speaking: 'Respondiendo…' }[mode]
     if (mode !== 'speaking') said.text = ''
     setOrbLabel(label)
     window.sion.overlay({ mode, text: label, level: 0 })

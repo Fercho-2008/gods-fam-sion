@@ -37,6 +37,8 @@ import { VERSION } from './version'
 import { GodsFam } from './godsfam'
 import { forgetContext, pcContext } from './context'
 import { PcWatch } from './watch'
+import { Initiative } from './initiative'
+import { INIT_LEVELS, problemReason, urgentReason } from '@shared/initiative'
 import { asksAboutPc, envPrompt, obsEvent, obsFrames, procsPrompt, type Device } from '@shared/environment'
 import { Pilot } from './pilot'
 import { Knowledge } from './knowledge'
@@ -414,11 +416,22 @@ app.whenReady().then(() => {
     dataDir: dir,
     resources: resDir(),
     ownPids: () => app.getAppMetrics().map((m) => m.pid),
-    announce: (ev) => win?.webContents.send('task:later', { ok: ev.level !== 'urgente', say: ev.text, meta: 'aviso del vigilante · en este PC' }),
+    // Fase E: lo urgente lo dice el motor de iniciativa (espera a que usted no esté hablando, pero se dice siempre)
+    announce: (ev) => (initiative ? initiative.push(urgentReason(ev, ev.t)) : win?.webContents.send('task:later', { ok: ev.level !== 'urgente', say: ev.text, meta: 'aviso del vigilante · en este PC' })),
     logged: (ev) => {
       if (ev.kind !== 'open' && ev.kind !== 'close') log?.add({ action: `env.${ev.kind}`, detail: ev.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: `[${ev.state}] ${ev.level}` })
+      // lo que no es urgente pero vale la pena contarle (un programa colgado, el procesador al 95 %…)
+      if (ev.level === 'aviso') initiative?.push(problemReason(ev, ev.t))
     },
+    foreground: (proc, title, own) => initiative?.foreground(proc, title, own),
     obsWatch: (on) => obsWatch(on)
+  })
+  // Fase E: el motor de iniciativa se crea más abajo (necesita el cerebro); estos datos los rellenan la ventana y las órdenes
+  let initiative: Initiative | null = null
+  let lastTalk = 0
+  let uiBusy = false
+  ipcMain.on('ui:busy', (e, b: unknown) => {
+    if (e.sender === win?.webContents) uiBusy = b === true
   })
   let obsTry: ReturnType<typeof setTimeout> | undefined
   let obsStats: ReturnType<typeof setInterval> | undefined
@@ -521,6 +534,7 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('brain:chat', async (_e, histRaw: unknown, noteRaw: unknown) => {
+    lastTalk = Date.now()
     const said = HistoryZ.parse(histRaw)
     // un atajo de voz («prepara el culto»): el cerebro recibe todos sus pasos para hacerlos en orden
     const lastUser = said.map((m) => m.role).lastIndexOf('user')
@@ -1095,6 +1109,37 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     clearTimeout(summTimer)
     summTimer = setTimeout(() => void summarizeNow(msgs).catch(() => {}), idleMs)
   }
+  // ---- Fase E: motor de iniciativa (reglas fijas deciden si hablar; la IA solo redacta) ----
+  const KIND_SAY: Record<string, string> = { problema: 'lo ha visto el vigilante', pendiente: 'pendiente de otro día', ayuda: 'ofrecer ayuda', saludo: 'saludo', charla: 'charla' }
+  initiative = new Initiative({
+    file: join(dir, 'iniciativa.json'),
+    warmMs: Number(process.env.SION_INIT_WARM_MS) || undefined, // las pruebas lo acortan
+    level: () => settings.initiative.level,
+    help: () => ({ on: settings.initiative.help, minutes: Number(process.env.SION_HELP_MIN) || settings.initiative.helpMinutes }),
+    busy: () => uiBusy,
+    away: () => pcWatch.away,
+    lastTalk: () => lastTalk,
+    pending: () => {
+      const start = new Date().setHours(0, 0, 0, 0)
+      return liveFacts(memory.memory)
+        .filter((f) => f.kind === 'pendiente' && f.at < start)
+        .map((f) => ({ id: f.id, text: f.text, at: f.at }))
+    },
+    draft: (system, user) => think(system, user),
+    context: (facts) => [memoryPrompt(memory.memory, facts), envPrompt(pcWatch.snap, Date.now())].filter(Boolean).join('\n\n'),
+    humor: () => settings.humor.level,
+    speak: (text, r) => win?.webContents.send('task:later', { ok: r.priority !== 'urgente', say: text, meta: `por iniciativa · ${KIND_SAY[r.kind] ?? r.kind}` }),
+    log: (r, text, why) => log?.add({ action: `init.${r.kind}`, detail: (text ?? r.fallback ?? '').slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: why === 'dicho' ? 'ok' : 'cancelled', message: `${r.priority} · ${why}` })
+  })
+  if (!process.env.SION_BENCH) initiative.start()
+  app.on('before-quit', () => initiative?.stop())
+  ipcMain.handle('init:get', () => settings.initiative)
+  ipcMain.handle('init:set', (_e, raw: unknown) => {
+    const v = z.object({ level: z.enum(INIT_LEVELS).optional(), help: z.boolean().optional(), helpMinutes: z.number().int().min(5).max(120).optional() }).parse(raw)
+    settings.initiative = { ...settings.initiative, ...v }
+    saveSettings()
+    return settings.initiative
+  })
   // lo que sabe de cada programa (modo estudio): dentro de los datos, así se copia y sincroniza con la memoria
   const knowledge = new Knowledge(join(dir, 'programas'))
   // cómo se hace algo según Internet: resúmenes + el primer resultado (lo usan el piloto y el modo guía)
@@ -1329,6 +1374,7 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     tasks
   })
   ipcMain.handle('cmd:run', async (_e, textRaw: unknown, titleRaw: unknown, localRaw: unknown) => {
+    lastTalk = Date.now()
     const text = z.string().max(500).parse(textRaw)
     const title = z.string().max(60).optional().parse(titleRaw ?? undefined)
     const forceLocal = localRaw === true
