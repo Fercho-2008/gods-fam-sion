@@ -315,18 +315,30 @@ public static class SionUia {
     AutomationElement prog = null;
     do {
       try {
+        // el botón grande del reproductor (por su clase): sonando se llama «Pausa combinación de teclas k» y en pausa
+        // «Botón de reproducción combinación de teclas k» (medido en Brave el 1-1-2027); antes «Pausa (k)» / «Reproducir (k)»
+        var pb = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "ytp-play-button ytp-button"));
+        if (pb != null) {
+          var pn = (pb.Current.Name ?? "").Trim().ToLowerInvariant();
+          if (pn.StartsWith("pausa") || pn.StartsWith("pause")) return "playing";
+          if (pn.StartsWith("reproduc") || pn.StartsWith("play") || pn.StartsWith("botón de reproducción") || pn.StartsWith("boton de reproduccion")) return "paused";
+        }
         var bc = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
         foreach (AutomationElement b in w.FindAll(TreeScope.Descendants, bc)) {
           var n = (b.Current.Name ?? "").Trim().ToLowerInvariant();
-          if (!n.EndsWith("(k)")) continue;
+          if (!n.EndsWith("(k)") && !n.EndsWith("teclas k")) continue;
           if (n.StartsWith("pausa") || n.StartsWith("pause")) return "playing";
           if (n.StartsWith("reproducir") || n.StartsWith("play")) return "paused";
         }
-        var sc = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider);
-        foreach (AutomationElement s in w.FindAll(TreeScope.Descendants, sc)) {
-          var n = (s.Current.Name ?? "").ToLowerInvariant();
-          object o;
-          if (!n.StartsWith("volum") && s.TryGetCurrentPattern(RangeValuePattern.Pattern, out o) && ((RangeValuePattern)o).Current.Maximum > 5) { prog = s; break; }
+        // desde 2027 YouTube llama al botón «Botón de reproducción (k)» tanto sonando como en pausa: se mira la barra
+        prog = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "ytp-progress-bar"));
+        if (prog == null) {
+          var sc = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider);
+          foreach (AutomationElement s in w.FindAll(TreeScope.Descendants, sc)) {
+            var n = (s.Current.Name ?? "").ToLowerInvariant();
+            object o;
+            if (!n.StartsWith("volum") && s.TryGetCurrentPattern(RangeValuePattern.Pattern, out o) && ((RangeValuePattern)o).Current.Maximum > 5) { prog = s; break; }
+          }
         }
         if (prog != null) break;
       } catch { }
@@ -334,10 +346,40 @@ public static class SionUia {
     } while (sw.ElapsedMilliseconds < 1500);
     if (prog == null) return "";
     try {
+      // la barra solo cambia de segundo en segundo (medido el 1-1-2027): hacen falta más de 2 s para verla avanzar
       var r = (RangeValuePattern)prog.GetCurrentPattern(RangeValuePattern.Pattern);
       var a = r.Current.Value;
-      System.Threading.Thread.Sleep(1300);
+      System.Threading.Thread.Sleep(2300);
       return r.Current.Value > a ? "playing" : "paused";
+    } catch { return ""; }
+  }
+
+  /**
+   * Pulsa un botón del reproductor de YouTube POR DENTRO (sin teclas ni foco: la tecla «k» acababa en el buscador o
+   * en la barra de direcciones). what = "play" (reproducir/pausa) o "next". Devuelve "ok" o "" si no está el botón.
+   */
+  public static string YtButton(long hv, string what) {
+    try {
+      var w = AutomationElement.FromHandle(new IntPtr(hv));
+      var cls = what == "next" ? "ytp-next-button ytp-button" : "ytp-play-button ytp-button";
+      var b = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, cls));
+      // el YouTube nuevo (2027) ya no tiene botón «siguiente» en el reproductor: se abre el primer vídeo sugerido
+      // (la columna de la derecha, lo mismo que pondría la reproducción automática)
+      if (b == null && what == "next") {
+        var hl = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink);
+        foreach (AutomationElement a in w.FindAll(TreeScope.Descendants, hl)) {
+          if ((a.Current.ClassName ?? "").IndexOf("LockupMetadataViewModelTitle", StringComparison.OrdinalIgnoreCase) < 0) continue;
+          object vp;
+          if (!a.TryGetCurrentPattern(ValuePattern.Pattern, out vp) || ((ValuePattern)vp).Current.Value.IndexOf("watch?v=", StringComparison.Ordinal) < 0) continue;
+          object ip;
+          if (!a.TryGetCurrentPattern(InvokePattern.Pattern, out ip)) continue;
+          ((InvokePattern)ip).Invoke();
+          return "ok";
+        }
+      }
+      if (b == null) return "";
+      ((InvokePattern)b.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+      return "ok";
     } catch { return ""; }
   }
 

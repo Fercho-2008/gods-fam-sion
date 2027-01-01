@@ -578,13 +578,23 @@ export function makeCommands(d: Deps) {
         const key = 'apps.close:' + (proc ?? w.proc.toLowerCase())
         const doIt = async () => {
           await closeWindow(w.h)
-          return { ok: true, say: `Cierro ${name}. Si tenía algo sin guardar, el programa se lo preguntará.` }
+          // se COMPRUEBA: la ventana tiene que desaparecer (y el programa, si no tiene más ventanas)
+          const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+          for (let i = 0; i < 12; i++) {
+            await sleep(500)
+            const now = await listWindows().catch(() => [] as WinInfo[])
+            if (now.some((x) => x.h === w.h)) continue
+            if (!alive(w.pid) || now.some((x) => x.pid === w.pid)) return { ok: true, say: `${name} cerrado.` }
+          }
+          const still = (await listWindows().catch(() => [] as WinInfo[])).some((x) => x.h === w.h)
+          if (still) return { ok: false, say: `He pedido a ${name} que se cierre, pero sigue abierto: seguramente le pregunta algo (guardar cambios). Mírelo en la pantalla.` }
+          return { ok: false, say: `La ventana de ${name} se ha ido, pero el programa sigue abierto en segundo plano.` }
         }
         const v = decide({ action: 'apps.close' }, { approved: new Set(d.approved()), procedure: key })
         if (v.kind === 'deny') return { handled: true, ok: false, say: v.reason }
         if (v.kind === 'allow') {
           const r = await doIt()
-          record('apps.close', name, 'allow', 'ok', '')
+          record('apps.close', name, 'allow', r.ok ? 'ok' : 'error', r.say)
           return { handled: true, ...r }
         }
         const id = randomUUID()

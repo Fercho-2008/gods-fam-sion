@@ -118,6 +118,10 @@ switch ($a.op) {
   'volume' { [SionWin]::Volume([string]$a.vop, [int]$a.value) }
   'appvolume' { [SionWin]::AppVolume([string]$a.procs, [string]$a.vop, [int]$a.value) }
   'mediakey' { [SionWin]::MediaKey([string]$a.key) }
+  # vídeo recién abierto: si se quedó parado (el navegador no arranca vídeos en ventanas ocultas), se le da a reproducir
+  # antes de poner otra canción: pausa los YouTube que estén SONANDO (solo esos; devuelve cuántos)
+  'uiytpauseall' { $n = 0; foreach ($h in @(([string]$a.hs).Split(',') | Where-Object { $_ } | ForEach-Object { [long]$_ })) { if ([SionUia]::YtPlay($h) -eq 'playing') { [void][SionUia]::YtButton($h, 'play'); $n++ } }; [string]$n }
+  'uiytensure' { $h = [long]$a.h; $s = [SionUia]::YtPlay($h); if ($s -eq 'paused') { [void][SionUia]::YtButton($h, 'play'); Start-Sleep -Milliseconds 600; 'arrancado:' + [SionUia]::YtPlay($h) } else { $s } }
   'uiplay' {
     $hs = @(([string]$a.hs).Split(',') | Where-Object { $_ } | ForEach-Object { [long]$_ })
     $op = [string]$a.vop
@@ -129,10 +133,14 @@ switch ($a.op) {
     $states = ($hs | ForEach-Object { $st[$_] }) -join ','
     if (-not $t) { '{"target":0,"states":"' + $states + '"}' }
     else {
-      $keys = @{ play = 'k'; pause = 'k'; next = '+n'; prev = '+p' }[$op]
-      [void][SionWin]::KeysTo($t, $keys)
+      # el botón del reproductor por dentro (sin foco ni teclas); si no está, las teclas de YouTube como antes
+      $btn = if ($op -eq 'play' -or $op -eq 'pause') { [SionUia]::YtButton($t, 'play') } elseif ($op -eq 'next') { [SionUia]::YtButton($t, 'next') } else { '' }
+      if (-not $btn) { $keys = @{ play = 'k'; pause = 'k'; next = '+n'; prev = '+p' }[$op]; [void][SionWin]::KeysTo($t, $keys) }
       Start-Sleep -Milliseconds 700
       $after = if ($op -eq 'play' -or $op -eq 'pause') { [SionUia]::YtPlay($t) } else { '' }
+      # a veces el reproductor tarda en cambiar o no recoge la primera pulsación: se vuelve a mirar y, si hace falta, se pulsa otra vez
+      $want = @{ play = 'playing'; pause = 'paused' }[$op]
+      if ($want -and $after -and $after -ne $want) { Start-Sleep -Milliseconds 800; $after = [SionUia]::YtPlay($t); if ($after -ne $want) { [void][SionUia]::YtButton($t, 'play'); Start-Sleep -Milliseconds 700; $after = [SionUia]::YtPlay($t) } }
       '{"target":' + $t + ',"states":"' + $states + '","before":"' + $st[$t] + '","after":"' + $after + '"}'
     }
   }
@@ -196,6 +204,10 @@ export const setAppVolume = async (procs: string[], vop: string, value = 0): Pro
 export const mediaVolume = async (procs: string[], yt: number, vop: string, value = 0): Promise<{ found: number; level?: number; muted?: boolean; ytUnmuted?: boolean; ytUp?: boolean; silent?: boolean; ytBefore?: number; ytAfter?: number }> => JSON.parse(await helper({ op: 'uimedia', procs: procs.join(','), yt, vop, value }))
 /** Reproducir/pausar/siguiente en YouTube COMPROBÁNDOLO (hs = ventanas de YouTube). */
 export const ytPlay = async (hs: number[], vop: 'play' | 'pause' | 'next' | 'prev'): Promise<{ target: number; states: string; before?: string; after?: string }> => JSON.parse(await helper({ op: 'uiplay', hs: hs.join(','), vop }))
+/** vídeo de YouTube recién abierto en esa ventana: si está parado, se le da a reproducir (devuelve lo que ha pasado) */
+/** pausa los vídeos de YouTube que estén sonando en esas ventanas (antes de poner otra canción) */
+export const ytPauseAll = (hs: number[]) => (hs.length ? helper({ op: 'uiytpauseall', hs: hs.join(',') }) : Promise.resolve('0'))
+export const ytEnsure = (h: number) => helper({ op: 'uiytensure', h })
 export const mediaKey = (key: 'pause' | 'play' | 'next' | 'prev') => helper({ op: 'mediakey', key })
 export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, keys })
 

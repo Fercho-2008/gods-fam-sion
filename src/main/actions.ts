@@ -14,7 +14,7 @@ import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
 import { addFact, forgetFacts, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
-import { revealWindows } from './apps'
+import { listWindows, revealWindows, ytEnsure, ytPauseAll } from './apps'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
 const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
@@ -370,6 +370,11 @@ export function makeActions(d: ActionDeps) {
     const want = cmd.browser ?? d.browser()
     return guarded('web.open', url, '', async () => {
       const exe = want !== 'auto' ? browserExe(want) : null
+      // poner otra canción: antes se pausa el YouTube que esté sonando (petición del usuario, 1-1-2027)
+      if (!process.env.SION_TEST_NO_BROWSER && /youtube\.com\/watch/.test(url)) {
+        const playing = (await listWindows().catch(() => [])).filter((w) => /youtube/i.test(w.title) && ['chrome', 'msedge', 'brave', 'firefox', 'opera'].includes(w.proc.toLowerCase()))
+        await ytPauseAll(playing.map((w) => w.h)).catch(() => '0')
+      }
       if (process.env.SION_TEST_NO_BROWSER) console.log('[prueba] abriría ' + url + ' con ' + (exe ?? 'el navegador de Windows'))
       else if (exe) spawn(exe, [url], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
       else await shell.openExternal(url)
@@ -378,6 +383,12 @@ export function makeActions(d: ActionDeps) {
       if (!process.env.SION_TEST_NO_BROWSER) {
         const procs = exe ? [basename(exe).replace(/\.exe$/i, '').toLowerCase()] : ['chrome', 'msedge', 'brave', 'firefox', 'opera']
         for (const ms of [2500, 7000]) setTimeout(() => void revealWindows(procs).catch(() => 0), ms)
+        // «pon X»: si el vídeo se ha quedado parado (pasaba con la ventana oculta), se le da a reproducir una vez
+        if (/youtube\.com\/watch/.test(url))
+          setTimeout(async () => {
+            const yt = (await listWindows().catch(() => [])).find((w) => /youtube/i.test(w.title) && procs.includes(w.proc.toLowerCase()))
+            if (yt) void ytEnsure(yt.h).catch(() => '')
+          }, 8000)
       }
       const miss = want !== 'auto' && !exe ? ` No encuentro ${BROWSER_NAME[want] ?? want} instalado: lo abro con el navegador de Windows.` : ''
       return { ok: true, say: say + miss }

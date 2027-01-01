@@ -13,7 +13,13 @@ describe('lo básico se entiende sin IA', () => {
     ['para el vídeo', 'media'],
     ['pausa la canción', 'media'],
     ['para', 'media'],
-    ['baja el volumen del vídeo', 'media']
+    ['baja el volumen del vídeo', 'media'],
+    ['cierra GOD\'S FAM', 'close'],
+    ['cierra gods fam', 'close'],
+    ['pausa el vídeo', 'media'],
+    ['quita la pausa', 'media'],
+    ['siguiente vídeo', 'media'],
+    ['sube el volumen', 'media'] // primero el vídeo; sin vídeo, el de Windows
   ])('«%s»', (t, kind) => {
     const r = local(t)
     expect(r, t).not.toBeNull()

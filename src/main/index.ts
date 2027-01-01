@@ -467,10 +467,13 @@ app.whenReady().then(() => {
     // dice que lo hace («Abro…») o trae ACCIONES mal escritas: no se ha hecho nada; se le pide UNA vez que lo repita bien
     // red de seguridad (1-1-2027: «Abro GOD'S FAM» sin ACCIONES y no se abría): si lo que pidió el usuario lo entiende
     // la vía rápida (abrir, cerrar, pausar, volumen…), se hace ya con eso, sin volver a preguntar a la IA
-    if (!plan && !teaching && claimsAction(r.text)) {
+    // No depende de cómo lo diga la IA («Vídeo pausado», «GOD'S FAM cerrado»…): si la frase del usuario es una ORDEN clara
+    // (abrir, cerrar, colocar, volumen, vídeo, web, GOD'S FAM) y la IA no ha escrito la acción, se hace igual.
+    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf'])
+    if (!plan && !teaching) {
       const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
       const local = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
-      if (local && local.length && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
+      if (local && local.length && (claimsAction(r.text) || local.every((c) => ORDERS.has(c.kind))) && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
         plan = { actions: local, say: r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() }
         log?.add({ action: 'brain.plan', detail: r.text.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: 'sin ACCIONES: lo hago con la vía rápida (' + local.map((c) => c.kind).join(', ') + ')' })
       }
@@ -493,6 +496,8 @@ app.whenReady().then(() => {
       }
     }
     if (!plan) {
+      // se apunta lo que contestó sin hacer nada (para poder ver después por qué «no hace nada»)
+      log?.add({ action: 'brain.say', detail: ([...asked].reverse().find((m) => m.role === 'user')?.content ?? '').slice(0, 160), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: r.text.slice(0, 200) })
       const text = r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.'
       // la última frase suele ser la broma: se apunta para que no la repita otro día
       const parts = text.split(/(?<=[.!?…])\s+/)
