@@ -97,7 +97,9 @@ function fakeCf(opts: { deny?: boolean } = {}) {
     }
     const m = url.match(/namespaces\/([^/]+)\/values\/(.+)$/)
     if (m && method === 'PUT') {
-      kv.set(m[1] + '/' + m[2], String(init.body))
+      // como el de verdad: solo acepta el formulario con «value» (con texto suelto respondía 404)
+      if (!(init.body instanceof FormData)) return new Response('{"success":false}', { status: 404 })
+      kv.set(m[1] + '/' + m[2], String(init.body.get('value')))
       return Response.json({ success: true })
     }
     if (m) return kv.has(m[1] + '/' + m[2]) ? new Response(kv.get(m[1] + '/' + m[2])) : new Response('not found', { status: 404 })
