@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { DEFAULT_ORDER } from './brains'
 
+/** voz de Fish Audio por defecto: «Castellano» (la 09, elegida por el usuario el 1-1-2027) */
+export const FISH_DEFAULT_VOICE = '5bb94403e2a44a0fb0ae2829e97cdeda'
+/** la que venía antes por defecto («Narrador Terror»): quien la tenga sin haberla cambiado pasa a la nueva */
+const FISH_OLD_DEFAULT = 'f9488c0dd5b84b748fd51c6deda08846'
+
 const Provider = z.enum(['nvidia', 'gemini', 'groq'])
 
 export const QuickSchema = z.object({ label: z.string().trim().min(1).max(30), text: z.string().trim().min(2).max(200) })
@@ -33,8 +38,8 @@ export const SettingsSchema = z.object({
     cartesiaVoice: z.string().max(100).default('9aea78cb-ba89-4a82-aa15-31b55a89b75d'),
     /** ID de la voz en Inworld (va ANTES que Cartesia; lo pega el usuario en Ajustes) */
     inworldVoice: z.string().max(200).default(''),
-    /** ID de la voz en Fish Audio (la que eligió el usuario, 1-1-2027) */
-    fishVoice: z.string().max(100).default('f9488c0dd5b84b748fd51c6deda08846'),
+    /** ID de la voz en Fish Audio: «Castellano» (la 09, la que eligió el usuario el 1-1-2027) */
+    fishVoice: z.string().max(100).default(FISH_DEFAULT_VOICE),
     /** orden de las voces de pago (el usuario lo cambia en Ajustes); después de todas, Álvaro */
     order: z.array(z.enum(['inworld', 'fish', 'cartesia'])).max(3).default(['fish', 'inworld', 'cartesia']),
     /** ID de voz propio de cada clave (otra cuenta = otra copia de la voz con otro ID); vacío = el general */
@@ -83,7 +88,9 @@ export type Settings = z.infer<typeof SettingsSchema>
 
 export function parseSettings(raw: unknown): Settings {
   const r = SettingsSchema.safeParse(raw ?? {})
-  return r.success ? r.data : SettingsSchema.parse({})
+  const s = r.success ? r.data : SettingsSchema.parse({})
+  if (s.voice.fishVoice === FISH_OLD_DEFAULT) s.voice.fishVoice = FISH_DEFAULT_VOICE
+  return s
 }
 
 export function today(d = new Date()): string {

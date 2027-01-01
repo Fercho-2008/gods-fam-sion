@@ -1,4 +1,4 @@
-import { readyPieces, speakable, splitSentences } from '../shared/voice'
+import { pauseAfter, readyPieces, speakable, splitSentences, trimBounds } from '../shared/voice'
 import { applySink, micConstraints } from './audioDevices'
 
 /** Volumen actual (0–1) que mueve la esfera y las barras: de la voz de S.I.O.N. o del micrófono. */
@@ -27,15 +27,20 @@ function meter(an: AnalyserNode, source: 'sion' | 'mic', alive: () => boolean) {
 // ---------- hablar ----------
 let speakToken = 0
 let current: AudioBufferSourceNode | null = null
+/** trozos ya programados para sonar (se encadenan sin huecos): Escape los para todos */
+const scheduled = new Set<AudioBufferSourceNode>()
 
 /** Para de hablar al momento (p. ej. cuando el usuario empieza a hablar). */
 export function stopSpeaking(): void {
   speakToken++
-  try {
-    current?.stop()
-  } catch {
-    /* ya parado */
+  for (const s of [...scheduled, ...(current ? [current] : [])]) {
+    try {
+      s.stop()
+    } catch {
+      /* ya parado */
+    }
   }
+  scheduled.clear()
   current = null
 }
 
@@ -43,7 +48,11 @@ export function stopSpeaking(): void {
 export async function speakText(text: string, onError: (e: string) => void): Promise<void> {
   // nunca se queda colgado en «Respondiendo…»: cualquier fallo de audio termina la lectura
   try {
-    await speakInner(text, onError)
+    const parts = splitSentences(text)
+    if (!parts.length) return
+    const s = new StreamSpeaker(onError, () => {})
+    s.add(parts)
+    await s.end()
   } catch (e) {
     onError('No he podido leer la respuesta en voz alta: ' + (e instanceof Error ? e.message : String(e)))
   }
@@ -51,6 +60,7 @@ export async function speakText(text: string, onError: (e: string) => void): Pro
 
 /** Espera como mucho `ms`; si no, sigue (para no quedarse colgado). */
 const atMost = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<void>((r) => setTimeout(r, ms))])
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
 
 /** qué voz está hablando (o habló la última): Fish Audio, Inworld, Cartesia o Álvaro. La interfaz lo enseña. */
 let voiceBy = ''
@@ -61,67 +71,29 @@ export function onVoiceBy(f: (v: string) => void): () => void {
   return () => void byListeners.delete(f)
 }
 
-async function speakInner(text: string, onError: (e: string) => void): Promise<void> {
-  stopSpeaking()
-  const token = speakToken
-  const parts = splitSentences(text)
-  if (!parts.length) return
-  const ac = audio()
-  // con el programa en segundo plano, Chromium puede dejar el audio «suspendido» y resume() no acabar nunca
-  if (ac.state === 'suspended') await atMost(ac.resume(), 1500)
-  if (ac.state !== 'running') return onError('Windows no deja sonar el audio ahora mismo; la respuesta está escrita.')
-  await atMost(applySink(ac), 1500) // por el altavoz elegido en Ajustes
-  // pide dos frases a la vez (la voz las prepara en paralelo) y luego siempre una por delante
-  const asked: Promise<Awaited<ReturnType<typeof window.sion.speak>>>[] = parts.slice(0, 2).map((p) => window.sion.speak(p))
-  for (let i = 0; i < parts.length; i++) {
-    const r = await asked[i]
-    if (token !== speakToken) return
-    if (i + 2 < parts.length) asked[i + 2] = window.sion.speak(parts[i + 2])
-    if (!r.ok) return onError(r.error)
-    if (r.by && r.by !== voiceBy) {
-      voiceBy = r.by
-      byListeners.forEach((f) => f(voiceBy))
-    }
-    const buf = await ac.decodeAudioData(r.mp3.slice().buffer)
-    if (token !== speakToken) return
-    await new Promise<void>((done) => {
-      const src = ac.createBufferSource()
-      const an = ac.createAnalyser()
-      an.fftSize = 512
-      src.buffer = buf
-      src.connect(an).connect(ac.destination)
-      current = src
-      let playing = true
-      const finish = () => {
-        if (!playing) return
-        playing = false
-        clearTimeout(guard)
-        done()
-      }
-      src.onended = finish
-      // por si el audio no avisa al terminar: como mucho, lo que dura la frase + 2 s
-      const guard = setTimeout(finish, buf.duration * 1000 + 2000)
-      meter(an, 'sion', () => playing && token === speakToken)
-      src.start()
-    })
-  }
-}
+type Prepared = { ok: true; buf: AudioBuffer; by?: string } | { ok: false; error: string }
 
-type Spoken = Awaited<ReturnType<typeof window.sion.speak>>
+/** cuántos trozos se piden por delante del que suena (la voz los prepara en paralelo) */
+const AHEAD = 3
 
 /**
- * Habla MIENTRAS el cerebro escribe: cada vez que llega más texto (push) pide la voz de los trozos ya listos
- * (readyPieces: el primero puede cortarse en una coma) y los va sonando en orden, sin esperar a la respuesta entera.
- * Escape / stopSpeaking() lo para como a cualquier otra lectura.
+ * Lee en voz alta trozo a trozo, encadenados SIN huecos: a cada trozo se le quita el silencio que trae la voz al principio
+ * y al final (Fish trae ~0,07 s + ~0,2 s) y se pone la pausa que toca según cómo acaba (pauseAfter: coma corta, punto
+ * normal, pregunta algo más). El siguiente se pide y se decodifica mientras suena el actual y se programa al milímetro.
+ * También habla MIENTRAS el cerebro escribe (push con el texto acumulado; readyPieces decide qué trozos ya se pueden leer).
+ * Escape / stopSpeaking() lo para todo.
  */
 export class StreamSpeaker {
   private token = 0
-  private asked: Promise<Spoken>[] = []
+  private texts: string[] = []
+  private asked: (Promise<Prepared> | undefined)[] = []
   private taken = 0
   private seen = ''
   private closed = false
   private wake: (() => void) | null = null
   private loop: Promise<void> | null = null
+  /** el trozo que toca sonar ahora */
+  private at = 0
   constructor(
     private onError: (e: string) => void,
     private onStart: () => void
@@ -136,10 +108,10 @@ export class StreamSpeaker {
 
   /** ¿Ha empezado ya a pedir o sonar algo? */
   get started(): boolean {
-    return this.asked.length > 0
+    return this.texts.length > 0
   }
 
-  /** Llega más texto (el texto COMPLETO hasta ahora, no solo lo nuevo). */
+  /** Llega más texto del cerebro (el texto COMPLETO hasta ahora, no solo lo nuevo). */
   push(full: string, final = false): void {
     if (!this.alive || this.closed) return
     // si el cerebro cambia lo ya escrito (no debería), se deja de leer por aquí y no se repite nada
@@ -147,8 +119,15 @@ export class StreamSpeaker {
     this.seen = full
     const { pieces, upto } = readyPieces(full, this.taken, final)
     this.taken = upto
-    if (!pieces.length) return
-    for (const p of pieces) this.asked.push(window.sion.speak(speakable(p))) // «Sion», «God's Fam»… como en la lectura normal
+    this.add(pieces.map(speakable)) // «Sion», «God's Fam»… como en la lectura normal
+  }
+
+  /** Añade trozos ya listos para la voz. */
+  add(pieces: string[]): void {
+    if (!this.alive || this.closed || !pieces.length) return
+    this.texts.push(...pieces.filter((p) => p.trim()))
+    // se piden YA (no cuando acabe el trozo que suena): así llegan a tiempo
+    for (let k = this.at; k <= this.at + AHEAD; k++) this.ensure(k)
     if (!this.loop) {
       this.onStart()
       this.loop = this.play().catch((e) => this.onError('No he podido leer la respuesta en voz alta: ' + (e instanceof Error ? e.message : String(e))))
@@ -157,8 +136,8 @@ export class StreamSpeaker {
   }
 
   /** Ya no llegará más texto. Devuelve cuando termina de hablar. */
-  async end(final: string): Promise<void> {
-    this.push(final, true)
+  async end(final?: string): Promise<void> {
+    if (final !== undefined) this.push(final, true)
     this.close()
     await this.loop
   }
@@ -169,54 +148,74 @@ export class StreamSpeaker {
     this.wake?.()
   }
 
+  /** pide (y decodifica) el trozo i si aún no se ha pedido */
+  private ensure(i: number): void {
+    const ac = audio()
+    if (i >= this.texts.length || this.asked[i]) return
+    this.asked[i] = window.sion.speak(this.texts[i]).then(
+      async (r): Promise<Prepared> => (r.ok ? { ok: true, buf: await ac.decodeAudioData(r.mp3.slice().buffer), by: r.by } : r),
+      (e): Prepared => ({ ok: false, error: String(e) })
+    )
+  }
+
   private async play(): Promise<void> {
     const ac = audio()
+    // con el programa en segundo plano, Chromium puede dejar el audio «suspendido» y resume() no acabar nunca
     if (ac.state === 'suspended') await atMost(ac.resume(), 1500)
     if (ac.state !== 'running') return this.onError('Windows no deja sonar el audio ahora mismo; la respuesta está escrita.')
-    await atMost(applySink(ac), 1500)
+    await atMost(applySink(ac), 1500) // por el altavoz elegido en Ajustes
+    let nextAt = 0
+    let lastEnd = 0
     for (let i = 0; ; ) {
       if (!this.alive) return
-      if (i >= this.asked.length) {
-        if (this.closed) return
+      this.at = i
+      for (let k = i; k <= i + AHEAD; k++) this.ensure(k)
+      if (i >= this.texts.length) {
+        if (this.closed) break
         await new Promise<void>((r) => (this.wake = r))
         this.wake = null
         continue
       }
-      const r = await this.asked[i++]
+      const r = (await this.asked[i])!
       if (!this.alive) return
       if (!r.ok) return this.onError(r.error)
       if (r.by && r.by !== voiceBy) {
         voiceBy = r.by
         byListeners.forEach((f) => f(voiceBy))
       }
-      const buf = await ac.decodeAudioData(r.mp3.slice().buffer)
-      if (!this.alive) return
-      await playBuffer(ac, buf, this.token)
+      const d = r.buf.getChannelData(0)
+      const [a, z] = trimBounds(d, r.buf.sampleRate)
+      const when = Math.max(ac.currentTime + 0.02, nextAt)
+      const dur = Math.max(0.05, (z - a) / r.buf.sampleRate)
+      schedule(ac, r.buf, when, a / r.buf.sampleRate, dur, this.token)
+      lastEnd = when + dur
+      nextAt = lastEnd + pauseAfter(this.texts[i])
+      i++
+      // el siguiente se programa un poco antes de que acabe este (ya pedido y decodificado): sin huecos
+      await sleep((lastEnd - 0.3 - ac.currentTime) * 1000)
     }
+    // espera a que termine el último trozo
+    while (this.alive && ac.currentTime < lastEnd) await sleep(Math.min(200, (lastEnd - ac.currentTime) * 1000 + 10))
   }
 }
 
-/** Suena un audio ya decodificado; vuelve al terminar (o si no avisa, lo que dura + 2 s). */
-function playBuffer(ac: AudioContext, buf: AudioBuffer, token: number): Promise<void> {
-  return new Promise<void>((done) => {
-    const src = ac.createBufferSource()
-    const an = ac.createAnalyser()
-    an.fftSize = 512
-    src.buffer = buf
-    src.connect(an).connect(ac.destination)
-    current = src
-    let playing = true
-    const finish = () => {
-      if (!playing) return
-      playing = false
-      clearTimeout(guard)
-      done()
-    }
-    src.onended = finish
-    const guard = setTimeout(finish, buf.duration * 1000 + 2000)
-    meter(an, 'sion', () => playing && token === speakToken)
-    src.start()
-  })
+/** Programa un trozo para sonar en `when` (reloj del audio), desde `offset` y durante `dur` segundos. */
+function schedule(ac: AudioContext, buf: AudioBuffer, when: number, offset: number, dur: number, token: number): void {
+  const src = ac.createBufferSource()
+  const an = ac.createAnalyser()
+  an.fftSize = 512
+  src.buffer = buf
+  src.connect(an).connect(ac.destination)
+  scheduled.add(src)
+  src.onended = () => scheduled.delete(src)
+  src.start(when, offset, dur)
+  // la esfera se mueve con la voz solo mientras suena este trozo
+  const waitStart = () => {
+    if (token !== speakToken) return
+    if (ac.currentTime < when) return void setTimeout(waitStart, 20)
+    meter(an, 'sion', () => token === speakToken && ac.currentTime < when + dur)
+  }
+  waitStart()
 }
 
 /** Reproduce un audio ya hecho (las muestras de Cartesia), por el altavoz elegido. */

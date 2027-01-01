@@ -35,7 +35,7 @@ try {
   check(await page.isVisible('.cartesiap >> text=Sin claves: habla Álvaro'), 'Ajustes: Cartesia sin claves → Álvaro')
 check((await page.locator('.cartesiap .ca-key').count()) === 1, 'Ajustes: Cartesia enseña solo un hueco libre (caben 10)')
 check(await page.isVisible('.fishp >> text=Sin claves: pasa a Inworld'), 'Ajustes: orden Fish Audio → Inworld → Cartesia')
-check(await page.isVisible('.fishp >> text=Ahora: la voz elegida en Fish Audio'), 'Ajustes: Fish Audio con su voz por defecto')
+check(await page.isVisible('.fishp >> text=Ahora: Castellano (la elegida)'), 'Ajustes: Fish Audio con su voz por defecto')
 await page.click('.inworldp .ca-up')
 check(await page.locator('.voicep h2 >> text=Voz de Inworld (1.ª)').waitFor({ timeout: 4000 }).then(() => true, () => false), 'Ajustes: la flecha ▲ sube Inworld al primer puesto')
 await page.click('.inworldp .ca-down')

@@ -67,7 +67,7 @@ export function fishSpeech(text: string, voiceId: string) {
 /**
  * Mientras el cerebro escribe: qué trozos de `text` (desde el carácter `from`) ya se pueden leer en voz alta.
  * Un trozo acaba en fin de frase (. ! ? seguido de espacio; «…» no corta). El PRIMERO también puede acabar en una coma
- * si ya lleva 35 letras: así S.I.O.N. empieza a hablar antes de que la frase entera esté escrita.
+ * si ya lleva 60 letras (con menos, la coma cortaba la entonación): así S.I.O.N. empieza a hablar antes de que la frase entera esté escrita.
  * final = el texto ya está completo (lo que quede es el último trozo).
  */
 export function readyPieces(text: string, from: number, final: boolean): { pieces: string[]; upto: number } {
@@ -80,7 +80,7 @@ export function readyPieces(text: string, from: number, final: boolean): { piece
     const end = m.index + 1
     const piece = text.slice(upto, end).trim()
     const comma = /[,;:]/.test(m[0])
-    if (comma && !(from === 0 && pieces.length === 0 && piece.length >= 35)) continue
+    if (comma && !(from === 0 && pieces.length === 0 && piece.length >= 60)) continue
     if (piece.replace(/[^\p{L}\p{N}]/gu, '').length === 0) continue
     pieces.push(piece)
     upto = end
@@ -91,6 +91,36 @@ export function readyPieces(text: string, from: number, final: boolean): { piece
     upto = text.length
   }
   return { pieces, upto }
+}
+
+/**
+ * Pausa (en segundos) que se deja DESPUÉS de un trozo, según cómo acaba. Medido el 1-1-2027 en la voz de Fish «Castellano»:
+ * dentro de una misma frase sus pausas de punto son de 0,25-0,28 s; una coma natural, ~0,12 s.
+ */
+export function pauseAfter(piece: string): number {
+  const t = piece.trim()
+  if (/[?!]["»”)]*$/.test(t)) return 0.32
+  if (/…["»”)]*$/.test(t)) return 0.38 // «…» al final de un trozo: el remate viene en el siguiente
+  if (/[.]["»”)]*$/.test(t)) return 0.28
+  if (/[,;:]$/.test(t)) return 0.12
+  return 0.2
+}
+
+/**
+ * Dónde empieza y acaba la voz de verdad en un trozo de audio (quita el silencio que traen las voces al principio y al
+ * final), con 15 ms de margen a cada lado. Devuelve [primera muestra, última muestra + 1].
+ */
+export function trimBounds(d: ArrayLike<number>, sampleRate: number, rel = 0.02): [number, number] {
+  let peak = 0
+  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]))
+  if (peak === 0) return [0, d.length]
+  const thr = peak * rel
+  let a = 0
+  while (a < d.length && Math.abs(d[a]) < thr) a++
+  let z = d.length - 1
+  while (z > a && Math.abs(d[z]) < thr) z--
+  const m = Math.round(sampleRate * 0.015)
+  return [Math.max(0, a - m), Math.min(d.length, z + 1 + m)]
 }
 
 /** Bromas cortas al pasar a la voz siguiente porque la anterior se quedó sin saldo (decisión del usuario, 1-1-2027). */
@@ -173,7 +203,7 @@ export function splitSentences(text: string, maxLen = 220): string[] {
   if (out[0] && out[0].length > 90) {
     const s = out[0]
     let cut = s.lastIndexOf(', ', 90)
-    if (cut < 25) cut = s.lastIndexOf(' ', 80)
+    if (cut < 45) cut = s.lastIndexOf(' ', 80)
     if (cut > 0) out.splice(0, 1, s.slice(0, cut + 1).trim(), s.slice(cut + 1).trim())
   }
   // un trozo demasiado largo se corta por comas o espacios

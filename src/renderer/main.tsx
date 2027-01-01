@@ -1561,7 +1561,7 @@ const PAID: Record<PaidVoice, { name: string; voiceHelp: string; keyHelp: string
   fish: { name: 'Fish Audio', voiceHelp: 'El ID de la voz en Fish Audio (en la página de la voz, «Copy Model Id»).', keyHelp: 'clave de fish.audio (API Keys)', irony: 'Usa el modelo GRATIS y rápido de Fish Audio (s2.1-pro-free): no gasta saldo, dentro de un uso razonable.' },
   cartesia: { name: 'Cartesia', voiceHelp: 'El ID de la voz en Cartesia (en su biblioteca de voces, «Copy ID»).', keyHelp: 'sk_car_…', irony: 'En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo.' }
 }
-const KNOWN_VOICES: Record<string, string> = { '9aea78cb-ba89-4a82-aa15-31b55a89b75d': 'Octavio', f9488c0dd5b84b748fd51c6deda08846: 'la voz elegida en Fish Audio' }
+const KNOWN_VOICES: Record<string, string> = { '9aea78cb-ba89-4a82-aa15-31b55a89b75d': 'Octavio', '5bb94403e2a44a0fb0ae2829e97cdeda': 'Castellano (la elegida)' }
 
 /** Las voces de pago en el orden elegido (con flechas para cambiarlo); al final de todas, Álvaro. */
 function PaidVoices() {
