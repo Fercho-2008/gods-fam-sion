@@ -68,6 +68,8 @@ interface Deps {
   /** Gmail (API oficial) y quien resume los correos (el cerebro, con los correos marcados como «no fiables»). */
   mail?: { gmail: Gmail; summarize(mails: string): Promise<string | null> }
   /** WhatsApp Web: contactos de este ordenador y el envío (solo tras la doble confirmación). */
+  /** Fase G: habilidades probadas y propuestas (src/main/skills.ts) */
+  skills?: { learn(app: string, goal: string): Promise<{ ok: boolean; say: string }>; retest(q: string): Promise<{ ok: boolean; say: string }>; describe(): string; propose(what: string, why: string, asked: string): string }
   /** Fase F: tareas con objetivo (src/main/goals.ts) */
   goals?: { start(goal: string, done?: string): string; ctl(op: 'pause' | 'resume' | 'stop' | 'status', which?: string): string; stopAll(): number }
   /** órdenes para luego (src/main/scheduler.ts) */
@@ -336,6 +338,25 @@ export function makeCommands(d: Deps) {
         record('goal.start', cmd.goal, 'allow', 'ok', cmd.done ?? '')
         return { handled: true, ok: true, say: d.goals.start(cmd.goal, cmd.done) }
       }
+      case 'learn':
+      case 'skills': {
+        const sk = d.skills
+        if (!sk) return { handled: true, ok: false, say: 'Todavía no sé aprender habilidades en este ordenador.' }
+        if (cmd.kind === 'skills' && cmd.op === 'list') return { handled: true, ok: true, say: sk.describe() }
+        const job = cmd.kind === 'learn' ? () => sk.learn(cmd.app, cmd.goal) : () => sk.retest(cmd.which ?? '')
+        // aprender tarda (3 pruebas de verdad): por detrás, y avisa al terminar
+        if (d.later) {
+          void job()
+            .then((out) => d.later!(out))
+            .catch((e: unknown) => d.later!({ ok: false, say: `No he podido aprenderlo: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}` }))
+          return { handled: true, ok: true, say: cmd.kind === 'learn' ? `Me pongo a aprender «${cmd.goal}» en ${cap(cmd.app)}: lo pruebo de verdad varias veces y le digo cómo ha ido.` : 'Vuelvo a probar esa habilidad y le digo cómo ha ido.' }
+        }
+        const out = await job()
+        return { handled: true, ...out }
+      }
+      case 'propose':
+        if (!d.skills) return { handled: true, ok: false, say: `Eso todavía no sé hacerlo: me falta ${cmd.what}.` }
+        return { handled: true, ok: false, say: d.skills.propose(cmd.what, cmd.why ?? '', '') }
       case 'goalCtl':
         if (!d.goals) return { handled: true, ok: false, say: 'No tengo tareas largas en este ordenador.' }
         return { handled: true, ok: true, say: d.goals.ctl(cmd.op, cmd.which) }

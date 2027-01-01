@@ -9,7 +9,10 @@ import { Fish } from './voice/fish'
 import { VOICE_SLOTS } from './voice/ring'
 import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
-import { findApp, initApps, loadStoreApps, setAppVolume } from './apps'
+import { closeWindow, findApp, initApps, listWindows, loadStoreApps, procOf, setAppVolume, uiSnapshot } from './apps'
+import { Skills } from './skills'
+import { SkillShareZ, skillsPrompt } from '@shared/skills'
+import { hostname } from 'node:os'
 import { makeCommands } from './commands'
 import { Notes } from './notes'
 import { browserExe, makeActions } from './actions'
@@ -19,7 +22,7 @@ import { SionMonitor } from './monitor'
 import { ACTION_CATALOG, extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { Goals } from './goals'
 import { isTeaching, TEACH_NOTE, addFact, liveFacts, liveShortcuts, matchShortcut, memoryPrompt, removeFact, removeShortcut, saveShortcut, shortcutId, shortcutRequest } from '@shared/memory'
-import { MemoryStore } from './memorySync'
+import { MemoryStore, syncError } from './memorySync'
 import { ShareSync } from './shareSync'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -41,7 +44,7 @@ import { PcWatch } from './watch'
 import { Initiative } from './initiative'
 import { INIT_LEVELS, problemReason, urgentReason } from '@shared/initiative'
 import { asksAboutPc, envPrompt, obsEvent, obsFrames, procsPrompt, type Device } from '@shared/environment'
-import { Pilot } from './pilot'
+import { Pilot, describeEls, recipeKey } from './pilot'
 import { Knowledge } from './knowledge'
 import { exploreFor, isGodsFam, learnGodsFamFromCode, learnGodsFamHelp, studyProgram } from './study'
 import { Obs } from './obs'
@@ -580,6 +583,7 @@ app.whenReady().then(() => {
     const history: ChatMessage[] = [
       ...(ctx ? [{ role: 'system' as const, content: ctx }] : []),
       ...(memPrompt ? [{ role: 'system' as const, content: memPrompt }] : []),
+      ...(skills && skillsPrompt(skills.list()) ? [{ role: 'system' as const, content: skillsPrompt(skills.list()) }] : []),
       ...asked,
       ...(teaching ? [{ role: 'user' as const, content: TEACH_NOTE }] : []),
       ...(note ? [{ role: 'user' as const, content: `(Aviso del programa, no del usuario) Lo intenté sin IA y salió esto: «${note}». Razona qué quería de verdad el usuario con el estado del ordenador y hazlo con el catálogo, o explica claro qué pasa.` }] : [])
@@ -1352,7 +1356,14 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
   const lateOnes = scheduler.load()
   // Fase F: tareas con objetivo (se crean justo después, porque usan el ejecutor)
   let goals: Goals | undefined
+  let skills: Skills | undefined
   const commands = makeCommands({
+    skills: {
+      learn: (a, g) => skills!.learn(a, g),
+      retest: (q) => skills!.retest(q),
+      describe: () => skills!.describe(),
+      propose: (w, why, asked) => skills!.propose(w, why, asked)
+    },
     goals: {
       start: (g, dn) => goals!.start(g, dn),
       ctl: (op, w) => goals!.ctl(op, w),
@@ -1413,6 +1424,74 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     tell: (out, by) => win?.webContents.send('task:later', 'confirm' in out ? out : { ...out, meta: by === 'sion' ? 'por iniciativa · investigación' : 'tarea por detrás' }),
     board: tasks,
     log: (action, detail, ok, message) => log?.add({ action, detail: detail.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: ok ? 'ok' : 'error', message })
+  })
+  // ---- Fase G: habilidades aprendidas y probadas de verdad (archivos aparte en «habilidades/») y propuestas ----
+  const winsOf = async (q: string): Promise<number[]> => {
+    const e = findApp(q)
+    const p = e ? ((await procOf(e).catch(() => null)) ?? '').toLowerCase() : ''
+    const name = (e?.name ?? q).toLowerCase()
+    const own = app.getAppMetrics().map((m) => m.pid)
+    return (await listWindows()).filter((w) => !own.includes(w.pid) && ((p && w.proc.toLowerCase() === p) || w.title.toLowerCase().includes(name))).map((w) => w.h)
+  }
+  skills = new Skills({
+    dir: join(dir, 'habilidades'),
+    resolve: async (q) => {
+      const e = findApp(q)
+      if (!e) return null
+      return { name: e.name, proc: ((await procOf(e).catch(() => null)) ?? e.name).toLowerCase() }
+    },
+    windows: winsOf,
+    closeWindow: (h) => closeWindow(h),
+    howTo: (proc, a, goal) => ensureHowTo(proc, a, goal),
+    exec: (c) => commands.run(c, true),
+    judge: async (a, goal) => {
+      const h = (await winsOf(a))[0]
+      if (!h) return { done: false, hint: 'no veo la ventana del programa' }
+      return learn.judge(a, goal, undefined, describeEls(await uiSnapshot(h)))
+    },
+    recipeKey,
+    log: (action, detail, ok, message) => log?.add({ action, detail: detail.slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: ok ? 'ok' : 'error', message }),
+    progress: (say) => win?.webContents.send('task:later', { ok: true, say, meta: 'aprendiendo' }),
+    pc: hostname().slice(0, 60),
+    changed: () => {
+      clearTimeout(skillTimer)
+      skillTimer = setTimeout(() => void syncSkills(), 5000)
+    }
+  })
+  // las habilidades se comparten entre sus PCs con la clave de Cloudflare (petición del usuario, 1-1-2027), en el valor
+  // «habilidades» de su almacén; con los pasos exactos del piloto. Si la copia de la nube no se entiende, no se pisa.
+  const SKILLS_KV = process.env.SION_SKILLS_KV || 'habilidades'
+  let skillTimer: ReturnType<typeof setTimeout> | undefined
+  let skillSyncing = false
+  const syncSkills = async () => {
+    if (skillSyncing || !memory.kv.ready() || !skills) return
+    skillSyncing = true
+    try {
+      const raw = await memory.kv.get(SKILLS_KV)
+      const remote = SkillShareZ.parse(raw ? JSON.parse(raw) : {})
+      const merged = skills.importShare(remote, pilot.raw())
+      const got = pilot.addMissing(merged.recipes)
+      const out = JSON.stringify(merged)
+      if (out !== JSON.stringify(remote)) await memory.kv.put(SKILLS_KV, out, 'las habilidades')
+      log?.add({ action: 'skill.sync', detail: `${merged.skills.length} habilidades`, verdict: 'allow', approvedBy: 'auto', result: 'ok', message: got ? `${got} recetas nuevas del otro PC` : '' })
+    } catch (e) {
+      log?.add({ action: 'skill.sync', detail: 'compartir habilidades', verdict: 'allow', approvedBy: 'auto', result: 'error', message: syncError(e, 'las habilidades').slice(0, 200) })
+    } finally {
+      skillSyncing = false
+    }
+  }
+  if (!process.env.SION_BENCH) {
+    setTimeout(() => void syncSkills(), 15_000)
+    setInterval(() => void syncSkills(), 30 * 60_000)
+  }
+  ipcMain.handle('skills:list', () => ({ skills: skills!.list(), proposals: skills!.proposals() }))
+  ipcMain.handle('skills:remove', (_e, id: unknown) => {
+    skills!.remove(z.string().max(80).regex(/^[a-z0-9-]+$/).parse(id))
+    return { skills: skills!.list(), proposals: skills!.proposals() }
+  })
+  ipcMain.handle('proposals:set', (_e, id: unknown, st: unknown) => {
+    skills!.setProposal(z.string().max(40).parse(id), z.enum(['nueva', 'aceptada', 'descartada']).parse(st))
+    return { skills: skills!.list(), proposals: skills!.proposals() }
   })
   // las tareas que quedaron a medias siguen (cuando la ventana ya está lista para decirlo)
   if (!process.env.SION_BENCH) setTimeout(() => goals?.resumeAll(), Number(process.env.SION_GOALS_DELAY_MS) || 8000)

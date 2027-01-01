@@ -53,6 +53,9 @@ export function stepLabel(c: Command): string {
     case 'lock': return 'Bloquear el ordenador'
     case 'stopTask': return 'Parar las tareas por detrás'
     case 'goal': return `Tarea: ${c.goal}`
+    case 'learn': return `Aprender: ${c.goal} (${cap(c.app)})`
+    case 'skills': return c.op === 'list' ? 'Decir las habilidades' : 'Volver a probar una habilidad'
+    case 'propose': return `Apuntar la propuesta: ${c.what}`
     case 'goalCtl': return ({ pause: 'Pausar la tarea', resume: 'Seguir con la tarea', stop: 'Parar la tarea', status: 'Decir cómo va la tarea' } as const)[c.op]
     case 'later': return `Para luego: ${c.text}`
     case 'pending': return c.op === 'list' ? 'Decir lo pendiente' : 'Quitar lo pendiente'

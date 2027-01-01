@@ -101,12 +101,48 @@ const norm = (s: string) =>
 export const recipeKey = (proc: string, goal: string) => `${proc.toLowerCase()}|${norm(goal)}`
 
 /** Lista compacta para la IA (lo útil primero; los textos largos recortados). */
-export function describeEls(els: UiEl[], max = 180): string {
-  const useful = els.filter((e) => e.en && (e.p || e.n))
-  return useful
+export function describeEls(els: UiEl[], max = 180, proc?: string, goal = ''): string {
+  return cleanEls(els, proc, goal)
     .slice(0, max)
     .map((e) => [e.i, e.t, e.n.replace(/\|/g, '/'), e.v.replace(/\|/g, '/'), e.s, e.p, (e.g ?? '').replace(/\|/g, '/'), e.z ?? ''].join('|').replace(/\|+$/, ''))
     .join('\n')
+}
+
+const BROWSER_PROCS = new Set(['chrome', 'msedge', 'brave', 'firefox', 'opera', 'vivaldi'])
+const rectOf = (e: UiEl) => {
+  const p = (e.r ?? '').split(',').map(Number)
+  return p.length === 4 && p.every(Number.isFinite) ? { x: p[0], y: p[1], w: p[2], h: p[3] } : null
+}
+/**
+ * Elementos más limpios (ideas de Windows-MCP, licencia MIT): fuera lo desactivado o sin nombre ni acción, fuera los
+ * repetidos (mismo tipo, nombre, valor y grupo) y, en un NAVEGADOR, solo la página (lo que cae dentro de su documento)
+ * más la barra de direcciones: las pestañas, marcadores y menús del navegador no sirven para hacer algo en la web.
+ */
+/** objetivos que SÍ necesitan los botones del propio navegador */
+const BROWSER_CHROME_GOAL = /pesta[ñn]a|marcador|favorit|historial|descarg|extensi|navegador|configuraci|ajustes|ventana|zoom|imprim/i
+export function cleanEls(els: UiEl[], proc?: string, goal = ''): UiEl[] {
+  let useful = els.filter((e) => e.en && (e.p || e.n))
+  if (proc && BROWSER_PROCS.has(proc.toLowerCase().replace(/\.exe$/, '')) && !BROWSER_CHROME_GOAL.test(goal)) {
+    const docs = useful.filter((e) => e.t === 'Document').map((e) => ({ e, r: rectOf(e) })).filter((x) => x.r && x.r.w * x.r.h > 0)
+    const doc = docs.sort((a, b) => b.r!.w * b.r!.h - a.r!.w * a.r!.h)[0]
+    if (doc && useful.length > 40) {
+      const d = doc.r!
+      const inside = (e: UiEl) => {
+        const r = rectOf(e)
+        return !!r && r.x >= d.x - 2 && r.y >= d.y - 2 && r.x + r.w <= d.x + d.w + 2 && r.y + r.h <= d.y + d.h + 2
+      }
+      const address = (e: UiEl) => e.t === 'Edit' && /direcci|address|buscar con|search or|escribe una url|type a url/i.test(e.n)
+      const page = useful.filter((e) => e === doc.e || inside(e) || address(e))
+      if (page.length >= 5) useful = page
+    }
+  }
+  const seen = new Set<string>()
+  return useful.filter((e) => {
+    const k = `${e.t}|${e.n}|${e.v}|${e.g ?? ''}|${e.s}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
 }
 
 /** Saca el JSON de la respuesta de la IA (a veces lo envuelve en ```json … ```). */
@@ -139,6 +175,24 @@ export class Pilot {
   remove(key: string): void {
     delete this.recipes[key]
     this.save()
+  }
+  /** Fase G: las recetas tal cual (para compartir las de las habilidades con sus otros PCs) */
+  raw(): Record<string, Recipe> {
+    return { ...this.recipes }
+  }
+  /** recetas que llegan del otro PC: solo las que faltan aquí y con forma válida (si fallan aquí, se resuelven de nuevo) */
+  addMissing(recs: Record<string, unknown>): number {
+    let n = 0
+    for (const [key, r] of Object.entries(recs)) {
+      if (this.recipes[key] || !r || typeof r !== 'object') continue
+      const x = r as Recipe
+      if (typeof x.app !== 'string' || typeof x.goal !== 'string' || !Array.isArray(x.steps) || x.steps.length > 40) continue
+      if (!x.steps.every((s) => s && ['click', 'type', 'toggle', 'select', 'expand', 'collapse'].includes(s.act) && typeof s.n === 'string' && typeof s.t === 'string')) continue
+      this.recipes[key] = { app: x.app, goal: x.goal, steps: x.steps, uses: 0, at: typeof x.at === 'string' ? x.at : new Date().toISOString() }
+      n++
+    }
+    if (n) this.save()
+    return n
   }
   private save(): void {
     const tmp = this.d.recipesFile + '.tmp'
@@ -174,6 +228,8 @@ export class Pilot {
     let searches = 0
     const fails = new Map<string, number>()
     let found = ''
+    /** cómo estaba el programa antes de cada paso (nombres, valores y estados): si cambia, repetir no es dar vueltas */
+    const states: string[] = []
     const know = (() => { try { return this.d.know?.(app, goal) ?? '' } catch { return '' } })()
     for (let n = 0; n < 12; n++) {
       if (opts.stop?.()) return { ...STOPPED, steps: done.length }
@@ -184,13 +240,14 @@ export class Pilot {
         return { ok: false, say: `No puedo leer la ventana de ${app}: ${e instanceof Error ? e.message.slice(0, 120) : e}`, steps: done.length }
       }
       if (!els.length) return { ok: false, say: `La ventana de ${app} no deja ver sus botones por dentro: este programa no lo puedo manejar sin el ratón.`, steps: done.length }
+      states.push(els.map((e) => `${e.n}|${e.v}|${e.s}`).join('\n'))
       const user = [
         `PROGRAMA: ${app}`,
         `OBJETIVO: ${goal}`,
         history.length ? `PASOS HECHOS:\n${history.join('\n')}` : 'PASOS HECHOS: ninguno',
         found ? `LO QUE DICE INTERNET:\n${found}` : '',
         know ? `LO QUE YA SABES DE ESTE PROGRAMA (aprendido antes; compruébalo con los elementos de ahora):\n${know}` : '',
-        `ELEMENTOS AHORA:\n${describeEls(els)}`
+        `ELEMENTOS AHORA:\n${describeEls(els, 180, proc, goal)}`
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -246,7 +303,10 @@ export class Pilot {
       }
       // tres veces lo mismo seguido = está dando vueltas
       const sig = `${act}:${el.n}:${el.t}:${text ?? ''}`
-      if (done.length >= 2 && done.slice(-2).every((x) => `${x.act}:${x.n}:${x.t}:${x.text ?? ''}` === sig)) {
+      // (pulsar «Acercar» 3 veces para llegar al 200 % sí avanza: el programa cambia entre pulsaciones; medido el 1-1-2027 en Paint)
+      const changed = states.length >= 3 && states.at(-1) !== states.at(-2) && states.at(-2) !== states.at(-3)
+      const runLen = done.length - done.map((x) => `${x.act}:${x.n}:${x.t}:${x.text ?? ''}` === sig).lastIndexOf(false) - 1
+      if (done.length >= 2 && done.slice(-2).every((x) => `${x.act}:${x.n}:${x.t}:${x.text ?? ''}` === sig) && (!changed || runLen >= 6)) {
         return { ok: false, say: `Me he quedado atascado en ${app} (repetía «${el.n || el.t}»). No lo doy por hecho.`, steps: done.length }
       }
       const label = el.n || `${el.t} sin nombre`

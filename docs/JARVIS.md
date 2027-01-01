@@ -361,6 +361,21 @@ Decisiones del usuario: frecuencia **elegible, Normal por defecto**; ofrecer ayu
 
 **Falta:** la aceptación con OBS de verdad (instalado y con el WebSocket encendido), en su PC o en el de la iglesia.
 
+## Fase G hecha (1-1-2027)
+| Qué | Cómo | Estado |
+|---|---|---|
+| Habilidad = archivo aparte | `src/shared/skills.ts` + `src/main/skills.ts`: `habilidades/<id>.json` con el objetivo, el programa, los pasos para una persona, de dónde lo aprendió y cada prueba (con el PC). Los pasos exactos son la receta del piloto (misma clave). Nunca código | ✅ 13 unitarias |
+| Aprender | «aprende a <objetivo> en <programa>»: busca cómo se hace (manual, lo aprendido o Internet; solo textos), lo hace con el piloto **3 veces empezando de cero** (cierra entre pruebas solo las ventanas que abrió él; si el programa ya estaba abierto, 1 prueba y queda «a prueba»), y **una IA aparte mira el programa** y juzga. Probada = las 3 últimas bien; «falla» si la última falló | ✅ probado |
+| Seguridad | nunca prueba nada que borre, envíe, compre, instale o apague; si pide permiso en una prueba, no lo hace. No ejecuta código de Internet ni se cambia a sí mismo | ✅ |
+| Propuestas | si ninguna acción puede hacer lo pedido, la IA usa `propose`: se apunta en Ajustes → Habilidades → «Propone aprender» (Me interesa / Descartar) | ✅ |
+| Compartidas entre PCs | con la clave de Cloudflare, en el valor «habilidades» del almacén de su cuenta, con las recetas del piloto. Gana la versión más reciente; lo borrado no vuelve; cada prueba dice en qué PC se hizo | 🟡 unitarias con dos PCs simulados; sin probar con Cloudflare de verdad (las pruebas no suben nada a su cuenta) |
+| Piloto (ideas de Windows-MCP, MIT) | elementos sin repetidos ni desactivados; en un navegador, solo la página y la barra de direcciones (salvo objetivos del propio navegador: pestañas, marcadores…). Pulsar lo mismo varias veces vale si el programa cambia entre pulsaciones (máx. 6) | ✅ |
+| Panel | Ajustes → Habilidades: estado, pruebas, pasos, fuentes, Olvidar | ✅ |
+
+**Pruebas reales:** la Calculadora no está instalada en este PC (S.I.O.N. lo dijo bien). En **Paint**, «aprende a poner el zoom al 200 %»: las primeras veces **falló y lo dijo** («No lo doy por aprendido»); al final, **3 de 3**, juzgadas por la IA aparte. Comprobado a mano que Paint abre siempre al 100 %: las 3 pruebas fueron reales.
+
+**Falta:** «aprenda los filtros de OBS» (OBS no está instalado aquí) y la sincronización real entre sus dos PCs.
+
 ## 5. Riesgos
 - **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
 - **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.

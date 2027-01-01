@@ -1,8 +1,9 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { skillStatus, testLine, type SkillStatus } from '../shared/skills'
 import { INIT_LEVELS, LEVEL_NAMES } from '../shared/initiative'
 import type { InitiativeCfg } from '../preload/index'
-import type { AppStatus, BrainStatus, CapState, ObsInfo, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
+import type { AppStatus, BrainStatus, CapState, ObsInfo, RecipeInfo, SionApi, SkillsView, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
 import { PushToTalk, StreamSpeaker, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking, takeInterrupted } from './voice'
 import { talkControl } from '../shared/talk'
 import { likelyAddressed } from '../shared/addressed'
@@ -647,6 +648,85 @@ function ObsPanel() {
 }
 
 const ACT_TEXT: Record<string, string> = { click: 'Pulsar', type: 'Escribir en', toggle: 'Marcar', select: 'Elegir', expand: 'Abrir', collapse: 'Cerrar' }
+
+const SKILL_STATUS: Record<SkillStatus, string> = { probada: 'Probada', 'a prueba': 'A prueba', falla: 'Falla' }
+
+/** Fase G: habilidades aprendidas y probadas de verdad, y lo que S.I.O.N. propone aprender (usted decide). */
+function SkillsPanel() {
+  const [v, setV] = useState<SkillsView | null>(null)
+  const [open, setOpen] = useState('')
+  useEffect(() => void window.sion.skills().then(setV), [])
+  if (!v) return null
+  const props = v.proposals.filter((p) => p.status === 'nueva')
+  return (
+    <section className="p voicep">
+      <header className="ph">
+        <h2>Habilidades</h2>
+        <span className="ok">{v.skills.length ? `${v.skills.filter((s) => skillStatus(s) === 'probada').length} probadas de ${v.skills.length}` : 'Ninguna todavía'}</span>
+      </header>
+      <p className="hint">
+        Pídale «aprende a poner el modo científico en la calculadora»: busca cómo se hace (el manual del programa o Internet, solo textos), lo prueba de verdad 3 veces empezando de cero y lo guarda aquí con cada resultado. Nunca prueba nada que borre, envíe o compre, ni se cambia a sí mismo.
+      </p>
+      {v.skills.map((s) => (
+        <div className="vrow" key={s.id}>
+          <div>
+            <b>
+              {s.app}: {s.goal}
+            </b>
+            <p>
+              <span className={skillStatus(s) === 'probada' ? 'ok' : 'warn'}>{SKILL_STATUS[skillStatus(s)]}</span> · pruebas {testLine(s)} · {new Date(s.updatedAt).toLocaleDateString('es-ES')}
+              {' · '}
+              <a href="#" onClick={(e) => (e.preventDefault(), setOpen(open === s.id ? '' : s.id))}>
+                {open === s.id ? 'ocultar' : 'ver pruebas y pasos'}
+              </a>
+            </p>
+            {open === s.id && (
+              <>
+                {!!s.howto.length && (
+                  <ol className="rsteps">
+                    {s.howto.map((h, k) => (
+                      <li key={k}>{h}</li>
+                    ))}
+                  </ol>
+                )}
+                <ul className="rsteps">
+                  {s.tests.slice(-6).map((t, k) => (
+                    <li key={k}>
+                      {new Date(t.at).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}: {t.ok ? 'bien' : 'falló'}{t.pc ? ` (en ${t.pc})` : ''} — {t.say}
+                    </li>
+                  ))}
+                </ul>
+                {!!s.sources.length && <p className="hint">Aprendido de: {s.sources.join(' · ')}</p>}
+              </>
+            )}
+          </div>
+          <div className="vact">
+            <button className="ghost" onClick={() => void window.sion.removeSkill(s.id).then(setV)}>
+              Olvidar
+            </button>
+          </div>
+        </div>
+      ))}
+      {!!props.length && <h3>Propone aprender</h3>}
+      {props.map((p) => (
+        <div className="vrow" key={p.id}>
+          <div>
+            <b>{p.what}</b>
+            {p.why && <p>{p.why}</p>}
+          </div>
+          <div className="vact">
+            <button className="ghost" onClick={() => void window.sion.setProposal(p.id, 'aceptada').then(setV)}>
+              Me interesa
+            </button>
+            <button className="ghost" onClick={() => void window.sion.setProposal(p.id, 'descartada').then(setV)}>
+              Descartar
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}
 
 /** Lo que S.I.O.N. ha aprendido a hacer dentro de los programas: se puede revisar y borrar. */
 function RecipesPanel() {
@@ -2113,6 +2193,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <PaidVoices />
       <InitiativePanel />
       <HumorPanel voice={voice} onVoice={onVoice} />
+      <SkillsPanel />
       <RecipesPanel />
       <ObsPanel />
       <GmailPanel />

@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ProviderId } from '../shared/brains'
+import type { Proposal, Skill } from '../shared/skills'
+export type SkillsView = { skills: Skill[]; proposals: Proposal[] }
 
 /** Micrófono y altavoz elegidos (vacío = el de Windows). */
 export interface AudioDevices {
@@ -212,6 +214,10 @@ const api = {
   waPrefix: (p: string): Promise<WaInfo> => ipcRenderer.invoke('wa:prefix', p),
   checkGf: (): Promise<{ ok: boolean; say: string }> => ipcRenderer.invoke('gf:check'),
   removeRecipe: (key: string): Promise<RecipeInfo[]> => ipcRenderer.invoke('recipes:remove', key),
+  /** Fase G: habilidades probadas y propuestas */
+  skills: (): Promise<SkillsView> => ipcRenderer.invoke('skills:list'),
+  removeSkill: (id: string): Promise<SkillsView> => ipcRenderer.invoke('skills:remove', id),
+  setProposal: (id: string, st: Proposal['status']): Promise<SkillsView> => ipcRenderer.invoke('proposals:set', id, st),
   audio: (): Promise<AudioDevices> => ipcRenderer.invoke('audio:get'),
   setAudio: (a: AudioDevices): Promise<AudioDevices> => ipcRenderer.invoke('audio:set', a),
   updateState: (): Promise<UpdateInfo> => ipcRenderer.invoke('update:get'),
