@@ -187,7 +187,10 @@ export function claimsAction(text: string): boolean {
   const wait = /^(un momento|un segundo|déjeme|permítame|enseguida|ahora mismo)\b/i
   // «Apuntado, señor», «Queda guardado», «Lo recordaré»: dice que lo ha guardado en la memoria (medido el 1-1-2027: sin ACCIONES no se guardaba)
   const kept = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(entendido[.,]?\s*(señor[.,]?\s*)?)?(apuntad[oa]|anotad[oa]|guardad[oa]|memorizad[oa]|lo (recordaré|recuerdo|apunto|guardo|memorizo|anoto)|lo tendré en cuenta|queda (apuntad[oa]|guardad[oa]|anotad[oa]|grabad[oa])|cuando (me )?diga «?[^»]{2,40}»?,? (le )?(diré|haré|pondré|abriré))/i
-  return verbs.test(head) || doing.test(head) || wait.test(head.trim()) || kept.test(head)
+  // «Cuento 20 segundos y pongo el logo», «En 5 minutos lo proyecto», «pondré el logo»: promete hacerlo LUEGO
+  // (1-1-2027: dijo «Cuento 20 segundos y pongo el logo por defecto» sin ACCIONES y no lo hizo nunca)
+  const later = /\b(cuento \w+ (segundos?|minutos?)|(en|dentro de) \w+ (segundos?|minutos?|horas?)[^.]{0,40}\b(pongo|pondré|hago|haré|proyecto|proyectaré|lo \w+)|a las \d{1,2}(:\d\d)?[^.]{0,40}\b(pongo|pondré|haré|proyecto|proyectaré)|(pondré|haré|proyectaré|abriré|quitaré|cambiaré|lo programo|lo dejo programado|queda programad[oa]))(?![\wáéíóúñ])/i
+  return verbs.test(head) || doing.test(head) || wait.test(head.trim()) || kept.test(head) || later.test(head)
 }
 export const FIX_PLAN =
   '(Aviso del programa, no del usuario) Tu respuesta no traía un bloque ACCIONES válido, así que NO se ha hecho nada. Si hay que hacer algo, responde otra vez SOLO con el formato exacto: una línea «ACCIONES: [ … ]» con acciones del catálogo (JSON válido) y otra «DECIR: …». Si de verdad no se puede, dilo sin prometer nada.'

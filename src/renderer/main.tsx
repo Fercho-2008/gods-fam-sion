@@ -1020,16 +1020,58 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
   modeRef.current = mode
   const sayRef = useRef(say)
   sayRef.current = say
-  useEffect(
-    () =>
-      window.sion.onLater((o) => {
-        const text = 'confirm' in o ? o.confirm.question : o.say
-        if ('confirm' in o) push({ role: 'assistant', content: text, confirm: o.confirm.id, once: o.confirm.once, meta: 'tarea por detrás · en este PC' })
-        else push({ role: 'assistant', content: text, error: !o.ok, meta: 'tarea por detrás · en este PC' })
-        if (modeRef.current === 'idle') void sayRef.current(text)
-      }),
-    []
-  )
+  // SIEMPRE se le dice (petición del usuario, 1-1-2027: «si me tiene que decir algo me lo dice»): si S.I.O.N. está
+  // hablando, escuchando o pensando, se guarda en cola y se dice en cuanto quede libre. Después se queda escuchando
+  // la respuesta un momento, sin tener que decir «Oye Sion» (como en una llamada).
+  const inbox = useRef<(() => Promise<void>)[]>([])
+  const flushing = useRef(false)
+  const sendRef = useRef<(h: Msg[]) => Promise<void>>(async () => undefined)
+  async function flush() {
+    if (flushing.current) return
+    flushing.current = true
+    try {
+      while (inbox.current.length && modeRef.current === 'idle') {
+        await inbox.current.shift()!()
+        await new Promise((r) => setTimeout(r, 80)) // que se pinte el estado nuevo (escuchando, pensando…)
+      }
+    } finally {
+      flushing.current = false
+    }
+  }
+  useEffect(() => {
+    if (mode === 'idle') void flush()
+  }, [mode])
+  const listenAfter = () => {
+    if (hushed.current || !wakeOn || !wake.current?.running || modeRef.current !== 'idle') return
+    setMode('listening')
+    wake.current.listenNow()
+  }
+  useEffect(() => {
+    const offLater = window.sion.onLater((o) => {
+      const text = 'confirm' in o ? o.confirm.question : o.say
+      // aviso al momento (la guía llevando el ratón: «un poco más a la derecha»): solo se dice si está libre; no se apunta
+      if (!('confirm' in o) && o.live) {
+        if (modeRef.current === 'idle' && !inbox.current.length && !flushing.current) void sayRef.current(text)
+        return
+      }
+      if ('confirm' in o) push({ role: 'assistant', content: text, confirm: o.confirm.id, once: o.confirm.once, meta: 'tarea por detrás · en este PC' })
+      else push({ role: 'assistant', content: text, error: !o.ok, meta: 'tarea por detrás · en este PC' })
+      inbox.current.push(async () => {
+        await sayRef.current(text)
+        listenAfter()
+      })
+      void flush()
+    })
+    // una orden pendiente que toca ahora: se hace como si el usuario la acabara de decir
+    const offDue = window.sion.onDue((t) => {
+      inbox.current.push(() => sendRef.current([...msgsRef.current, { role: 'user', content: t, meta: 'orden pendiente: la hago ahora' }]))
+      void flush()
+    })
+    return () => {
+      offLater()
+      offDue()
+    }
+  }, [])
 
   async function answer(id: string, yes: boolean, remember: boolean) {
     setMsgs((m) => m.map((x) => (x.confirm === id ? { ...x, confirm: undefined } : x)))
@@ -1044,6 +1086,7 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
     await say(r.say)
   }
 
+  sendRef.current = send
   async function send(history: Msg[]) {
     hushed.current = false
     setMsgs(history)

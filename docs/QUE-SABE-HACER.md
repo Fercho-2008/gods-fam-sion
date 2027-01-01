@@ -36,6 +36,20 @@ Probado de verdad en el PC del usuario con un vigilante de la ventana de delante
 Ideas tomadas (sin copiar código): escribir por detrás y comprobarlo después — Freefall (MIT,
 github.com/walidboulanouar/freefall); pilotar por nombres de botones — OpenUltron (Apache 2.0).
 
+## Órdenes para luego y avisos (1-1-2027)
+Código: `src/shared/when.ts` (leer «en 20 segundos…», «a las 19:30…») y `src/main/scheduler.ts` (guardarlas en
+`pendientes.json` y hacerlas a su hora como si el usuario las dijera en ese momento).
+
+| Qué | Estado |
+|---|---|
+| «En 20 segundos pon el logo en GOD'S FAM» / «… dentro de 5 minutos» / «a las 19:30 …» | ✅ (el logo se encendió solo a su hora) |
+| La IA ya no puede decir «cuento 20 segundos y lo pongo» sin dejarlo programado | ✅ en pruebas |
+| «¿Qué tienes pendiente?» / «cancela lo pendiente» | ✅ |
+| Sobrevive a cerrar S.I.O.N.; lo que tocaba estando cerrado no se hace tarde: avisa | 🟡 (pruebas unitarias) |
+| «Recuérdame que…» dentro de un rato: se lo dice | 🟡 |
+| Si tiene algo que decirle, SIEMPRE se lo dice (si estaba hablando o escuchando, en cuanto queda libre) | 🟡 |
+| Después de avisarle se queda escuchando su respuesta sin «Oye Sion» | ❔ (necesita «Oye Sion» encendido; no probado con voz) |
+
 ## Modo estudio y modo guía (1-1-2027)
 S.I.O.N. aprende los programas solo y lo guarda en `programas/<proceso>.json` (dentro de sus datos). Código:
 `src/main/knowledge.ts` (memoria de cada programa) y `src/main/study.ts` (estudiar, aprender de GitHub).
@@ -51,6 +65,13 @@ S.I.O.N. aprende los programas solo y lo guarda en `programas/<proceso>.json` (d
 | Nunca enseña una guía inventada por la IA: solo la aprendida (ayuda, código, probándolo o Internet) | ✅ |
 | Cuando el piloto consigue algo, guarda los pasos como «probado» y la próxima vez lo usa | 🟡 |
 | Que lo aprendido pase al otro PC | ⏳ (se guarda en este PC; falta sincronizarlo) |
+| «Estudia X» a fondo: pulsa los botones que abren menús y paneles, apunta lo que sale y lo deja como estaba (nunca los que borran, proyectan o cambian la pantalla) | 🟡 1.ª prueba en GOD'S FAM: dejó abiertos «Fondo» y «Buscar en todo» (arreglado a mano y corregido); 2.ª prueba en marcha |
+| Al estudiar, GOD'S FAM se pone delante un instante en cada botón (Chromium lo hace al pulsar); S.I.O.N. le devuelve su ventana | 🟡 parpadea |
+| En la guía: «ya», «siguiente», «repite», «atrás», «para la guía» | ✅ |
+| En la guía: «no lo veo» → mira la pantalla y le dice dónde está, con los nombres reales | ✅ |
+| Preguntas sin decir el programa («¿cómo programo un vídeo…?») si son cosas de GOD'S FAM | ✅ |
+| GOD'S FAM nunca se aprende de Internet (se inventaba pasos); lo aprendido así se borra | ✅ |
+| La guía sigue su ratón: «ahí no, un poco más a la derecha… ahí, pulse» | ❔ hecho, sin probar en pantalla |
 
 ## Cualquier programa, por dentro (el «piloto», 31-12-2026)
 Para lo que no tiene una acción propia, S.I.O.N. maneja el programa **por dentro** con UI Automation de Windows:

@@ -140,8 +140,14 @@ const api = {
     return () => ipcRenderer.removeListener('settings:shared', h)
   },
   /** una tarea que el piloto ha terminado por detrás (o que necesita permiso para seguir) */
-  onLater: (fn: (out: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => void): (() => void) => {
-    const h = (_e: unknown, o: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => fn(o)
+  /** una orden pendiente que toca ahora: la ventana la hace como si el usuario la dijera */
+  onDue: (fn: (text: string) => void): (() => void) => {
+    const h = (_e: unknown, t: string) => fn(String(t))
+    ipcRenderer.on('task:due', h)
+    return () => ipcRenderer.removeListener('task:due', h)
+  },
+  onLater: (fn: (out: { ok: boolean; say: string; live?: boolean } | { confirm: { id: string; question: string; once?: boolean } }) => void): (() => void) => {
+    const h = (_e: unknown, o: { ok: boolean; say: string; live?: boolean } | { confirm: { id: string; question: string; once?: boolean } }) => fn(o)
     ipcRenderer.on('task:later', h)
     return () => ipcRenderer.removeListener('task:later', h)
   },

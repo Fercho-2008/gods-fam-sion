@@ -139,18 +139,37 @@ public static class SionUia {
             if (pn.Length > 0 && k != 0 && pn != name) g = pn.Length > 40 ? pn.Substring(0, 40) : pn;
           } catch { }
         }
-        string sz = "";
-        try { var r = c.BoundingRectangle; if (!r.IsEmpty) sz = ((int)r.Width) + "x" + ((int)r.Height); } catch { }
+        string sz = "", pos = "";
+        // dónde está en la pantalla (píxeles reales): la guía lo usa para llevar el ratón del usuario («más a la derecha…»)
+        try { var r = c.BoundingRectangle; if (!r.IsEmpty) { sz = ((int)r.Width) + "x" + ((int)r.Height); pos = ((int)r.X) + "," + ((int)r.Y) + "," + ((int)r.Width) + "," + ((int)r.Height); } } catch { }
         if (!first) b.Append(',');
         first = false;
         b.Append("{\"i\":").Append(i).Append(",\"t\":\"").Append(Esc(type)).Append("\",\"n\":\"").Append(Esc(name))
           .Append("\",\"a\":\"").Append(Esc(c.AutomationId ?? "")).Append("\",\"p\":\"").Append(pats)
           .Append("\",\"v\":\"").Append(Esc(val)).Append("\",\"s\":\"").Append(Esc(st))
-          .Append("\",\"g\":\"").Append(Esc(g)).Append("\",\"z\":\"").Append(sz)
+          .Append("\",\"g\":\"").Append(Esc(g)).Append("\",\"z\":\"").Append(sz).Append("\",\"r\":\"").Append(pos)
+          .Append("\",\"c\":\"").Append(Esc(c.ClassName ?? ""))
           .Append("\",\"en\":").Append(c.IsEnabled ? "true" : "false").Append("}");
       } catch { }
     }
     return b.Append("]").ToString();
+  }
+
+  /**
+   * Para cerrar con Escape un cuadro de un programa hecho con Chromium (GOD'S FAM): la tecla solo la recoge el
+   * cuadro de texto que tiene el foco (medido el 1-1-2027: «Buscar en todo» no se cerraba de otra forma). Pone el foco
+   * en el cuadro de texto del último cuadro abierto (o en el del nombre dado). El Escape y devolver la ventana, el que llama.
+   */
+  public static string FocusDialogEdit(long hv) {
+    var all = Walk(hv);
+    AutomationElement dlg = null;
+    for (int k = 1; k < all.Count; k++) { try { if (all[k].Current.ControlType == ControlType.Window) dlg = all[k]; } catch { } }
+    if (dlg == null) return "sin cuadro";
+    try {
+      var ed = dlg.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+      (ed ?? dlg).SetFocus();
+      return "ok";
+    } catch (Exception ex) { return "falló: " + ex.Message; }
   }
 
   /** Busca el elemento: por número si sigue siendo el mismo (nombre y tipo), si no por nombre y tipo. */

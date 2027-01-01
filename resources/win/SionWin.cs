@@ -191,6 +191,22 @@ public static class SionWin {
     return PostMessage(new IntPtr(hv), 0x0111, new IntPtr(id), IntPtr.Zero) ? "ok" : "el programa no ha aceptado la orden";
   }
 
+  /**
+   * Escape POR DETRÁS (sin traer el programa al frente ni tocar el teclado del usuario): se deja en la cola de la
+   * ventana y de sus hijas (en los programas hechos con Chromium la tecla la recoge la hija «Chrome_RenderWidgetHostHWND»).
+   * Sirve para cerrar el menú o el cuadro que S.I.O.N. ha abierto al estudiar un programa.
+   */
+  public static string EscBack(long hv) {
+    var top = new IntPtr(hv);
+    var list = new List<IntPtr> { top };
+    EnumChildWindows(top, (c, l) => { list.Add(c); return true; }, IntPtr.Zero);
+    foreach (var w in list) {
+      PostMessage(w, 0x0100, new IntPtr(0x1B), new IntPtr(0x00010001));          // WM_KEYDOWN VK_ESCAPE
+      PostMessage(w, 0x0101, new IntPtr(0x1B), new IntPtr(unchecked((int)0xC0010001))); // WM_KEYUP
+    }
+    return "ok";
+  }
+
   /** La ventana que tiene delante el usuario ahora mismo (para devolvérsela después de abrir algo por detrás). */
   public static long Fg() { return GetForegroundWindow().ToInt64(); }
 

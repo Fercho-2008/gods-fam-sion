@@ -114,6 +114,7 @@ switch ($a.op) {
   'fg' { [string][SionWin]::Fg() }
   'menus' { [SionWin]::Menus([long]$a.h) }
   'menudo' { [SionWin]::MenuDo([long]$a.h, [int]$a.id) }
+  'escback' { [SionWin]::EscBack([long]$a.h) }
   'place' { [SionWin]::Place([long]$a.h, [string]$a.where) }
   'close' { [SionWin]::Close([long]$a.h) }
   'focus' { [SionWin]::Focus([long]$a.h) }
@@ -177,6 +178,8 @@ switch ($a.op) {
   'startapps' { Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress }
   'target' { (New-Object -ComObject WScript.Shell).CreateShortcut([string]$a.path).TargetPath }
   'uisnap' { [SionUia]::Snapshot([long]$a.h) }
+  # cerrar el cuadro abierto con Escape: el programa delante un instante, foco en su cuadro de texto, Escape y se devuelve la ventana
+  'uiesc' { Add-Type -AssemblyName System.Windows.Forms; [void][SionWin]::Focus([long]$a.h); Start-Sleep -Milliseconds 120; $r = [SionUia]::FocusDialogEdit([long]$a.h); Start-Sleep -Milliseconds 120; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 250; if ([long]$a.back) { [void][SionWin]::Focus([long]$a.back) }; $r }
   'uiact' { [SionUia]::Act([long]$a.h, [int]$a.i, [string]$a.name, [string]$a.type, [string]$a.act, [string]$a.text) }
   'uiwait' { [SionUia]::Wait([long]$a.h, [string]$a.names, [string]$a.type, [int]$a.ms) }
   'uiseek' { [SionUia]::SeekAct([long]$a.h, [string]$a.names, [string]$a.type, [string]$a.act, [string]$a.text, [int]$a.ms) }
@@ -227,9 +230,13 @@ export const ytPauseAll = (hs: number[]) => (hs.length ? helper({ op: 'uiytpause
 export const ytEnsure = (h: number) => helper({ op: 'uiytensure', h })
 export const mediaKey = (key: 'pause' | 'play' | 'next' | 'prev') => helper({ op: 'mediakey', key })
 export const pressKeys = (h: number, keys: string) => helper({ op: 'keys', h, keys })
+/** Escape por detrás (cerrar un menú o cuadro abierto) sin traer el programa al frente */
+export const escBack = (h: number) => helper({ op: 'escback', h })
+/** Escape de verdad en el cuadro abierto (el programa se pone delante un instante y se devuelve la ventana back) */
+export const escFront = (h: number, back = 0) => helper({ op: 'uiesc', h, back })
 
 /** Un elemento de un programa tal como lo ve UI Automation (botón, menú, casilla, cuadro de texto…). */
-export interface UiEl { i: number; t: string; n: string; a: string; p: string; v: string; s: string; en: boolean; /** dentro de (grupo con nombre) */ g?: string; /** tamaño «ancho x alto» */ z?: string }
+export interface UiEl { i: number; t: string; n: string; a: string; p: string; v: string; s: string; en: boolean; /** dentro de (grupo con nombre) */ g?: string; /** tamaño «ancho x alto» */ z?: string; /** dónde está en la pantalla «x,y,ancho,alto» (píxeles reales) */ r?: string; /** clase («tb-btn active»): dice cuál está elegido */ c?: string }
 /** Lo que hay dentro de las ventanas del programa (sin mover el ratón ni quitarle el foco a nadie). */
 export async function uiSnapshot(h: number): Promise<UiEl[]> {
   const [out, menus] = await Promise.all([helper({ op: 'uisnap', h }), classicMenus(h).catch(() => [])])

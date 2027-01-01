@@ -3,12 +3,13 @@
  *
  * 1. Lo que el programa cuenta de sí mismo: de GOD'S FAM lee su ayuda y, si hace falta, el código de sus pantallas
  *    en GitHub (repositorio público; solo lee textos, nunca ejecuta nada).
- * 2. Mirar el programa por dentro: lee sus botones y menús y pasa por sus PESTAÑAS para ver qué hay en cada una.
- *    Seguridad: solo elige pestañas (no pulsa botones, no confirma, no borra, no proyecta) y al acabar vuelve a
- *    dejar la pestaña que estaba. Los menús clásicos se leen sin abrirlos.
+ * 2. Mirar el programa por dentro: lee sus botones y menús, pasa por sus PESTAÑAS y prueba los botones que ABREN algo
+ *    (menús, paneles, cuadros) para ver qué sale (deepStudy). Seguridad: nunca los que borran, envían, proyectan o
+ *    cambian la pantalla (NEVER_PRESS), nunca nada de dentro de lo que abre, y al acabar lo deja como estaba.
+ *    Los menús clásicos se leen sin abrirlos.
  * 3. La IA escribe un resumen corto de cómo está organizado. Todo queda guardado para el piloto y para guiar.
  */
-import { uiAct, uiSnapshot, MENU_TYPE, type UiEl } from './apps'
+import { escFront, uiAct, uiSnapshot, MENU_TYPE, type UiEl } from './apps'
 import { parseGodsFamHelp, similarity, type Knowledge } from './knowledge'
 
 const GF_REPO = 'Fercho-2008/gods-fam'
@@ -19,6 +20,10 @@ export interface StudyDeps {
   think: (system: string, user: string) => Promise<string | null>
   fetchText: (url: string) => Promise<string>
   stop?: () => boolean
+  /** devolverle al usuario la ventana en la que trabaja (al pulsar, algunos programas se ponen delante) */
+  giveBack?: () => Promise<unknown>
+  /** la ventana del usuario (para devolvérsela tras un Escape con el programa delante) */
+  userWin?: number
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -52,13 +57,27 @@ export function visibleTexts(code: string, max = 3500): string {
  */
 export async function learnGodsFamFromCode(d: StudyDeps, proc: string, app: string, goal: string, seen = ''): Promise<string[] | null> {
   const tree = JSON.parse(await d.fetchText(`https://api.github.com/repos/${GF_REPO}/git/trees/main?recursive=1`)) as { tree?: { path: string; type: string }[] }
-  const files = (tree.tree ?? [])
-    .filter((f) => f.type === 'blob' && /^src\/renderer\/(modules|components)\/.+\.tsx$/.test(f.path))
-    .map((f) => ({ path: f.path, s: similarity(goal, f.path.replace(/[/._-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2')) }))
-    .filter((f) => f.s > 0)
-    .sort((a, b) => b.s - a.s)
-    .slice(0, 2)
-  if (!files.length) return null
+  const all = (tree.tree ?? []).filter((f) => f.type === 'blob' && /^src\/renderer\/(modules|components)\/.+\.tsx$/.test(f.path)).map((f) => f.path)
+  // qué pantallas mirar: la IA elige de la lista (1-1-2027: «programar un vídeo para que se proyecte a una hora» no
+  // comparte palabras con «KairosButton.tsx», y por parecido de palabras no lo encontraba); si no contesta, por parecido
+  let files: { path: string }[] = []
+  const pick = await d
+    .think(
+      'Eres S.I.O.N. Te paso un OBJETIVO en GOD\'S FAM (programa de proyección para iglesias: canciones, Biblia, medios, fondos, temporizadores, Kairós = proyectar algo a una hora o dentro de un tiempo, alertas, reloj, logo…) y la lista de archivos de sus pantallas. Responde SOLO con los números de los 1 a 3 archivos donde más probablemente está la pantalla para conseguirlo, separados por comas. Si ninguno, 0.',
+      `OBJETIVO: ${goal}\nARCHIVOS:\n${all.map((p, i) => `${i + 1}. ${p.replace('src/renderer/', '')}`).join('\n')}`
+    )
+    .catch(() => null)
+  for (const n of (pick ?? '').match(/\d+/g) ?? []) {
+    const p = all[Number(n) - 1]
+    if (p && files.length < 3 && !files.some((f) => f.path === p)) files.push({ path: p })
+  }
+  if (!files.length)
+    files = all
+      .map((p) => ({ path: p, s: similarity(goal, p.replace(/[/._-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2')) }))
+      .filter((f) => f.s > 0)
+      .sort((a, b) => b.s - a.s)
+      .slice(0, 2)
+  if (!files.length && !seen) return null
   const texts: string[] = []
   for (const f of files) {
     const code = await d.fetchText(`https://raw.githubusercontent.com/${GF_REPO}/main/${f.path}`).catch(() => '')
@@ -101,12 +120,18 @@ export async function exploreFor(d: StudyDeps, h: number, app: string, key: stri
   const had = new Set(base.map(sig))
   const main = controlNames(base)
   const lines = [`PANTALLA PRINCIPAL (se ve ahora): ${main.slice(0, 90).join(', ')}`]
-  const cands = base
-    .filter((e) => e.n && e.en && (e.p.includes('E') || e.t === 'TabItem') && e.t !== MENU_TYPE)
+  const pool = base.filter((e) => e.n && e.en && (e.p.includes('E') || e.t === 'TabItem') && e.t !== MENU_TYPE && !NEVER_PRESS.test(e.n.trim()))
+  let cands = pool
     .map((e) => ({ e, s: similarity(goal, e.n) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s)
     .slice(0, 2)
+  // sin palabras en común («programar un vídeo a una hora» ↔ «Kairós»): la IA elige qué panel abrir
+  if (!cands.length && pool.length) {
+    const names = [...new Set(pool.map((e) => e.n))].slice(0, 60)
+    const pick = await d.think('Eres S.I.O.N. Te paso un OBJETIVO y los botones de un programa que despliegan un panel o un menú. Responde SOLO con los números de 1 o 2 botones donde más probablemente se consigue, separados por comas, o 0.', `OBJETIVO: ${goal}\nBOTONES:\n${names.map((n, i) => `${i + 1}. ${n}`).join('\n')}`).catch(() => null)
+    cands = ((pick ?? '').match(/\d+/g) ?? []).map((n) => names[Number(n) - 1]).filter(Boolean).slice(0, 2).map((n) => ({ e: pool.find((x) => x.n === n)!, s: 0 }))
+  }
   const k = d.knowledge.open(key, app)
   for (const { e } of cands) {
     const tab = e.t === 'TabItem'
@@ -131,6 +156,104 @@ export async function exploreFor(d: StudyDeps, h: number, app: string, key: stri
   if (!k.sources.includes('mirándolo por dentro')) k.sources.push('mirándolo por dentro')
   d.knowledge.save(k)
   return lines.join('\n')
+}
+
+/**
+ * Botones que NUNCA se pulsan al estudiar, aunque el usuario pida «prueba todo»: borran, envían, proyectan o cambian
+ * lo que se ve en la pantalla de la iglesia, guardan o instalan algo, abren otra ventana o cierran el programa.
+ */
+const NEVER_PRESS = /eliminar|borrar|quitar|vaciar|papelera|cerrar|salir|enviar|proyect|directo|emergencia|^negro|^blanco|^logo$|limpiar|publicar|comprar|pagar|instalar|desinstalar|actualizar|restaurar|importar|exportar|guardar|nuevo|nueva|apagar|reiniciar|minimizar|maximizar|restaurar|siguiente|anterior|diapositiva|programar|aceptar|^s[ií]$|confirmar|grabar|emitir|copia|sunday|external|^sion$|check|alertas?$|^reloj$|duplicar|favorit|añadir|agregar|crear|renombrar|reset|bloquear|pantalla completa|iniciar|detener|parar|play|reproduc|pausa|^media$|silenci|sonido|volumen|descargar|subir|compartir|imprimir|deshacer|rehacer|pegar|cortar/i
+/** lo que cierra un cuadro sin hacer nada */
+const CLOSE_NAME = /^(cerrar|cancelar|close|cancel|×|✕|x|volver)\b/i
+/** «forma» de lo que se ve, sin números (reloj, CPU, segundos que faltan cambian solos) */
+export const uiShape = (els: UiEl[]) =>
+  [...new Set(els.filter((e) => e.n).map((e) => `${e.t}|${e.n.replace(/\d+([.,:]\d+)*\s*(%|°C?|min|s)?/g, '#')}`))].sort().join('\n')
+
+/**
+ * ESTUDIO A FONDO (petición del usuario, 1-1-2027: «puede tocar botones y probar todo y guardar como funciona; al
+ * terminar que deje el programa como estaba»). Pulsa uno a uno los botones que ABREN algo (menús, paneles, cuadros),
+ * apunta lo que aparece y lo vuelve a cerrar (Escape por detrás, su botón «Cerrar» o plegarlo). Los botones que solo
+ * cambian de vista (pestañas de la biblioteca) se prueban y al final se vuelve a la que estaba. Nunca los de NEVER_PRESS,
+ * nunca nada de DENTRO de lo que se abre (solo se mira), y tras cada paso se le devuelve la ventana al usuario.
+ */
+export async function deepStudy(d: StudyDeps, h: number, base: UiEl[]): Promise<{ screens: { name: string; controls: string[] }[]; tried: number; restored: boolean; skipped: string[]; stuck: string }> {
+  const baseShape = uiShape(base)
+  const sig = (e: UiEl) => `${e.t}|${e.n}`
+  const had = new Set(base.map(sig))
+  const screens: { name: string; controls: string[] }[] = []
+  const skipped: string[] = []
+  const switchers: UiEl[] = []
+  const cands = base.filter((e) => {
+    if (!e.n || !e.en || e.n.length > 40 || e.t === MENU_TYPE || !['Button', 'SplitButton', 'MenuItem', 'TabItem', 'Hyperlink'].includes(e.t)) return false
+    if (NEVER_PRESS.test(e.n.trim())) return skipped.push(e.n), false
+    return true
+  })
+  const uniq = cands.filter((e, i) => cands.findIndex((x) => x.n === e.n && x.t === e.t) === i).slice(0, 45)
+  let tried = 0
+  let stuck = ''
+  const back = async () => {
+    await d.giveBack?.().catch(() => undefined)
+  }
+  const snap = () => uiSnapshot(h).catch(() => [] as UiEl[])
+  const isBase = async () => uiShape(await snap()) === baseShape
+  // Cómo se deshace lo que abre un botón (medido en GOD'S FAM el 1-1-2027): plegarlo si se despliega; el botón
+  // «Cerrar» del cuadro; Escape DE VERDAD en el cuadro (con el programa en segundo plano no llega: se pone delante un
+  // instante); y si lo que cambió es la vista (de «Canciones» a «Biblia»), volver a pulsar la que estaba elegida al
+  // principio (la que tenía la clase «active»/«sel»). Nunca se prueban a ciegas otros botones para arreglarlo.
+  const ACTIVE = /(^|\s)(active|sel|selected|cur|current|on|is-active|checked|pressed)(\s|$)/
+  async function restore(e: UiEl, expand: boolean, now: UiEl[]): Promise<boolean> {
+    if (expand) {
+      await uiAct(h, e, 'collapse').catch(() => '')
+      await back()
+      await sleep(600)
+      if (await isBase()) return true
+      now = await snap()
+    }
+    const close = now.find((x) => x.en && x.n && !had.has(sig(x)) && CLOSE_NAME.test(x.n.trim()) && ['Button', 'Hyperlink'].includes(x.t))
+    if (close) {
+      await uiAct(h, close, 'click').catch(() => '')
+      await back()
+      await sleep(700)
+      if (await isBase()) return true
+    }
+    // Escape SOLO si se ha abierto un cuadro (en la ventana principal Escape puede hacer otras cosas)
+    if ((await snap()).some((x) => x.t === 'Window' && !had.has(sig(x)))) {
+      await escFront(h, d.userWin ?? 0).catch(() => '')
+      await back()
+      await sleep(700)
+      if (await isBase()) return true
+    }
+    const was = base.find((x) => x !== e && x.g === e.g && x.t === e.t && ACTIVE.test(x.c ?? ''))
+    if (was) {
+      switchers.push(e)
+      await uiAct(h, was, was.t === 'TabItem' ? 'select' : 'click').catch(() => '')
+      await back()
+      await sleep(900)
+      if (await isBase()) return true
+    }
+    return false
+  }
+  for (const e of uniq) {
+    if (d.stop?.()) break
+    const expand = e.p.includes('E')
+    const r = await uiAct(h, e, expand ? 'expand' : e.t === 'TabItem' ? 'select' : 'click').catch(() => 'error')
+    await back()
+    if (r !== 'ok') continue
+    tried++
+    await sleep(1000)
+    const now = await uiSnapshot(h).catch(() => [] as UiEl[])
+    const fresh = [...new Set(now.filter((x) => x.n && !had.has(sig(x)) && !/^\d[\d:.,\s%°]*$/.test(x.n) && x.n.length < 80).map((x) => x.n.trim()))]
+    if (fresh.length) screens.push({ name: `Al pulsar «${e.n}»`, controls: fresh.slice(0, 45) })
+    // dejarlo como estaba, y si no se consigue, se para de estudiar (nunca se sigue con el programa cambiado)
+    if (uiShape(now) !== baseShape && !(await restore(e, expand, now))) {
+      stuck = e.n
+      break
+    }
+    await back()
+  }
+  const restored = !stuck && uiShape(await uiSnapshot(h).catch(() => [] as UiEl[])) === baseShape
+  await back()
+  return { screens, tried, restored, skipped: [...new Set(skipped)], stuck }
 }
 
 /** Estudiar un programa abierto (ventana h). Devuelve lo que se le dice al usuario. */
@@ -171,6 +294,9 @@ export async function studyProgram(d: StudyDeps, h: number, app: string, proc: s
     screens.push({ name: `Pestaña «${tab.n}»`, controls: fresh.slice(0, 40) })
   }
   if (before) await uiAct(h, before, 'select').catch(() => '')
+  // a fondo: pulsar lo que abre algo, apuntar lo que sale y dejarlo como estaba
+  const deep = d.stop?.() ? null : await deepStudy(d, h, await uiSnapshot(h).catch(() => base)).catch(() => null)
+  if (deep) screens.push(...deep.screens)
   const k = d.knowledge.open(proc, app)
   k.screens = screens
   if (!k.sources.includes('mirándolo por dentro')) k.sources.push('mirándolo por dentro')
@@ -181,6 +307,17 @@ export async function studyProgram(d: StudyDeps, h: number, app: string, proc: s
   )
   if (reply?.trim()) k.summary = reply.trim().slice(0, 2000)
   d.knowledge.save(k)
-  parts.push(`He mirado ${screens.length - 1 > 0 ? `sus ${screens.length - 1} pestañas` : 'su pantalla'} por dentro sin tocar nada (${seen.size} botones y opciones)`)
-  return { ok: true, say: `${parts.join('; ')}. Lo tengo guardado en mi memoria: ya puede pedirme cosas de ${app} o que le guíe paso a paso.` }
+  const tabsN = tabs.length ? tabs.length - (before ? 1 : 0) : 0
+  parts.push(`He mirado ${tabsN ? `sus ${tabsN} pestañas` : 'su pantalla'} por dentro (${seen.size} botones y opciones)`)
+  if (deep) {
+    parts.push(`he probado ${deep.tried} botones que abren menús o paneles y he apuntado lo que sale en ${deep.screens.length}`)
+    if (deep.skipped.length) parts.push(`no he tocado los que borran, proyectan o cambian algo (${deep.skipped.slice(0, 6).join(', ')}${deep.skipped.length > 6 ? '…' : ''})`)
+  }
+  const tail =
+    deep && !deep.restored
+      ? ` OJO: ${deep.stuck ? `al probar «${deep.stuck}» no he sabido dejarlo como estaba y he parado ahí` : `al terminar no he conseguido dejar ${app} exactamente como estaba`}; revise si hay algún menú o cuadro abierto.`
+      : deep
+        ? ' Lo he dejado todo como estaba.'
+        : ''
+  return { ok: true, say: `${parts.join('; ')}.${tail} Lo tengo guardado en mi memoria: ya puede pedirme cosas de ${app} o que le guíe paso a paso.` }
 }

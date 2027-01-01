@@ -12,6 +12,12 @@ describe('órdenes del modo estudio y del modo guía', () => {
     expect(parseCommand("enséñame a crear una canción en GOD'S FAM")).toEqual({ kind: 'guide', goal: 'crear una cancion', app: "god's fam" })
     expect(parseCommand("¿Cómo se pone el logo en GOD'S FAM?")).toEqual({ kind: 'guide', goal: 'pone el logo', app: "god's fam" })
   })
+  it('preguntas sin decir el programa, si son cosas de GOD\'S FAM (lo que dijo el usuario el 1-1-2027)', () => {
+    expect(parseCommand('¿Cómo programo un vídeo que se ponga en determinado tiempo ?')).toEqual({ kind: 'guide', goal: 'programo un video que se ponga en determinado tiempo', app: "god's fam" })
+    expect(parseCommand('¿cómo pongo un vídeo dentro de 5 minutos?')).toMatchObject({ kind: 'guide', app: "god's fam" })
+    expect(parseCommand('¿cómo hago una tortilla?')).toBeNull()
+    expect(parseCommand('¿cómo pongo una canción en YouTube?')?.kind).not.toBe('guide')
+  })
   it('parar la guía; lo de antes sigue igual', () => {
     expect(parseCommand('para la guía')).toEqual({ kind: 'stopTask' })
     expect(parseCommand('para el vídeo')?.kind).toBe('media')

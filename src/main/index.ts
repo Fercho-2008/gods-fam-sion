@@ -37,6 +37,7 @@ import { Pilot } from './pilot'
 import { Knowledge } from './knowledge'
 import { exploreFor, isGodsFam, learnGodsFamFromCode, learnGodsFamHelp, studyProgram } from './study'
 import { Obs } from './obs'
+import { Scheduler } from './scheduler'
 import { normPhone, sendWhatsApp, type WaContact } from './whatsapp'
 import { Gmail } from './gmail'
 import { spawn } from 'node:child_process'
@@ -471,7 +472,7 @@ app.whenReady().then(() => {
     // la vía rápida (abrir, cerrar, pausar, volumen…), se hace ya con eso, sin volver a preguntar a la IA
     // No depende de cómo lo diga la IA («Vídeo pausado», «GOD'S FAM cerrado»…): si la frase del usuario es una ORDEN clara
     // (abrir, cerrar, colocar, volumen, vídeo, web, GOD'S FAM) y la IA no ha escrito la acción, se hace igual.
-    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask', 'study', 'guide'])
+    const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask', 'study', 'guide', 'later', 'pending'])
     if (!plan && !teaching) {
       const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
       const local = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
@@ -512,7 +513,7 @@ app.whenReady().then(() => {
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
-      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'remember', 'forget', 'shortcut', 'ui', 'obs', 'study', 'guide'].includes(a.kind))
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'remember', 'forget', 'shortcut', 'ui', 'obs', 'study', 'guide', 'later', 'pending'].includes(a.kind))
       const intro = results ? '' : p.say
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))
@@ -910,6 +911,15 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
   }
   /** Que sepa cómo se hace (de lo aprendido); si no lo sabe, lo aprende: GOD'S FAM (ayuda y código en GitHub) o Internet. */
   const ensureHowTo = async (proc: string, app: string, goal: string, h?: number): Promise<{ steps: string[]; source: string } | null> => {
+    // GOD'S FAM NO está en Internet (es de la iglesia): lo que se «aprendió» de allí era inventado (1-1-2027: «Insertar →
+    // Medios → Opciones del reloj»…). Se borra y nunca se vuelve a buscar ahí.
+    if (isGodsFam(app)) {
+      const k0 = knowledge.get(proc)
+      if (k0?.howtos.some((x) => x.source === 'internet')) {
+        k0.howtos = k0.howtos.filter((x) => x.source !== 'internet')
+        knowledge.save(k0)
+      }
+    }
     const best = () => {
       const h = knowledge.relevant(proc, goal, 1)[0]
       return h ? { steps: h.steps, source: h.source === 'probado' ? 'lo que aprendí haciéndolo' : h.source === 'manual' ? `lo que aprendí de ${app}` : 'lo que encontré en Internet' } : null
@@ -922,21 +932,30 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     if (known.length) {
       const list = known.slice(0, 80).map((h, i) => `${i + 1}. ${h.goal}`).join('\n')
       const reply = await think(
-        'Eres S.I.O.N. Te paso un OBJETIVO y las TAREAS que ya sabes hacer en un programa. Si una de ellas se hace de la MISMA forma (aunque cambien los valores: qué vídeo, cuántos minutos, qué texto), responde SOLO su número. Si ninguna sirve de verdad, responde 0. Sin explicaciones.',
+        'Eres S.I.O.N. Te paso un OBJETIVO y las TAREAS que ya sabes hacer en un programa. Responde SOLO el número de la tarea que consigue EXACTAMENTE el mismo resultado (solo pueden cambiar los valores: qué vídeo, cuántos minutos, qué texto). ' +
+          'OJO: hacer algo A UNA HORA, DENTRO DE UN TIEMPO, automáticamente o programado NO es lo mismo que hacerlo ahora («programar un vídeo para dentro de 5 minutos» ≠ «poner un vídeo»); hacerlo en otra zona o con otro fin tampoco. Ante la duda, 0. Sin explicaciones.',
         `PROGRAMA: ${app}\nOBJETIVO: ${goal}\nTAREAS:\n${list}`
       ).catch(() => null)
       const n = Number(reply?.match(/\d+/)?.[0] ?? 0)
-      const h = n >= 1 && n <= known.length ? known[n - 1] : null
+      let h = n >= 1 && n <= known.length ? known[n - 1] : null
+      // la IA a veces lo da por bueno igual (1-1-2027: «programo un vídeo que se ponga en determinado tiempo» → «Poner
+      // un vídeo»): si el objetivo habla de hacerlo a una hora o dentro de un tiempo y la tarea no, NO es la misma
+      const timed = (s: string) => /\b(hora|horas|tiempo|minutos?|segundos?|dentro de|programa\w*|automatic\w*|a las|kairos)\b/.test(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+      if (h && timed(goal) && !timed(h.goal) && !h.steps.some((s) => timed(s))) h = null
       if (h) return { steps: h.steps, source: h.source === 'probado' ? 'lo que aprendí haciéndolo' : h.source === 'manual' ? `lo que aprendí de ${app} (como «${h.goal}»)` : 'lo que encontré en Internet' }
     }
     // con el programa abierto: abrir con cuidado lo que tiene que ver y ver los botones REALES (manda sobre el código)
-    const seen = h ? await exploreFor(studyDeps, h, app, proc, goal).catch(() => '') : ''
+    // + lo que ya vio al estudiarlo («Al pulsar «Kairós»: Qué, Cuándo, A las…, Programar…»)
+    const studied = (knowledge.get(proc)?.screens ?? []).map((s) => `${s.name.toUpperCase()}: ${s.controls.slice(0, 45).join(', ')}`).join('\n')
+    const explored = h ? await exploreFor(studyDeps, h, app, proc, goal).catch(() => '') : ''
+    const seen = [explored, studied ? `LO QUE VI AL ESTUDIARLO:\n${studied}` : ''].filter(Boolean).join('\n').slice(0, 7000)
     if (isGodsFam(app)) {
       if (!knowledge.get(proc)?.sources.includes('ayuda de GitHub')) await learnGodsFamHelp(studyDeps, proc, app).catch(() => 0)
       b = best()
       if (b) return b
       const code = await learnGodsFamFromCode(studyDeps, proc, app, goal, seen).catch(() => null)
-      if (code) return { steps: code, source: `el código de ${app} en GitHub` }
+      if (code) return { steps: code, source: `el código de ${app} en GitHub${seen ? ' y lo que he visto en el programa' : ''}` }
+      return null
     }
     // cualquier otro programa (o GOD'S FAM si el código no lo aclara): Internet + lo que ya sabe del programa
     const found = await pilotHowTo(`cómo ${goal} en ${app} paso a paso`).catch(() => '')
@@ -952,23 +971,34 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     return { steps, source: 'lo que encontré en Internet' }
   }
   const learn = {
-    study: (h: number, app: string, proc: string, stop: () => boolean) => studyProgram({ ...studyDeps, stop }, h, app, proc),
+    study: (h: number, app: string, proc: string, stop: () => boolean, giveBack?: () => Promise<unknown>, userWin?: number) => studyProgram({ ...studyDeps, stop, giveBack, userWin }, h, app, proc),
     stepsFor: ensureHowTo,
     judge: async (app: string, step: string, next: string | undefined, els: string) => {
       const reply = await think(
         'Eres S.I.O.N. guiando a una persona en un programa. Te paso el PASO que debía hacer y los ELEMENTOS que se ven AHORA en el programa (número|tipo|nombre|valor|estado…). ' +
           'Decide si ya lo ha hecho (por ejemplo: se ha abierto la pantalla o el cuadro de ese paso, el valor está escrito, la casilla marcada). ' +
           'Responde SOLO JSON: {"done":true} o {"done":false,"hint":"frase MUY corta para ayudarle, tratándole de usted, o vacía si aún no ha hecho nada"}. ' +
-          'Si ha pulsado algo equivocado, díselo con amabilidad en hint. No inventes.',
+          'Si ha pulsado algo equivocado, díselo con amabilidad en hint. No inventes. Nunca digas números de elementos ni palabras técnicas.',
         [`PROGRAMA: ${app}`, `PASO: ${step}`, next ? `SIGUIENTE PASO (por si ya lo ha adelantado): ${next}` : '', `ELEMENTOS AHORA:\n${els}`].filter(Boolean).join('\n\n')
       )
       const m = reply?.match(/\{[\s\S]*\}/)
       try {
         const j = m ? (JSON.parse(m[0]) as { done?: unknown; hint?: unknown }) : {}
-        return { done: j.done === true, hint: typeof j.hint === 'string' && j.hint.trim() ? j.hint.trim().slice(0, 200) : undefined }
+        const hint = typeof j.hint === 'string' ? j.hint.replace(/\s*\(?\b(elemento|element|n[uú]mero|id)\s*#?\d+\)?/gi, '').trim() : ''
+        return { done: j.done === true, hint: hint ? hint.slice(0, 200) : undefined }
       } catch {
         return { done: false }
       }
+    },
+    where: async (app: string, step: string, els: string) => {
+      const reply = await think(
+        'Eres S.I.O.N. guiando a una persona en un programa. No encuentra lo que dice el PASO. Te paso los ELEMENTOS que se ven AHORA (número|tipo|nombre|valor|estado…). ' +
+          'Dile en UNA o DOS frases cortas, tratándole de usted, dónde está lo que tiene que pulsar usando SOLO nombres que estén en la lista (y en qué zona o grupo), o qué tiene que abrir antes para que aparezca. ' +
+          'Si no está en la lista, dilo claro y dile qué botón de la lista es el más parecido. No inventes nombres. Nunca digas números de elementos.',
+        `PROGRAMA: ${app}\nPASO: ${step}\n\nELEMENTOS AHORA:\n${els}`
+      ).catch(() => null)
+      const s = reply?.replace(/```[\s\S]*?```/g, '').trim()
+      return s ? s.slice(0, 400) : null
     },
     prepare: async (proc: string, app: string, goal: string, h?: number) => {
       if (knowledge.relevant(proc, goal, 1).length) return
@@ -1046,14 +1076,26 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     const s = (t ?? '').replace(/^["«»“”\s]+|["«»“”\s]+$/g, '').split('\n')[0].trim()
     return s.length > 8 && s.length < 200 ? s : null
   }
+  // órdenes para luego: al llegar la hora se le pasan a la ventana como si el usuario las dijera en ese momento
+  // (IA, GOD'S FAM, permisos y comprobaciones de siempre); «recuérdame que…» solo se le dice
+  const scheduler = new Scheduler(join(dir, 'pendientes.json'), (p) => {
+    const rem = p.text.match(/^(?:recu[eé]rdame|av[ií]same|dime)\s+(?:que\s+|de\s+|a\s+)?(.+)$/i)
+    log?.add({ action: 'task.due', detail: p.text.slice(0, 200), verdict: 'allow', approvedBy: 'auto', result: 'ok', message: '' })
+    if (rem) win?.webContents.send('task:later', { ok: true, say: `Le recuerdo: ${rem[1].replace(/[.]$/, '')}.` })
+    else win?.webContents.send('task:due', p.text)
+  })
+  const lateOnes = scheduler.load()
   const commands = makeCommands({
     gf,
     joke,
+    schedule: scheduler,
     mail,
     pilot,
     learn,
     // lo que el piloto termina por detrás llega a la conversación (y se dice en voz alta)
     later: (out) => win?.webContents.send('task:later', out),
+    // el ratón en píxeles reales (como los da UI Automation), para llevarle hasta el botón en la guía
+    cursor: () => screen.dipToScreenPoint(screen.getCursorScreenPoint()),
     obs,
     whatsapp,
     extra: actions,
@@ -1071,6 +1113,9 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     const text = z.string().max(500).parse(textRaw)
     const title = z.string().max(60).optional().parse(titleRaw ?? undefined)
     const forceLocal = localRaw === true
+    // guía en curso: «ya», «siguiente», «repite», «no lo veo»… los lleva la guía, no la IA
+    const gr = await commands.guideReply(text).catch(() => null)
+    if (gr) return gr
     // atajo de voz: con IA lo hace el cerebro (entiende cada paso); sin IA, sus pasos uno tras otro si se entienden
     const sc = matchShortcut(text, memory.memory)
     if ((sc || isTeaching(text)) && !forceLocal && secrets.has(settings.brain.active)) return { handled: false }
@@ -1144,6 +1189,11 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
   })
 
   createWindow()
+  // lo que tocaba mientras S.I.O.N. estaba cerrado no se hace tarde (podría proyectar algo fuera de hora): se avisa
+  if (lateOnes.length)
+    win?.webContents.once('did-finish-load', () =>
+      setTimeout(() => win?.webContents.send('task:later', { ok: false, say: `Mientras estaba cerrado no he podido hacer ${lateOnes.length === 1 ? 'esta orden pendiente' : 'estas órdenes pendientes'}: ${lateOnes.map((p) => `«${p.text}»`).join(', ')}. Si aún la quiere, pídamela otra vez.` }), 3000)
+    )
 })
 
 app.on('window-all-closed', () => {

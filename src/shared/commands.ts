@@ -4,6 +4,7 @@
  * todo lo demás va al cerebro.
  */
 import { z } from 'zod'
+import { parseWhen } from './when'
 
 export type Place ='left' | 'right' | 'max' | 'min' | 'restore' | 'other-screen'
 
@@ -31,6 +32,10 @@ export type Command =
   | { kind: 'newFolder'; name: string; where?: Where }
   | { kind: 'lock' }
   | { kind: 'stopTask' }
+  /** orden para luego: «en 20 segundos pon el logo», «a las 19:30 proyecta Juan 3:16» (seconds desde ahora o at = «HH:MM») */
+  | { kind: 'later'; text: string; seconds?: number; at?: string }
+  /** órdenes pendientes: decir cuáles hay o quitarlas todas */
+  | { kind: 'pending'; op: 'list' | 'cancel' }
   /** modo estudio: aprender un programa (mirarlo por dentro sin tocar nada delicado, leer su ayuda o su código) */
   | { kind: 'study'; app: string }
   /** modo guía: explicarle al usuario paso a paso cómo se hace algo en un programa, comprobando lo que hace */
@@ -115,6 +120,7 @@ export const ACTION_CATALOG = [
   'Cualquier programa: {"kind":"ui","app":"<programa>","goal":"lo que hay que conseguir dentro de él, en una frase clara"} S.I.O.N. lo hace él mismo DENTRO del programa pulsando sus botones, menús y casillas por dentro (sin el ratón del usuario, que puede seguir trabajando) y aprende cómo para la próxima. Úsalo para cualquier cosa que se haga en un programa y que no tenga otra acción del catálogo (Word, Excel, la Configuración de Windows, el Explorador, programas de música o fotos, el navegador…). Si el programa no está abierto, se abre solo. Ejemplos: «en WordPad pon la letra en negrita» → ui app wordpad goal activar la negrita; «activa el ajuste de línea en el bloc de notas» → ui app bloc de notas goal activar Formato > Ajuste de línea.',
   'Leer la Biblia en voz alta (de Internet): {"kind":"bible","ref":"Deuteronomio 28:1-15","version":"TLA"} trae el texto exacto del pasaje y S.I.O.N. lo lee. Úsalo SIEMPRE que pida leer, decir o buscar un versículo o pasaje para oírlo (no web ni research): escribe bien el libro (con números: «1 Corintios 13:4-7»), capítulo y versículos; version solo si la dice (RVR1960, TLA, NTV, NVI, DHH, LBLA, NBLA, PDT); sin versión usa RVR1960. Proyectar en la iglesia sigue siendo gf.',
   'Memoria (compartida entre sus PCs): {"kind":"remember","text":"su canción favorita es Tu Hijo Soy"} cuando diga «acuérdate de…», «recuerda que…» o te cuente algo suyo para que lo sepas (escríbelo en tercera persona, claro y corto) · {"kind":"forget","about":"canción favorita"} «olvida…» · {"kind":"shortcut","phrase":"prepara el culto","steps":["pon una instrumental de adoración en YouTube","abre GOD\'S FAM","pon el logo en GOD\'S FAM","abre OBS"]} cuando diga «cuando diga X, haz…» o «crea un atajo…»: cada paso es una orden corta en español, tal como la diría él. La frase puede ser cualquier cosa, por rara que sea («abracadabra», «modo domingo»). Otras formas de decir el mismo atajo van en "also":["modo domingo"] («también cuando diga…»). Para CAMBIAR un atajo (añadir, quitar o cambiar pasos) manda shortcut con su misma frase y TODOS los pasos ya cambiados (los tienes en MEMORIA); para cambiarle el nombre añade "old":"frase anterior" · {"kind":"unshortcut","phrase":"prepara el culto"} borrar un atajo. NUNCA digas «apuntado», «lo recordaré» o «cuando diga X haré…» sin poner remember o shortcut en ACCIONES: si no está en ACCIONES, no se guarda.',
+  'Para luego: {"kind":"later","text":"la orden en español, tal como la diría él (p. ej. «pon el logo en GOD\'S FAM»)","seconds":20} o con "at":"19:30" en vez de seconds: S.I.O.N. la guarda y la hace SOLO a esa hora (aunque el usuario esté con otra cosa) y le avisa. Úsalo SIEMPRE que pida algo para dentro de un rato o a una hora («en 20 segundos», «dentro de 5 minutos», «a las 7», «cuando sean las…»), también si la petición se completa en la conversación (él pide «en 20 segundos pon una imagen», tú preguntas cuál y contesta «el logo» → later con «pon el logo en GOD\'S FAM» y los segundos). Para avisarle de algo: text «recuérdame que …». · {"kind":"pending","op":"list|cancel"} decir qué hay pendiente o quitarlo todo. NUNCA digas «en X segundos lo hago», «cuento…» o «a las … lo pongo» sin later en ACCIONES: si no está en ACCIONES, no se hará.',
   'Otros: {"kind":"note","text":"…"} guardar una nota de S.I.O.N. · {"kind":"notes","op":"read|open"} · {"kind":"time"} · {"kind":"date"}.'
 ].join('\n')
 
@@ -142,6 +148,8 @@ export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('newFolder'), name: S.max(120), where: z.enum(WHERES).optional() }),
   z.object({ kind: z.literal('lock') }),
   z.object({ kind: z.literal('stopTask') }),
+  z.object({ kind: z.literal('later'), text: S.max(300), seconds: z.number().int().min(3).max(7 * 86400).optional(), at: z.string().regex(/^\d{1,2}:\d{2}$/).optional() }),
+  z.object({ kind: z.literal('pending'), op: z.enum(['list', 'cancel']) }),
   z.object({ kind: z.literal('study'), app: S.max(80) }),
   z.object({ kind: z.literal('guide'), app: S.max(80), goal: S.max(300) }),
   z.object({ kind: z.literal('web'), op: z.enum(WEB_OPS), query: S.max(200).optional(), site: S.max(120).optional(), browser: z.enum(BROWSER_IDS).optional() }),
@@ -324,6 +332,18 @@ export function parseCommand(text: string): Command | null {
   if (mail) return mail
   const w = parseWhatsApp(text)
   if (w) return w
+  // para luego: «en 20 segundos pon el logo…» (antes que todo: la orden de dentro se entiende cuando toque)
+  // (una nota que lleva una hora dentro sigue siendo una nota: «apunta que mañana hay ensayo a las 7»)
+  // (ni una pregunta: «¿cómo pongo un vídeo dentro de 5 minutos?» pide una guía, no que lo haga luego)
+  const question = /^(como|que|cuando|donde|por que|se puede|puedo|podrias)\b/.test(normalize(text))
+  const wn = question || (NOTE_RE.test(text) && !/^\W*(?:oye\s+)?(?:si[oó]n[\s,]*)?recu[eé]rdame\b/i.test(text)) ? null : parseWhen(text)
+  if (wn && wn.text.length >= 3) {
+    const d = new Date(wn.at)
+    return /\ba las\b/i.test(text) ? { kind: 'later', text: wn.text, at: `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` } : { kind: 'later', text: wn.text, seconds: Math.round((wn.at - Date.now()) / 1000) }
+  }
+  const pn = normalize(text)
+  if (/^(que|cuales) (ordenes |tareas |cosas )?(tienes|tengo|hay) (pendientes?|programad[oa]s?|para luego|por hacer)$|^(dime |lista )?(las )?(ordenes|tareas) (pendientes|programadas)$|^que tienes (pendiente|programado|para luego)$/.test(pn)) return { kind: 'pending', op: 'list' }
+  if (/^(cancela|quita|borra|anula|olvida)( todas)? (las |lo |la )?(ordenes |orden |tareas |cosas )?(pendientes?|programad[oa]s?|para luego)$/.test(pn)) return { kind: 'pending', op: 'cancel' }
   // antes que GOD'S FAM: «estudia GOD'S FAM» o «guíame… en GOD'S FAM» son para S.I.O.N., no órdenes para GOD'S FAM
   const l = parseLearn(text)
   if (l) return l
@@ -352,6 +372,11 @@ function parseLearn(text: string): Command | null {
   if (m) return { kind: 'guide', goal: m[1], app: m[2] }
   m = t.match(/^como se ((?:hace|hacen|pone|ponen|crea|crean|programa|programan|cambia|cambian|a[nñ]ade|a[nñ]aden|quita|quitan|proyecta|proyectan|usa|configura|activa|guarda) .{2,200}?) (?:en|con) (god.?s fam|[a-z0-9][a-z0-9 +.]{1,40})$/)
   if (m) return { kind: 'guide', goal: m[1], app: m[2] }
+  // «¿cómo programo un vídeo que se ponga a una hora?», «¿cómo puedo poner el logo?» (1-1-2027: sin decir el programa
+  // se iba a la IA, que contestaba de memoria): si habla de cosas de GOD'S FAM, es una guía de GOD'S FAM
+  m = t.match(/^(?:como|que hago para|de que forma) (?:se |puedo |podria |tengo que |hay que |le )?((?:programo|programar|pongo|poner|hago|hacer|a[nñ]ado|a[nñ]adir|creo|crear|cambio|cambiar|quito|quitar|proyecto|proyectar|configuro|configurar|activo|activar|uso|usar|guardo|guardar|meto|meter|preparo|preparar|programa|pone|hace|a[nñ]ade|crea|cambia|quita|proyecta) .{2,200}?)(?: (?:en|con) (god.?s fam))?$/)
+  if (m && (m[2] || /\b(video|cancion|canciones|versiculo|biblia|logo|kairos|fondo|temporizador|diapositiva|proyect\w*|servicio|camara|alerta|reloj|presentacion|letra|culto|estrofa|imagen|god.?s fam)\b/.test(m[1])) && !/\b(en|con) (youtube|obs|chrome|brave|word|excel|whatsapp|gmail|windows)\b/.test(m[1]))
+    return { kind: 'guide', goal: m[1].replace(/ (en|con) god.?s fam$/, ''), app: "god's fam" }
   return null
 }
 

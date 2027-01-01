@@ -9,6 +9,8 @@ import { PLACE_TEXT, type Command, type Place } from '@shared/commands'
 import { jokeMemory, noteJoke, quipFor } from '@shared/humor'
 import { ACTIONS, decide } from '@shared/guardian'
 import type { TaskBoard } from '@shared/tasks'
+import { whenText } from '@shared/when'
+import { parseRect, pointerHint, stepTarget } from '@shared/pointer'
 import type { ActionLog, LoggedAction } from './actionLog'
 import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
@@ -17,7 +19,7 @@ import type { Obs } from './obs'
 import { GF_PROCS, gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
-import { closeWindow, findApp, findWindow, focusWindow, foreground, listWindows, uiSnapshot, revealWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeBack, typeInto, type AppEntry, type WinInfo } from './apps'
+import { closeWindow, findApp, findWindow, focusWindow, foreground, listWindows, uiSnapshot, revealWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeBack, typeInto, type AppEntry, type UiEl, type WinInfo } from './apps'
 
 /** frases graciosas ya dichas (no se repiten hasta haber dicho muchas otras) */
 const quipMem = jokeMemory
@@ -44,7 +46,9 @@ interface Deps {
   pilot?: Pilot
   /** Modo estudio y modo guía (src/main/study.ts + knowledge.ts) */
   learn?: {
-    study: (h: number, app: string, proc: string, stop: () => boolean) => Promise<{ ok: boolean; say: string }>
+    /** «no lo veo»: dónde está lo del paso en lo que se ve ahora (o qué hacer antes), con los nombres reales */
+    where?: (app: string, step: string, els: string) => Promise<string | null>
+    study: (h: number, app: string, proc: string, stop: () => boolean, giveBack?: () => Promise<unknown>, userWin?: number) => Promise<{ ok: boolean; say: string }>
     /** los pasos para una persona: de lo aprendido, y si no lo sabe, lo aprende (ayuda, código, Internet) */
     stepsFor: (proc: string, app: string, goal: string, h?: number) => Promise<{ steps: string[]; source: string } | null>
     /** ¿ha hecho el usuario este paso? (mirando los elementos de ahora) */
@@ -53,7 +57,10 @@ interface Deps {
     prepare: (proc: string, app: string, goal: string, h?: number) => Promise<void>
   }
   /** Aviso de una tarea que ha terminado por detrás (el piloto trabaja en segundo plano): se enseña y se dice. */
-  later?: (out: { ok: boolean; say: string } | { confirm: { id: string; question: string; once?: boolean } }) => void
+  /** live = aviso al momento («un poco más a la derecha»): solo se dice si S.I.O.N. está libre y no se apunta en la conversación */
+  later?: (out: { ok: boolean; say: string; live?: boolean } | { confirm: { id: string; question: string; once?: boolean } }) => void
+  /** dónde está el ratón del usuario (píxeles reales de la pantalla), para la guía */
+  cursor?: () => { x: number; y: number }
   /** OBS por su WebSocket (apagado salvo que el usuario lo active en Ajustes). */
   obs?: Obs
   /** La IA inventa una broma corta para lo que se acaba de hacer (null = no hay IA). */
@@ -61,6 +68,8 @@ interface Deps {
   /** Gmail (API oficial) y quien resume los correos (el cerebro, con los correos marcados como «no fiables»). */
   mail?: { gmail: Gmail; summarize(mails: string): Promise<string | null> }
   /** WhatsApp Web: contactos de este ordenador y el envío (solo tras la doble confirmación). */
+  /** órdenes para luego (src/main/scheduler.ts) */
+  schedule?: { add(text: string, at: number): { id: string; at: number }; list(): { text: string; at: number }[]; cancel(): number }
   whatsapp?: {
     contacts(): WaContact[]
     prefix(): string
@@ -76,6 +85,10 @@ const pending = new Map<string, { run: () => Promise<RunOut>; key: string; actio
 const jobs = new Map<number, Promise<void>>()
 /** «para la tarea»: las tareas por detrás empezadas antes de esta marca se paran en el siguiente paso */
 let stopMark = 0
+
+/** la guía paso a paso en curso (una a la vez) */
+interface Guide { name: string; steps: string[]; i: number; lastHint: string; startedAt: number; h: () => number; done: boolean; /** lo último que se vio en el programa */ els?: UiEl[] }
+let guide: Guide | null = null
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -315,6 +328,33 @@ export function makeCommands(d: Deps) {
         record('task.stop', 'parar tareas por detrás', 'allow', 'ok', `${n} en curso`)
         return { handled: true, ok: true, say: n ? `Paro ${n === 1 ? 'la tarea' : `las ${n} tareas`} por detrás: no doy ni un paso más.` : 'No estoy haciendo nada por detrás ahora mismo.' }
       }
+      case 'later': {
+        const s = d.schedule
+        if (!s) return { handled: true, ok: false, say: 'Todavía no sé dejar órdenes para luego en este ordenador.' }
+        let at: number
+        if (cmd.at) {
+          const [h, m] = cmd.at.split(':').map(Number)
+          const x = new Date()
+          x.setHours(h, m, 0, 0)
+          if (x.getTime() <= Date.now()) x.setDate(x.getDate() + 1)
+          at = x.getTime()
+        } else at = Date.now() + (cmd.seconds ?? 0) * 1000
+        if (at - Date.now() < 2500) return { handled: true, ok: false, say: '¿Para cuándo lo dejo? Dígame, por ejemplo, «en 20 segundos» o «a las 19:30».' }
+        s.add(cmd.text, at)
+        record('task.later', `${whenText(at)}: ${cmd.text}`.slice(0, 200), 'allow', 'ok', '')
+        return { handled: true, ok: true, say: `Hecho: ${whenText(at)} haré «${cmd.text}» y le aviso. Puede seguir con lo suyo.` }
+      }
+      case 'pending': {
+        const s = d.schedule
+        if (!s) return { handled: true, ok: false, say: 'Todavía no sé dejar órdenes para luego en este ordenador.' }
+        if (cmd.op === 'cancel') {
+          const n = s.cancel()
+          return { handled: true, ok: true, say: n ? `Quitado: ${n === 1 ? 'ya no haré la orden que tenía pendiente' : `ya no haré las ${n} órdenes que tenía pendientes`}.` : 'No tenía nada pendiente.' }
+        }
+        const l = s.list()
+        if (!l.length) return { handled: true, ok: true, say: 'No tengo nada pendiente.' }
+        return { handled: true, ok: true, say: `Tengo ${l.length === 1 ? 'una orden pendiente' : l.length + ' órdenes pendientes'}: ` + l.map((p) => `${whenText(p.at)}, «${p.text}»`).join('; ') + '.' }
+      }
       case 'study':
       case 'guide': {
         const learn = d.learn
@@ -333,9 +373,10 @@ export function makeCommands(d: Deps) {
           jobs.set(key, j)
         }
         if (cmd.kind === 'study') {
+          // la ventana en la que trabaja el usuario: se le devuelve tras cada botón que pruebe (algunos programas se ponen delante)
+          const mine = await foreground().catch(() => 0)
           if (!w) {
             if (!entry) return { handled: true, ok: false, say: `No encuentro el programa «${cmd.app}» en este ordenador.` }
-            const mine = await foreground().catch(() => 0)
             const o = await run({ kind: 'open', app: cmd.app })
             if (o.handled && 'ok' in o && !o.ok) return o
             w = (await launched.get(appKey(entry.name))?.win) ?? (await waitWindow(cmd.app, proc, d.ownPids()))
@@ -345,7 +386,10 @@ export function makeCommands(d: Deps) {
           }
           const h = w.h
           const job = async () => {
-            const r = await learn.study(h, name, pr, stopped)
+            const giveBack = async () => {
+              if (mine && mine !== h && (await foreground().catch(() => 0)) !== mine) await focusWindow(mine).catch(() => '')
+            }
+            const r = await learn.study(h, name, pr, stopped, giveBack, mine)
             record('learn.study', name, 'allow', r.ok ? 'ok' : 'error', r.say.slice(0, 300))
             return r
           }
@@ -354,7 +398,7 @@ export function makeCommands(d: Deps) {
             return { handled: true, ...r }
           }
           background(job().then((r) => d.later!(r)).catch((e: unknown) => d.later!({ ok: false, say: `No he podido estudiar ${name}: ${e instanceof Error ? e.message.slice(0, 120) : String(e)}` })))
-          return { handled: true, ok: true, say: `Me pongo a estudiar ${name} por detrás: miro sus pestañas sin tocar nada delicado${/god.?s\s*fam/i.test(name) ? ' y leo su ayuda en GitHub' : ''}. Siga con lo suyo: le aviso al terminar.` }
+          return { handled: true, ok: true, say: `Me pongo a estudiar ${name} por detrás: miro sus pestañas y pruebo los botones que abren menús y paneles (nunca los que borran, proyectan o cambian algo), y lo dejo como estaba${/god.?s\s*fam/i.test(name) ? ' y leo su ayuda en GitHub' : ''}. Siga con lo suyo: le aviso al terminar.` }
         }
         // ---- modo guía: el usuario lo hace con su ratón; S.I.O.N. dice cada paso y mira si lo ha hecho ----
         const got = await learn.stepsFor(pr, name, cmd.goal, w?.h).catch(() => null)
@@ -363,14 +407,16 @@ export function makeCommands(d: Deps) {
         record('learn.guide', `${name}: ${cmd.goal}`.slice(0, 200), 'allow', 'ok', `${steps.length} pasos (${got.source})`)
         const first = `${w ? '' : `Primero abra ${name}. `}Paso 1 de ${steps.length}: ${steps[0]}`
         if (!d.later) return { handled: true, ok: true, say: `Así se hace en ${name} (${got.source}):\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` }
+        // la guía en curso: la mueve lo que ve en la pantalla Y lo que dice el usuario («ya», «siguiente», «no lo veo»…)
+        const g: Guide = { name, steps, i: 0, lastHint: '', startedAt, h: () => w?.h ?? 0, done: false }
+        guide = g
         background(
           (async () => {
-            let i = 0
             let prev = ''
             let calls = 0
-            let lastHint = ''
+            let seenI = -1
             const until = Date.now() + 15 * 60_000
-            while (i < steps.length && Date.now() < until && !stopped() && calls < 40) {
+            while (g.i < steps.length && Date.now() < until && !stopped() && calls < 40 && guide === g) {
               await sleep(1500)
               if (!w) {
                 w = await locate(cmd.app, entry, proc)
@@ -378,30 +424,77 @@ export function makeCommands(d: Deps) {
               }
               const els = await uiSnapshot(w.h).catch(() => [])
               if (!els.length) continue
+              g.els = els
               // solo cuenta un cambio de verdad (se abre o se cierra algo, aparece un botón): no el reloj, la CPU o
               // los segundos que faltan (1-1-2027: GOD'S FAM cambia números cada segundo y se mandaban 10 avisos)
               const shape = [...new Set(els.filter((e) => e.n).map((e) => `${e.t}|${e.n.replace(/\d+([.,:]\d+)*\s*(%|°C?|min|s)?/g, '#')}`))].sort().join('\n')
+              // el usuario ha pasado de paso hablando: la pantalla de ahora es la nueva referencia
+              if (seenI !== g.i) {
+                seenI = g.i
+                prev = shape
+                continue
+              }
               if (shape === prev) continue // no ha cambiado nada que importe: no se gasta IA
-              const firstLook = !prev
               prev = shape
-              if (firstLook) continue // la primera mirada es la de partida
               const now = describeEls(els, 140)
               calls++
-              const r = await learn.judge(name, steps[i], steps[i + 1], now).catch(() => ({ done: false }) as { done: boolean; hint?: string })
-              if (stopped()) return
+              const at = g.i
+              const r = await learn.judge(name, steps[at], steps[at + 1], now).catch(() => ({ done: false }) as { done: boolean; hint?: string })
+              if (stopped() || guide !== g || g.i !== at) continue
               if (r.done) {
-                i++
-                lastHint = ''
-                d.later!({ ok: true, say: i < steps.length ? `Bien. Paso ${i + 1} de ${steps.length}: ${steps[i]}` : `¡Hecho! Ya lo ha conseguido en ${name}. Lo tengo apuntado por si quiere que la próxima vez lo haga yo.` })
-              } else if (r.hint && !lastHint) {
+                g.i++
+                seenI = g.i
+                g.lastHint = ''
+                d.later!({ ok: true, say: g.i < steps.length ? `Bien. Paso ${g.i + 1} de ${steps.length}: ${steps[g.i]}` : `¡Hecho! Ya lo ha conseguido en ${name}. Lo tengo apuntado por si quiere que la próxima vez lo haga yo.` })
+              } else if (r.hint && !g.lastHint) {
                 // una sola ayuda por paso (no agobiar); la siguiente, cuando pase al paso siguiente
-                lastHint = r.hint
+                g.lastHint = r.hint
                 d.later!({ ok: true, say: r.hint })
               }
             }
-            if (i < steps.length && !stopped()) d.later!({ ok: false, say: `Dejo de guiarle en ${name} (iba por el paso ${i + 1}: ${steps[i]}). Si quiere, pídamelo otra vez.` })
+            if (g.i < steps.length && !stopped() && guide === g) d.later!({ ok: false, say: `Dejo de guiarle en ${name} (iba por el paso ${g.i + 1}: ${steps[g.i]}). Si quiere, pídamelo otra vez.` })
+            g.done = true
+            if (guide === g) guide = null
           })().catch(() => undefined)
         )
+        // seguir el ratón del usuario y llevarle hasta el botón del paso («ahí no, un poco más a la derecha… ahí, pulse»)
+        const cursor = d.cursor
+        if (cursor)
+          void (async () => {
+            let last = { x: -1, y: -1 }
+            let lastSaid = 0
+            let lastText = ''
+            let saidInside = -1
+            while (!g.done && guide === g && !stopped()) {
+              await sleep(450)
+              const target = g.els ? stepTarget(steps[g.i] ?? '', g.els) : null
+              const r = parseRect(target?.r)
+              if (!r) continue
+              const p = cursor()
+              const moved = Math.hypot(p.x - last.x, p.y - last.y)
+              last = p
+              const hint = pointerHint(p, r)
+              if (hint.inside) {
+                // encima del botón: se dice una vez por paso (y al volver a él si se había ido)
+                if (saidInside !== g.i) {
+                  saidInside = g.i
+                  lastSaid = Date.now()
+                  lastText = hint.text
+                  d.later!({ ok: true, say: hint.text, live: true })
+                  record('guide.pointer', `paso ${g.i + 1}: ${target?.n}`, 'allow', 'ok', hint.text)
+                }
+                continue
+              }
+              if (saidInside === g.i && hint.dist > 40) saidInside = -1
+              // solo mientras lo mueve (si lo deja quieto, no se le agobia) y sin repetir la misma frase enseguida
+              if (moved < 25 || Date.now() - lastSaid < 2600) continue
+              if (hint.text === lastText && Date.now() - lastSaid < 6000) continue
+              lastSaid = Date.now()
+              lastText = hint.text
+              d.later!({ ok: true, say: hint.text, live: true })
+                  record('guide.pointer', `paso ${g.i + 1}: ${target?.n}`, 'allow', 'ok', hint.text)
+            }
+          })().catch(() => undefined)
         return { handled: true, ok: true, say: `Le guío en ${name}, paso a paso; yo miro la pantalla y le digo el siguiente cuando vea que lo ha hecho. ${first}` }
       }
       case 'ui': {
@@ -844,7 +937,8 @@ export function makeCommands(d: Deps) {
     }
     if (task) tb?.finish(task.id, allOk ? 'done' : 'error')
     // humor (casi siempre), solo si todo fue bien: nunca en errores ni permisos
-    if (allOk && lastOk && !noQuip) {
+    // sin bromas en las guías, los estudios y lo pendiente (se mezclaban con el paso: «Paso 1 de 5: ya sabe, señor…»)
+    if (allOk && lastOk && !noQuip && !cmds.some((c) => ['guide', 'study', 'later', 'pending', 'stopTask'].includes(c.kind))) {
       const q = quipFor(lastOk, title || said.join(' '), quipMem)
       if (q) {
         // la broma la inventa la IA para ESTA situación (sin repetir); la lista fija solo si no hay IA o tarda
@@ -882,7 +976,47 @@ export function makeCommands(d: Deps) {
     if (p.task) tb?.finish(p.task.id, r.ok ? 'done' : 'error')
     return { handled: true, ...r }
   }
-  return { run, runMany, answer }
+  /**
+   * Lo que el usuario contesta mientras le guía (1-1-2027: «ya» y «no aparece» iban a la IA, que se inventaba
+   * pasos): «ya», «siguiente», «repite», «atrás» y «no lo veo» los lleva la guía. null = no es para la guía.
+   */
+  async function guideReply(text: string): Promise<CmdReply | null> {
+    const g = guide
+    if (!g || g.done || stopMark > g.startedAt) return null
+    const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!.,;:«»"]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(oye |hey )?(sion |zion )?/, '')
+    const n = g.steps.length
+    const step = (k: number) => `Paso ${k + 1} de ${n}: ${g.steps[k]}`
+    if (/^(ya|listo|hecho|ya esta|ya lo he hecho|ya lo hice|siguiente|siguiente paso|y ahora|y ahora que|vale ya|ok ya|ya ya|hecho ya|que mas|continua|sigue|vale|ok|perfecto)$/.test(t)) {
+      g.i++
+      g.lastHint = ''
+      if (g.i >= n) {
+        g.done = true
+        guide = null
+        return { handled: true, ok: true, say: `¡Hecho! Ya lo ha conseguido en ${g.name}.` }
+      }
+      return { handled: true, ok: true, say: step(g.i) }
+    }
+    if (/^(para|paralo|deja|dejalo|cancela|termina|quita|acaba)( ya)?( la| esta| esa)? guia$|^(ya esta bien|dejalo|no quiero seguir|para de guiarme|deja de guiarme)$/.test(t)) {
+      g.done = true
+      guide = null
+      return { handled: true, ok: true, say: `Vale, dejo de guiarle en ${g.name}. Cuando quiera, me lo vuelve a pedir.` }
+    }
+    if (/^(repite|repitelo|otra vez|que paso era|cual era|en que paso (voy|estamos|estoy)|no te he oido|como)$/.test(t)) return { handled: true, ok: true, say: step(g.i) }
+    if (/^(atras|anterior|paso anterior|vuelve atras|el anterior)$/.test(t)) {
+      g.i = Math.max(0, g.i - 1)
+      g.lastHint = ''
+      return { handled: true, ok: true, say: step(g.i) }
+    }
+    if (/\b(no (lo |la )?(veo|encuentro|aparece|sale|esta|hay|me sale|me aparece)|donde (esta|lo encuentro|se pulsa)|no se donde|no (lo )?entiendo|no funciona|ayuda)\b/.test(t)) {
+      const h = g.h()
+      const els = h ? await uiSnapshot(h).catch(() => []) : []
+      if (!els.length) return { handled: true, ok: true, say: `No veo ${g.name} abierto. Ábralo y seguimos: ${step(g.i)}` }
+      const w = await d.learn?.where?.(g.name, g.steps[g.i], describeEls(els, 160)).catch(() => null)
+      return { handled: true, ok: true, say: w ?? `Ahora mismo no lo veo en la pantalla de ${g.name}. ${step(g.i)}` }
+    }
+    return null
+  }
+  return { run, runMany, answer, guideReply }
 }
 
 /** Lo que hay en GOD'S FAM contado en una o dos frases. */
