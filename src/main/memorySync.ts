@@ -18,22 +18,127 @@ export type SyncState =
 
 const API = 'https://api.cloudflare.com/client/v4/accounts/'
 const NS_TITLE = 'sion-memoria'
-const KEY = 'memoria'
+
+export const PERM = 'La clave de Cloudflare no tiene permiso para el almacén (Workers KV). Hay que añadírselo en Cloudflare.'
+export const NO_KEY = 'Solo en este PC: falta la clave de Cloudflare (Ajustes → Oído de Cloudflare).'
+
+/** El almacén de Cloudflare de su cuenta («sion-memoria»): leer y escribir un valor. Lo usan la memoria y los ajustes. */
+export class CfKv {
+  private nsId = ''
+  constructor(
+    private key: () => CfKey | null,
+    private f: Fetch = fetch
+  ) {}
+
+  ready(): boolean {
+    return !!this.key()
+  }
+
+  private async cf(path: string, init: RequestInit = {}): Promise<Response> {
+    const k = this.key()
+    if (!k) throw new Error(NO_KEY)
+    const ac = new AbortController()
+    const t = setTimeout(() => ac.abort(), 15_000)
+    try {
+      return await this.f(API + k.account + path, { ...init, headers: { Authorization: `Bearer ${k.token}`, ...(init.headers ?? {}) }, signal: ac.signal })
+    } finally {
+      clearTimeout(t)
+    }
+  }
+
+  private async namespace(): Promise<string> {
+    if (this.nsId) return this.nsId
+    const r = await this.cf('/storage/kv/namespaces?per_page=100')
+    if (r.status === 401 || r.status === 403) throw new Error(PERM)
+    if (!r.ok) throw new Error(`Cloudflare respondió ${r.status}.`)
+    const list = ((await r.json()) as { result?: { id: string; title: string }[] }).result ?? []
+    const hit = list.find((n) => n.title === NS_TITLE)
+    if (hit) return (this.nsId = hit.id)
+    const c = await this.cf('/storage/kv/namespaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: NS_TITLE }) })
+    if (c.status === 401 || c.status === 403) throw new Error(PERM)
+    const j = (await c.json()) as { success?: boolean; result?: { id: string } }
+    if (!c.ok || !j.result?.id) throw new Error(`No he podido crear el almacén en Cloudflare (${c.status}).`)
+    return (this.nsId = j.result.id)
+  }
+
+  /** el valor guardado (null = todavía no hay nada) */
+  async get(name: string): Promise<string | null> {
+    const ns = await this.namespace()
+    const g = await this.cf(`/storage/kv/namespaces/${ns}/values/${name}`)
+    if (g.status === 401 || g.status === 403) throw new Error(PERM)
+    if (g.status === 404) return null
+    if (!g.ok) throw new Error(`Cloudflare respondió ${g.status}.`)
+    return await g.text()
+  }
+
+  async put(name: string, value: string, what = 'la memoria'): Promise<void> {
+    const ns = await this.namespace()
+    const path = `/storage/kv/namespaces/${ns}/values/${name}`
+    // formato que documenta Cloudflare para escribir un valor: formulario con «value» y «metadata» (con texto suelto da 404)
+    const put = () => {
+      const fd = new FormData()
+      fd.append('value', value)
+      fd.append('metadata', '{}')
+      return this.cf(path, { method: 'PUT', body: fd })
+    }
+    let p = await put()
+    // un almacén recién creado tarda unos segundos en estar disponible en todas partes
+    for (let i = 0; i < 3 && p.status === 404; i++) {
+      await new Promise((r) => setTimeout(r, 2000))
+      p = await put()
+    }
+    if (p.status === 401 || p.status === 403) throw new Error(PERM)
+    if (!p.ok) {
+      const detail = await p.text().catch(() => '')
+      const msg = detail.match(/"message":"([^"]{1,120})"/)?.[1]
+      throw new Error(`No he podido subir ${what} (${p.status}${msg ? ': ' + msg : ''}).`)
+    }
+  }
+}
+
+/** mensaje de error para la pantalla */
+export function syncError(e: unknown, what = 'la memoria'): string {
+  if (!(e instanceof Error)) return String(e)
+  if (e.name === 'AbortError') return 'Cloudflare no contesta.'
+  if (/fetch failed/i.test(e.message)) return `Sin Internet: ${what} sigue en este PC y se compartirá al volver.`
+  return e.message
+}
+
+/** una tarea que no se repite a la vez: si la piden mientras corre, se hace otra vez al terminar */
+export class Serial<T> {
+  private running: Promise<T> | null = null
+  private again = false
+  constructor(private job: () => Promise<T>) {}
+  run(): Promise<T> {
+    if (this.running) {
+      this.again = true
+      return this.running
+    }
+    this.running = this.job().finally(() => {
+      this.running = null
+      if (this.again) {
+        this.again = false
+        void this.run()
+      }
+    })
+    return this.running
+  }
+}
 
 export class MemoryStore {
   memory: Memory = emptyMemory()
   state: SyncState = { kind: 'off', why: 'Aún no se ha sincronizado.' }
-  private nsId = ''
-  private running: Promise<SyncState> | null = null
-  private again = false
+  readonly kv: CfKv
+  private serial = new Serial(() => this.doSync())
   private timer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     private file: string,
-    private key: () => CfKey | null,
-    private f: Fetch = fetch,
+    key: () => CfKey | null,
+    f: Fetch = fetch,
     private onChange: () => void = () => {}
   ) {
+    this.kv = new CfKv(key, f)
     try {
       if (existsSync(file)) this.memory = MemorySchema.parse(JSON.parse(readFileSync(file, 'utf8')))
     } catch {
@@ -62,97 +167,34 @@ export class MemoryStore {
     return this.memory
   }
 
-  private async cf(path: string, init: RequestInit = {}): Promise<Response> {
-    const k = this.key()!
-    const ac = new AbortController()
-    const t = setTimeout(() => ac.abort(), 15_000)
-    try {
-      return await this.f(API + k.account + path, { ...init, headers: { Authorization: `Bearer ${k.token}`, ...(init.headers ?? {}) }, signal: ac.signal })
-    } finally {
-      clearTimeout(t)
-    }
-  }
-
-  private async namespace(): Promise<string> {
-    if (this.nsId) return this.nsId
-    const r = await this.cf('/storage/kv/namespaces?per_page=100')
-    if (r.status === 401 || r.status === 403) throw new Error(PERM)
-    if (!r.ok) throw new Error(`Cloudflare respondió ${r.status}.`)
-    const list = ((await r.json()) as { result?: { id: string; title: string }[] }).result ?? []
-    const hit = list.find((n) => n.title === NS_TITLE)
-    if (hit) return (this.nsId = hit.id)
-    const c = await this.cf('/storage/kv/namespaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: NS_TITLE }) })
-    if (c.status === 401 || c.status === 403) throw new Error(PERM)
-    const j = (await c.json()) as { success?: boolean; result?: { id: string } }
-    if (!c.ok || !j.result?.id) throw new Error(`No he podido crear el almacén en Cloudflare (${c.status}).`)
-    return (this.nsId = j.result.id)
-  }
-
   /** baja la copia de Cloudflare, la junta con la de este PC y sube el resultado si hace falta */
   sync(): Promise<SyncState> {
-    if (this.running) {
-      this.again = true
-      return this.running
-    }
-    this.running = this.doSync().finally(() => {
-      this.running = null
-      if (this.again) {
-        this.again = false
-        void this.sync()
-      }
-    })
-    return this.running
+    return this.serial.run()
   }
 
   private async doSync(): Promise<SyncState> {
-    if (!this.key()) return (this.state = { kind: 'off', why: 'Solo en este PC: falta la clave de Cloudflare (Ajustes → Oído de Cloudflare).' })
+    if (!this.kv.ready()) return (this.state = { kind: 'off', why: NO_KEY })
     const now = Date.now()
     try {
-      const ns = await this.namespace()
-      const path = `/storage/kv/namespaces/${ns}/values/${KEY}`
-      const g = await this.cf(path)
-      if (g.status === 401 || g.status === 403) throw new Error(PERM)
+      const text = await this.kv.get('memoria')
       let remote = emptyMemory()
-      if (g.ok) {
+      if (text !== null) {
         try {
-          remote = MemorySchema.parse(JSON.parse(await g.text()))
+          remote = MemorySchema.parse(JSON.parse(text))
         } catch {
           /* copia de Cloudflare ilegible: la de este PC la sustituye */
         }
-      } else if (g.status !== 404) throw new Error(`Cloudflare respondió ${g.status}.`)
+      }
       const merged = mergeMemory(this.memory, remote)
       if (!sameMemory(merged, this.memory)) {
         this.memory = merged
         this.save()
         this.onChange()
       }
-      if (!sameMemory(merged, remote)) {
-        // formato que documenta Cloudflare para escribir un valor: formulario con «value» y «metadata»
-        const put = () => {
-          const fd = new FormData()
-          fd.append('value', JSON.stringify(merged))
-          fd.append('metadata', '{}')
-          return this.cf(path, { method: 'PUT', body: fd })
-        }
-        let p = await put()
-        // un almacén recién creado tarda unos segundos en estar disponible en todas partes
-        for (let i = 0; i < 3 && p.status === 404; i++) {
-          await new Promise((r) => setTimeout(r, 2000))
-          p = await put()
-        }
-        if (p.status === 401 || p.status === 403) throw new Error(PERM)
-        if (!p.ok) {
-          const detail = await p.text().catch(() => '')
-          const msg = detail.match(/"message":"([^"]{1,120})"/)?.[1]
-          throw new Error(`No he podido subir la memoria (${p.status}${msg ? ': ' + msg : ''}).`)
-        }
-      }
+      if (!sameMemory(merged, remote)) await this.kv.put('memoria', JSON.stringify(merged))
       return (this.state = { kind: 'ok', at: now })
     } catch (e) {
-      const why = e instanceof Error ? (e.name === 'AbortError' ? 'Cloudflare no contesta.' : /fetch failed/i.test(e.message) ? 'Sin Internet: la memoria sigue en este PC y se compartirá al volver.' : e.message) : String(e)
-      return (this.state = { kind: 'error', why, at: now })
+      return (this.state = { kind: 'error', why: syncError(e), at: now })
     }
   }
 }
-
-export const PERM = 'La clave de Cloudflare no tiene permiso para el almacén (Workers KV). Hay que añadírselo en Cloudflare.'

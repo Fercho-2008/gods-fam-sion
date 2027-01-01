@@ -19,6 +19,7 @@ import { SionMonitor } from './monitor'
 import { extractPlan, parseCommand, parseCompound } from '@shared/commands'
 import { isTeaching, TEACH_NOTE, addFact, liveFacts, liveShortcuts, matchShortcut, memoryPrompt, removeFact, removeShortcut, saveShortcut, shortcutId, shortcutRequest } from '@shared/memory'
 import { MemoryStore } from './memorySync'
+import { ShareSync } from './shareSync'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -58,7 +59,10 @@ function saveSettings(): void {
   const tmp = settingsFile + '.tmp'
   writeFileSync(tmp, JSON.stringify(settings, null, 1))
   renameSync(tmp, settingsFile)
+  share?.changed('settings')
 }
+/** ajustes y claves compartidos con sus otros PCs (Cloudflare) */
+let share: ShareSync | null = null
 
 /** Tareas en curso y recientes (panel «Tarea activa»): cada cambio se envía a las ventanas. */
 const tasks = new TaskBoard((t) => {
@@ -192,6 +196,47 @@ app.whenReady().then(() => {
   }
   setTimeout(() => void syncMemory(), 4000)
   setInterval(() => void syncMemory(), 10 * 60_000)
+
+  // ---- ajustes y claves compartidos (la misma configuración en todos sus PCs) ----
+  const sendShare = () => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('share:update', share?.state())
+  }
+  share = new ShareSync(
+    join(dir, 'compartido.json'),
+    memory.kv,
+    () => settings,
+    (sections) => {
+      saveSettings()
+      log?.add({ action: 'share.sync', detail: 'ajustes del otro PC', verdict: 'allow', approvedBy: 'auto', result: 'ok', message: sections.join(', ') })
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('settings:shared', sections)
+    },
+    secrets,
+    () => sendShare()
+  )
+  secrets.onChange = (name) => share?.changed('secret', name)
+  const syncShare = async () => {
+    const st = await share!.sync()
+    if (st.prefs.kind === 'error') log?.add({ action: 'share.sync', detail: '', verdict: 'allow', approvedBy: 'auto', result: 'error', message: st.prefs.why })
+    if (st.keys.kind === 'error') log?.add({ action: 'share.keys', detail: '', verdict: 'allow', approvedBy: 'auto', result: 'error', message: st.keys.why })
+    return st
+  }
+  setTimeout(() => void syncShare(), 5000)
+  setInterval(() => void syncShare(), 10 * 60_000)
+  ipcMain.handle('share:get', () => share!.state())
+  ipcMain.handle('share:sync', () => syncShare())
+  ipcMain.handle('share:setPass', async (_e, raw: unknown) => {
+    const pass = z.string().max(200).parse(raw)
+    if (!pass) {
+      secrets.remove('vault.pass')
+      secrets.remove('vault.stamps')
+      return { ok: true as const, state: await syncShare() }
+    }
+    if (pass.length < 8) return { ok: false as const, error: 'La contraseña tiene que tener al menos 8 caracteres.' }
+    const c = await share!.checkPass(pass)
+    if (!c.ok) return { ok: false as const, error: c.error }
+    secrets.set('vault.pass', pass)
+    return { ok: true as const, first: c.first, state: await syncShare() }
+  })
   ipcMain.handle('memory:get', () => memoryView())
   ipcMain.handle('memory:sync', () => syncMemory())
   ipcMain.handle('memory:addFact', (_e, t: unknown) => {
@@ -713,6 +758,9 @@ const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inwor
     const r = await checkCloudflare(account, token)
     if (!r.ok) return { ok: false, error: r.error }
     secrets.set('cloudflare', `${account}:${token}`)
+    // con la clave de Cloudflare ya puede traer la memoria y la configuración de sus otros PCs
+    void memory.sync().then(() => sendMemory())
+    void share?.sync()
     return { ok: true, earsBy: earsBy() }
   })
 

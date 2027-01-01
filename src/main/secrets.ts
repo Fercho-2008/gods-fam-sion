@@ -14,7 +14,9 @@ export class SecretStore {
   private data: Record<string, string> = {}
   constructor(
     private file: string,
-    private cipher: Cipher
+    private cipher: Cipher,
+    /** se ha guardado o quitado una clave (para compartirla con los otros PCs) */
+    public onChange: (name: string) => void = () => {}
   ) {
     if (existsSync(file)) {
       try {
@@ -31,6 +33,7 @@ export class SecretStore {
     if (!v) return this.remove(name)
     this.data[name] = this.cipher.encrypt(v).toString('base64')
     this.save()
+    this.onChange(name)
   }
 
   get(name: string): string | null {
@@ -41,6 +44,10 @@ export class SecretStore {
     } catch {
       return null
     }
+  }
+
+  names(): string[] {
+    return Object.keys(this.data)
   }
 
   has(name: string): boolean {
@@ -54,8 +61,10 @@ export class SecretStore {
   }
 
   remove(name: string): void {
+    if (!(name in this.data)) return
     delete this.data[name]
     this.save()
+    this.onChange(name)
   }
 
   private save(): void {

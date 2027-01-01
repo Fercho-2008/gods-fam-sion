@@ -98,6 +98,7 @@ import type { PcHealth, AppStatus } from '../main/health'
 import type { QuickAction } from '../shared/settings'
 import type { Fact, Shortcut } from '../shared/memory'
 import type { SyncState } from '../main/memorySync'
+import type { ShareState } from '../main/shareSync'
 export interface MemoryView {
   facts: Fact[]
   shortcuts: Shortcut[]
@@ -123,6 +124,20 @@ const api = {
     const h = (_e: unknown, v: MemoryView) => fn(v)
     ipcRenderer.on('memory:update', h)
     return () => ipcRenderer.removeListener('memory:update', h)
+  },
+  share: (): Promise<ShareState> => ipcRenderer.invoke('share:get'),
+  shareSync: (): Promise<ShareState> => ipcRenderer.invoke('share:sync'),
+  shareSetPass: (pass: string): Promise<{ ok: true; first?: boolean; state: ShareState } | { ok: false; error: string }> => ipcRenderer.invoke('share:setPass', pass),
+  onShare: (fn: (s: ShareState) => void): (() => void) => {
+    const h = (_e: unknown, s: ShareState) => fn(s)
+    ipcRenderer.on('share:update', h)
+    return () => ipcRenderer.removeListener('share:update', h)
+  },
+  /** han llegado ajustes del otro PC: la interfaz vuelve a leerlos */
+  onSettingsShared: (fn: (sections: string[]) => void): (() => void) => {
+    const h = (_e: unknown, s: string[]) => fn(s)
+    ipcRenderer.on('settings:shared', h)
+    return () => ipcRenderer.removeListener('settings:shared', h)
   },
   tasks: (): Promise<TaskState[]> => ipcRenderer.invoke('tasks:list'),
   stopTask: (id: string): Promise<boolean> => ipcRenderer.invoke('task:stop', id),

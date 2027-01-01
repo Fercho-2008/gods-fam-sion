@@ -23,6 +23,7 @@ import { useVisiblePoll } from './ui/hooks'
 import { ActivityPanel, HealthPanel, QuickPanel, TaskPanel } from './ui/panels'
 import { AppsPage, HistoryPage, PendingPage, TasksPage } from './ui/pages'
 import { MemoryPage, useMemory } from './ui/memory'
+import { SharePanel } from './ui/share'
 import './app.css'
 
 declare global {
@@ -1898,7 +1899,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
             Si una página le pide <b>tarjeta o un plan de pago, no siga</b>: S.I.O.N. solo usa lo gratuito.
           </li>
           <li>
-            <b>En otro ordenador hay que ponerlas otra vez</b>: se guardan cifradas solo para este usuario de Windows en este PC. Puede usar las mismas claves en
+            <b>En otro ordenador</b>: ponga allí la clave de Cloudflare y su contraseña de «Mis otros PCs» (más abajo) y las demás claves llegan solas. Puede usar las mismas claves en
             varios ordenadores (comparten la cuota del día).
           </li>
         </ul>
@@ -1913,6 +1914,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <GmailPanel />
       <WhatsAppPanel />
       <BrowserPanel />
+      <SharePanel />
       <UpdatePanel version={version} />
       {wake && (
         <section className="p voicep">
@@ -2034,6 +2036,19 @@ function App() {
     })
     void window.sion.brainStatus().then(setStatus)
     void window.sion.voiceStatus().then(setVoice)
+    // ajustes o claves que llegan de otro PC: se vuelven a leer (sin recargar: la conversación no se pierde)
+    const reload = () => {
+      void window.sion.info().then((i) => setUserName(i.userName))
+      void window.sion.brainStatus().then(setStatus)
+      void window.sion.voiceStatus().then(setVoice)
+      void window.sion.orbSettings().then(setOrb)
+    }
+    const a = window.sion.onSettingsShared(reload)
+    const b = window.sion.onShare(reload)
+    return () => {
+      a()
+      b()
+    }
   }, [])
   // el oído depende de la clave de Groq: se refresca al cambiar las claves
   useEffect(() => {
