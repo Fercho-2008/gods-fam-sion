@@ -1,7 +1,14 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AppStatus, BrainStatus, CapState, ObsInfo, QuickAction, RecipeInfo, SionApi, TaskState, Turn, UpdateInfo, VoiceInfo, WaInfo, GmailInfo, CartesiaInfo, PaidVoice } from '../preload/index'
-import { PushToTalk, level, playMp3, speakText, stopSpeaking } from './voice'
+import { PushToTalk, currentVoice, level, onVoiceBy, playMp3, speakText, stopSpeaking } from './voice'
+
+/** la voz que está hablando (o la última que habló) */
+function useVoiceBy(): string {
+  const [v, setV] = useState(currentVoice())
+  useEffect(() => onVoiceBy(setV), [])
+  return v
+}
 import { audioCfg, listDevices, micConstraints, onAudioCfg, setAudioCfg } from './audioDevices'
 import type { OrbSettings } from '../preload/index'
 import { isActive, type Mode } from '../shared/overlay'
@@ -952,6 +959,7 @@ interface ChatProps {
  * secciones: se puede hablar con S.I.O.N. desde cualquier sitio).
  */
 function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings, onStatus, onBrain, onError }: ChatProps) {
+  const voiceBy = useVoiceBy()
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [preparing, setPreparing] = useState(false)
   const [text, setText] = useState('')
@@ -1327,11 +1335,12 @@ function useChat({ status, voice, onVoice, wakeOn, mode, setMode, onOpenSettings
       <div className={`talkline ${mode}`}>
         <Wave />
         <span className="tl">
-          {mode === 'listening' ? (ptt.current.recording ? 'Escuchando… suelte para enviar' : 'Escuchando… hable ahora') : mode === 'transcribing' ? 'Entendiendo…' : mode === 'thinking' ? 'Pensando…' : mode === 'speaking' ? 'Respondiendo' : 'Mantener para hablar con Sion'}
+          {mode === 'listening' ? (ptt.current.recording ? 'Escuchando… suelte para enviar' : 'Escuchando… hable ahora') : mode === 'transcribing' ? 'Entendiendo…' : mode === 'thinking' ? 'Pensando…' : mode === 'speaking' ? (voiceBy ? `Respondiendo con la voz de ${voiceBy}` : 'Respondiendo') : 'Mantener para hablar con Sion'}
         </span>
         <small className="dev">
           {mics === null ? '' : mics > 0 ? `Micrófono: ${mics === 1 ? 'conectado' : `${mics} conectados`}` : 'Sin micrófono'}
           {wakeOn ? ' · «Oye Sion» activo' : ''}
+          {voiceBy ? <span className="vby"> · Voz: {voiceBy}</span> : ''}
         </small>
       </div>
       {mode === 'speaking' ? (
@@ -1539,7 +1548,7 @@ const SLOT_LABEL: Record<string, string> = { vacía: 'Sin clave', lista: 'Con sa
 
 const PAID: Record<PaidVoice, { name: string; voiceHelp: string; keyHelp: string; irony: string }> = {
   inworld: { name: 'Inworld', voiceHelp: 'El ID de la voz en Inworld (en el portal de Inworld, en su lista de voces).', keyHelp: 'clave del portal de Inworld', irony: 'Inworld entona en español: decide él solo el tono leyendo la frase (la ironía suena irónica).' },
-  fish: { name: 'Fish Audio', voiceHelp: 'El ID de la voz en Fish Audio (en la página de la voz, «Copy Model Id»).', keyHelp: 'clave de fish.audio (API Keys)', irony: 'Usa el modelo GRATIS de Fish Audio (s3-pro-free): no gasta saldo, dentro de un uso razonable.' },
+  fish: { name: 'Fish Audio', voiceHelp: 'El ID de la voz en Fish Audio (en la página de la voz, «Copy Model Id»).', keyHelp: 'clave de fish.audio (API Keys)', irony: 'Usa el modelo GRATIS y rápido de Fish Audio (s2.1-pro-free): no gasta saldo, dentro de un uso razonable.' },
   cartesia: { name: 'Cartesia', voiceHelp: 'El ID de la voz en Cartesia (en su biblioteca de voces, «Copy ID»).', keyHelp: 'sk_car_…', irony: 'En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo.' }
 }
 const KNOWN_VOICES: Record<string, string> = { '9aea78cb-ba89-4a82-aa15-31b55a89b75d': 'Octavio', f9488c0dd5b84b748fd51c6deda08846: 'la voz elegida en Fish Audio' }

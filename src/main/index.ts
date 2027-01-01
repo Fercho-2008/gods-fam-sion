@@ -490,6 +490,7 @@ app.whenReady().then(() => {
     lastQuip = pickSwitchQuip(lastQuip)
     return speakable(lastQuip) + ' ' + text
   }
+const VOICE_NAME: Record<string, string> = { fish: 'Fish Audio', inworld: 'Inworld', cartesia: 'Cartesia', alvaro: 'Álvaro' }
   ipcMain.handle('voice:speak', async (_e, textRaw: unknown) => {
     const text0 = z.string().min(1).max(1000).parse(textRaw)
     if (settings.voice.engine === 'cartesia') {
@@ -499,7 +500,7 @@ app.whenReady().then(() => {
         const c = await paid[p].speak(text)
         if (c.ok) {
           lastVoice = p
-          return { ok: true, mp3: new Uint8Array(c.mp3) }
+          return { ok: true, mp3: new Uint8Array(c.mp3), by: VOICE_NAME[p] }
         }
         if (paidNote[p] !== c.error) {
           paidNote[p] = c.error
@@ -509,7 +510,7 @@ app.whenReady().then(() => {
     }
     const r = await tts.speak(withQuip('alvaro', text0))
     if (r.ok) lastVoice = 'alvaro'
-    return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3) } : r
+    return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3), by: VOICE_NAME.alvaro } : r
   })
   const Paid = z.enum(PAID_IDS)
   const paidInfo = (p: PaidId) => ({

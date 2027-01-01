@@ -147,7 +147,7 @@ const api = {
     return () => ipcRenderer.removeListener('update:state', f)
   },
   setSpeak: (on: boolean): Promise<boolean> => ipcRenderer.invoke('voice:setSpeak', on),
-  speak: (text: string): Promise<{ ok: true; mp3: Uint8Array } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
+  speak: (text: string): Promise<{ ok: true; mp3: Uint8Array; by?: string } | { ok: false; error: string }> => ipcRenderer.invoke('voice:speak', text),
   command: (text: string, title?: string, local?: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:run', text, title, local),
   answer: (id: string, yes: boolean, remember: boolean): Promise<CmdReply> => ipcRenderer.invoke('cmd:answer', id, yes, remember),
   wakeStatus: (): Promise<{ enabled: boolean; model: boolean }> => ipcRenderer.invoke('wake:get'),

@@ -49,7 +49,7 @@ export function inworldSpeech(text: string, voiceId: string, rate: number, reaso
 }
 
 /**
- * Petición a Fish Audio (modelo gratis s3-pro-free: solo velocidad 1 y volumen 0, si no da error 400).
+ * Petición a Fish Audio (modelo gratis s2.1-pro-free: solo velocidad 1 y volumen 0, si no da error 400).
  * Fish entiende marcas de tono entre corchetes ([sarcastic]…): se quitan las que vengan en el texto (solo las nuestras).
  */
 export function fishSpeech(text: string, voiceId: string) {

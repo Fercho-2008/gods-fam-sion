@@ -52,6 +52,15 @@ export async function speakText(text: string, onError: (e: string) => void): Pro
 /** Espera como mucho `ms`; si no, sigue (para no quedarse colgado). */
 const atMost = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<void>((r) => setTimeout(r, ms))])
 
+/** qué voz está hablando (o habló la última): Fish Audio, Inworld, Cartesia o Álvaro. La interfaz lo enseña. */
+let voiceBy = ''
+const byListeners = new Set<(v: string) => void>()
+export const currentVoice = () => voiceBy
+export function onVoiceBy(f: (v: string) => void): () => void {
+  byListeners.add(f)
+  return () => void byListeners.delete(f)
+}
+
 async function speakInner(text: string, onError: (e: string) => void): Promise<void> {
   stopSpeaking()
   const token = speakToken
@@ -69,6 +78,10 @@ async function speakInner(text: string, onError: (e: string) => void): Promise<v
     if (token !== speakToken) return
     if (i + 2 < parts.length) asked[i + 2] = window.sion.speak(parts[i + 2])
     if (!r.ok) return onError(r.error)
+    if (r.by && r.by !== voiceBy) {
+      voiceBy = r.by
+      byListeners.forEach((f) => f(voiceBy))
+    }
     const buf = await ac.decodeAudioData(r.mp3.slice().buffer)
     if (token !== speakToken) return
     await new Promise<void>((done) => {

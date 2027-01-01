@@ -42,7 +42,7 @@ describe('voz de Fish Audio', () => {
     const f = new Fish({ key: keysOf({ 0: 'fishclave0000000001' }), voiceId: () => 'f9488c0dd5b84b748fd51c6deda08846', rate: () => 5, file: file(), fetch: fakeApi({ fishclave0000000001: 999 }, seen) })
     expect((await f.speak('Hola, señor.', true)).ok).toBe(true)
     expect(seen[0]).toMatchObject({ key: 'fishclave0000000001', model: FISH_MODEL, body: { reference_id: 'f9488c0dd5b84b748fd51c6deda08846', text: 'Hola, señor.' } })
-    expect(FISH_MODEL).toBe('s3-pro-free')
+    expect(FISH_MODEL).toBe('s2.1-pro-free')
   })
 
   it('cada clave puede llevar su propio ID de voz (otra cuenta = otra copia de la voz)', async () => {
