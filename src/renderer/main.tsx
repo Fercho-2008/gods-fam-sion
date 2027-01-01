@@ -1537,32 +1537,61 @@ function AudioPanel() {
 
 const SLOT_LABEL: Record<string, string> = { vacía: 'Sin clave', lista: 'Con saldo', agotada: 'Sin saldo este mes', rechazada: 'Clave rechazada' }
 
-const PAID: Record<PaidVoice, { title: string; order: string; voiceHelp: string; keyHelp: string; irony: string }> = {
-  inworld: { title: 'Voz de Inworld (1.ª)', order: 'Va primero. Cuando todas sus claves se quedan sin saldo, sigue Cartesia y luego Álvaro.', voiceHelp: 'El ID de la voz en Inworld (en el portal de Inworld, en su lista de voces).', keyHelp: 'clave del portal de Inworld', irony: 'Inworld entona en español: decide él solo el tono leyendo la frase (la ironía suena irónica).' },
-  cartesia: { title: 'Voz de Cartesia (2.ª)', order: 'Va después de Inworld. Sin saldo en ninguna, habla Álvaro.', voiceHelp: 'El ID de la voz en Cartesia (en su biblioteca de voces, «Copy ID»).', keyHelp: 'sk_car_…', irony: 'En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo.' }
+const PAID: Record<PaidVoice, { name: string; voiceHelp: string; keyHelp: string; irony: string }> = {
+  inworld: { name: 'Inworld', voiceHelp: 'El ID de la voz en Inworld (en el portal de Inworld, en su lista de voces).', keyHelp: 'clave del portal de Inworld', irony: 'Inworld entona en español: decide él solo el tono leyendo la frase (la ironía suena irónica).' },
+  fish: { name: 'Fish Audio', voiceHelp: 'El ID de la voz en Fish Audio (en la página de la voz, «Copy Model Id»).', keyHelp: 'clave de fish.audio (API Keys)', irony: 'Usa el modelo GRATIS de Fish Audio (s3-pro-free): no gasta saldo, dentro de un uso razonable.' },
+  cartesia: { name: 'Cartesia', voiceHelp: 'El ID de la voz en Cartesia (en su biblioteca de voces, «Copy ID»).', keyHelp: 'sk_car_…', irony: 'En español Cartesia no tiene emociones (solo en inglés): la ironía sale de las pausas y del ritmo.' }
+}
+const KNOWN_VOICES: Record<string, string> = { '9aea78cb-ba89-4a82-aa15-31b55a89b75d': 'Octavio', f9488c0dd5b84b748fd51c6deda08846: 'la voz elegida en Fish Audio' }
+
+/** Las voces de pago en el orden elegido (con flechas para cambiarlo); al final de todas, Álvaro. */
+function PaidVoices() {
+  const [order, setOrder] = useState<PaidVoice[] | null>(null)
+  useEffect(() => void window.sion.paidVoice('inworld').then((i) => setOrder(i.order)), [])
+  if (!order) return null
+  return (
+    <>
+      {order.map((p, i) => (
+        <PaidVoicePanel key={p} p={p} pos={i} order={order} onOrder={setOrder} />
+      ))}
+    </>
+  )
 }
 
-/** Una voz de pago: hasta 10 claves (salen las puestas y una libre; se gastan por orden), ID de la voz, «Usar Álvaro» y muestras con ironía. */
-function PaidVoicePanel({ p }: { p: PaidVoice }) {
+/** Una voz de pago: hasta 10 claves (salen las puestas y una libre; se gastan por orden, cada una con su ID de voz opcional), ID general, «Usar Álvaro» y muestras. */
+function PaidVoicePanel({ p, pos, order, onOrder }: { p: PaidVoice; pos: number; order: PaidVoice[]; onOrder: (o: PaidVoice[]) => void }) {
   const T = PAID[p]
   const [info, setInfo] = useState<CartesiaInfo | null>(null)
   const [keys, setKeys] = useState<string[]>(Array(10).fill(''))
+  const [kv, setKv] = useState<string[]>(Array(10).fill(''))
   const [vid, setVid] = useState('')
   const [err, setErr] = useState('')
   const [playing, setPlaying] = useState(-1)
-  useEffect(() => void window.sion.paidVoice(p).then((i) => { setInfo(i); setVid(i.voiceId) }), [p])
+  const load = (i: CartesiaInfo) => {
+    setInfo(i)
+    setVid(i.voiceId)
+    setKv(i.keyVoices)
+  }
+  useEffect(() => void window.sion.paidVoice(p).then(load), [p])
   if (!info) return null
   const usable = info.slots.some((s) => s === 'lista')
-  const next = p === 'inworld' ? 'pasa a Cartesia' : 'habla Álvaro'
-  const state = info.engine === 'alvaro' ? 'Usando Álvaro (no gasta)' : info.slots.every((s) => s === 'vacía') ? `Sin claves: ${next}` : !usable ? `Sin saldo: ${next}` : !info.voiceId ? `Falta el ID de la voz: ${next}` : 'Activa'
+  const after = order[pos + 1]
+  const next = after ? `pasa a ${PAID[after].name}` : 'habla Álvaro'
+  const state = info.engine === 'alvaro' ? 'Usando Álvaro (no gasta)' : info.slots.every((s) => s === 'vacía') ? `Sin claves: ${next}` : !usable ? `Sin saldo: ${next}` : !info.voiceId && !info.keyVoices.some(Boolean) ? `Falta el ID de la voz: ${next}` : 'Activa'
+  const fail = (e: unknown) => setErr(e instanceof Error ? e.message.replace(/^.*Error: /, '') : String(e))
   const saveKey = async (i: number) => {
     setErr('')
     try {
-      setInfo(await window.sion.paidKey(p, i, keys[i]))
+      load(await window.sion.paidKey(p, i, keys[i]))
       setKeys((k) => k.map((x, j) => (j === i ? '' : x)))
     } catch (e) {
-      setErr(e instanceof Error ? e.message.replace(/^.*Error: /, '') : String(e))
+      fail(e)
     }
+  }
+  const move = async (dir: 'up' | 'down') => {
+    const i = await window.sion.paidSet(p, { move: dir })
+    load(i)
+    onOrder(i.order)
   }
   const sample = async (i: number) => {
     setErr('')
@@ -1571,34 +1600,40 @@ function PaidVoicePanel({ p }: { p: PaidVoice }) {
     if (r.ok) await playMp3(r.mp3).catch((e) => setErr(String(e)))
     else setErr(r.error)
     setPlaying(-1)
-    void window.sion.paidVoice(p).then(setInfo)
+    void window.sion.paidVoice(p).then(load)
   }
   return (
     <section className={`p voicep ${p}p`}>
       <header className="ph">
-        <h2>{T.title}</h2>
-        <span className={info.engine === 'cartesia' && usable && info.voiceId ? 'ok' : 'dim'}>{state}</span>
+        <h2>
+          Voz de {T.name} ({pos + 1}.ª)
+        </h2>
+        <span className="ca-order">
+          <button className="link ca-up" disabled={pos === 0} title="Usarla antes" onClick={() => void move('up')}>▲</button>
+          <button className="link ca-down" disabled={pos === order.length - 1} title="Usarla después" onClick={() => void move('down')}>▼</button>
+          <span className={info.engine === 'cartesia' && usable ? 'ok' : 'dim'}>{state}</span>
+        </span>
       </header>
-      <div className="vrow">
+      {pos === 0 && <div className="vrow">
         <div>
           <b>Qué voz usa</b>
-          <p>{T.order} «Usar Álvaro» no gasta nada (vale para las dos).</p>
+          <p>Orden: {order.map((o) => PAID[o].name).join(' → ')} → Álvaro. Con las flechas ▲▼ cambia el orden. «Usar Álvaro» no gasta nada (vale para todas).</p>
         </div>
         <div className="vact">
-          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.paidSet(p, { engine: e.target.value as 'cartesia' | 'alvaro' }).then(setInfo)}>
+          <select className="ca-engine" value={info.engine} onChange={(e) => void window.sion.paidSet(p, { engine: e.target.value as 'cartesia' | 'alvaro' }).then(load)}>
             <option value="cartesia">Voces de pago (luego Álvaro)</option>
             <option value="alvaro">Usar Álvaro para no gastar</option>
           </select>
         </div>
-      </div>
+      </div>}
       <div className="vrow">
         <div>
           <b>ID de la voz</b>
-          <p>{T.voiceHelp} {info.voiceId === '9aea78cb-ba89-4a82-aa15-31b55a89b75d' ? 'Ahora: Octavio.' : ''}</p>
+          <p>{T.voiceHelp} {KNOWN_VOICES[info.voiceId] ? `Ahora: ${KNOWN_VOICES[info.voiceId]}.` : ''}</p>
         </div>
         <div className="vact">
-          <input className="ca-voice" value={vid} placeholder="p. ej. a0e99841-438c-…" onChange={(e) => setVid(e.target.value.trim())} />
-          <button disabled={vid === info.voiceId} onClick={() => void window.sion.paidSet(p, { voiceId: vid }).then(setInfo).catch(() => setErr('Ese ID no es válido: solo letras, números y guiones.'))}>
+          <input className="ca-voice" value={vid} placeholder="ID de la voz" onChange={(e) => setVid(e.target.value.trim())} />
+          <button disabled={vid === info.voiceId} onClick={() => void window.sion.paidSet(p, { voiceId: vid }).then(load).catch(() => setErr('Ese ID no es válido: solo letras, números, guiones y puntos.'))}>
             Guardar
           </button>
         </div>
@@ -1607,22 +1642,34 @@ function PaidVoicePanel({ p }: { p: PaidVoice }) {
         <div className="vrow" key={i}>
           <div>
             <b>Clave {i + 1}{info.hints[i] ? ` (${info.hints[i]})` : ''}</b>
-            <p className={s === 'rechazada' ? 'bad' : ''}>{SLOT_LABEL[s]}{i === 0 ? ' · se gastan por orden: primero la 1, luego la 2…' : ''}</p>
+            <p className={s === 'rechazada' ? 'bad' : ''}>
+              {SLOT_LABEL[s]}
+              {i === 0 ? ' · se gastan por orden: primero la 1, luego la 2…' : ''}
+              {info.hints[i] ? (info.keyVoices[i] ? ' · con su propia voz' : ' · con la voz general') : ''}
+            </p>
           </div>
-          <div className="vact">
+          <div className="vact ca-keyrow">
             <input className="ca-key" type="password" autoComplete="off" value={keys[i]} placeholder={info.hints[i] ? 'Nueva clave (vacío = quitar)' : T.keyHelp} onChange={(e) => setKeys((k) => k.map((x, j) => (j === i ? e.target.value : x)))} />
             <button disabled={!keys[i] && !info.hints[i]} onClick={() => void saveKey(i)}>{keys[i] ? 'Guardar' : 'Quitar'}</button>
+            {info.hints[i] && (
+              <>
+                <input className="ca-kvoice" value={kv[i]} placeholder="ID de voz de esta cuenta (opcional)" onChange={(e) => setKv((k) => k.map((x, j) => (j === i ? e.target.value.trim() : x)))} />
+                <button disabled={kv[i] === info.keyVoices[i]} onClick={() => void window.sion.paidSet(p, { keyVoice: { slot: i, voiceId: kv[i] } }).then(load).catch(() => setErr('Ese ID no es válido: solo letras, números, guiones y puntos.'))}>
+                  Guardar voz
+                </button>
+              </>
+            )}
           </div>
         </div>
       ))}
       <div className="vrow">
         <div>
           <b>Muestras con ironía</b>
-          <p>{T.irony} Cada muestra gasta unas 100 letras de saldo.</p>
+          <p>{T.irony} Cada muestra son unas 100 letras.</p>
         </div>
         <div className="vact ca-samples">
           {[0, 1, 2, 3, 4].map((i) => (
-            <button key={i} disabled={playing >= 0 || !usable || !info.voiceId} onClick={() => void sample(i)}>
+            <button key={i} disabled={playing >= 0 || !usable} onClick={() => void sample(i)}>
               {playing === i ? 'Sonando…' : `Muestra ${i + 1}`}
             </button>
           ))}
@@ -1744,8 +1791,7 @@ function Settings({ status, onStatus, voice, onVoice, orb, onOrb, wake, onWake, 
       <QuickEditor quick={quick} onSave={onQuick} />
       <AudioPanel />
       <VoicePanel voice={voice} onVoice={onVoice} />
-      <PaidVoicePanel p="inworld" />
-      <PaidVoicePanel p="cartesia" />
+      <PaidVoices />
       <HumorPanel voice={voice} onVoice={onVoice} />
       <RecipesPanel />
       <ObsPanel />

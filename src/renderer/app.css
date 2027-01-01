@@ -434,3 +434,10 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 .hint.bad { color: #ff8a7a }
 .gmailp .gm-key { flex-wrap: wrap; justify-content: flex-end } .gmailp input.gm-client { width: 260px } .gmailp input.gm-secret { width: 150px }
 .tutp .tut-steps .link { color: #f3d79a; text-decoration: underline; padding: 0; background: none; border: 0; cursor: pointer; font: inherit }
+
+/* voces de pago: orden con flechas y, en cada clave, su ID de voz opcional */
+.voicep .ca-order { display: flex; align-items: center; gap: 8px; }
+.voicep .ca-order .link { padding: 0 4px; font-size: 12px; line-height: 1; }
+.voicep .ca-order .link:disabled { opacity: 0.3; cursor: default; }
+.voicep .ca-keyrow { flex-wrap: wrap; justify-content: flex-end; }
+.voicep .ca-keyrow .ca-kvoice { min-width: 0; width: 230px; }

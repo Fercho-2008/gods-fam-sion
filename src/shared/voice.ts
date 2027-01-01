@@ -48,6 +48,22 @@ export function inworldSpeech(text: string, voiceId: string, rate: number, reaso
   }
 }
 
+/**
+ * Petición a Fish Audio (modelo gratis s3-pro-free: solo velocidad 1 y volumen 0, si no da error 400).
+ * Fish entiende marcas de tono entre corchetes ([sarcastic]…): se quitan las que vengan en el texto (solo las nuestras).
+ */
+export function fishSpeech(text: string, voiceId: string) {
+  return {
+    text: text.replace(/\[|\]|<|>/g, ' ').replace(/\s+/g, ' ').trim(),
+    reference_id: voiceId,
+    format: 'mp3',
+    mp3_bitrate: 128,
+    latency: 'balanced',
+    normalize: true,
+    language: 'es'
+  }
+}
+
 /** Muestras con ironía para elegir cómo suena (las pausas «…» y « — » marcan el remate). */
 export const IRONY_SAMPLES = [
   'Por supuesto, señor. Cerrar el programa que acaba de abrir hace diez segundos… una estrategia brillante.',

@@ -36,12 +36,14 @@ export interface UpdateInfo {
   notes?: string
   checkedAt?: string
 }
-export type PaidVoice = 'inworld' | 'cartesia'
+export type PaidVoice = 'inworld' | 'fish' | 'cartesia'
 export interface CartesiaInfo {
   engine: 'cartesia' | 'alvaro'
   voiceId: string
   slots: ('vacía' | 'lista' | 'agotada' | 'rechazada')[]
   hints: (string | null)[]
+  keyVoices: string[]
+  order: PaidVoice[]
   note: string
 }
 export interface VoiceInfo {
@@ -152,7 +154,7 @@ const api = {
   warmVoice: (): void => ipcRenderer.send('voice:warm'),
   paidVoice: (p: PaidVoice): Promise<CartesiaInfo> => ipcRenderer.invoke('paid:get', p),
   paidKey: (p: PaidVoice, slot: number, key: string): Promise<CartesiaInfo> => ipcRenderer.invoke('paid:key', p, slot, key),
-  paidSet: (p: PaidVoice, v: { engine?: 'cartesia' | 'alvaro'; voiceId?: string }): Promise<CartesiaInfo> => ipcRenderer.invoke('paid:set', p, v),
+  paidSet: (p: PaidVoice, v: { engine?: 'cartesia' | 'alvaro'; voiceId?: string; keyVoice?: { slot: number; voiceId: string }; move?: 'up' | 'down' }): Promise<CartesiaInfo> => ipcRenderer.invoke('paid:set', p, v),
   paidSample: (p: PaidVoice, i: number): Promise<{ ok: true; mp3: Uint8Array; text: string } | { ok: false; error: string }> => ipcRenderer.invoke('paid:sample', p, i),
   webBrowser: (): Promise<{ browser: string; installed: string[] }> => ipcRenderer.invoke('web:get'),
   setWebBrowser: (b: string): Promise<{ browser: string; installed: string[] }> => ipcRenderer.invoke('web:set', b),

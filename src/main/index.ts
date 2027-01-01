@@ -5,6 +5,7 @@ import { transcribe } from './voice/ears'
 import { Tts } from './voice/tts'
 import { Cartesia } from './voice/cartesia'
 import { Inworld } from './voice/inworld'
+import { Fish } from './voice/fish'
 import { VOICE_SLOTS } from './voice/ring'
 import { FloatHost } from './floatHost'
 import { createSplash, SPLASH_MIN_MS } from './splash'
@@ -463,18 +464,26 @@ app.whenReady().then(() => {
   ipcMain.on('voice:warm', () => {
     if (settings.voice.speak) tts.warm()
   })
-  // voces de pago, en orden (decisión del usuario, 1-1-2027): Inworld → Cartesia → Álvaro. Cada una con hasta 10 claves;
-  // sin saldo, sin Internet o con «Usar Álvaro para no gastar», habla Álvaro
-  const paid = {
-    inworld: new Inworld({ key: (i) => secrets.get(`inworld.${i}`), voiceId: () => settings.voice.inworldVoice, rate: () => settings.voice.rate, file: join(dir, 'inworld.json') }),
-    cartesia: new Cartesia({ key: (i) => secrets.get(`cartesia.${i}`), voiceId: () => settings.voice.cartesiaVoice, rate: () => settings.voice.rate, file: join(dir, 'cartesia.json') })
-  }
+  // voces de pago en el ORDEN que elige el usuario (por defecto Inworld → Fish Audio → Cartesia) y al final Álvaro.
+  // Cada una con hasta 10 claves (cada clave puede tener su propio ID de voz); con «Usar Álvaro para no gastar», solo Álvaro
+  type PaidId = 'inworld' | 'fish' | 'cartesia'
+  const PAID_IDS = ['inworld', 'fish', 'cartesia'] as const
+  const voiceOf = (p: PaidId) => (p === 'inworld' ? settings.voice.inworldVoice : p === 'fish' ? settings.voice.fishVoice : settings.voice.cartesiaVoice)
+  const ringDeps = (p: PaidId) => ({
+    key: (i: number) => secrets.get(`${p}.${i}`),
+    voiceId: () => voiceOf(p),
+    slotVoice: (i: number) => settings.voice.keyVoices[p]?.[String(i)] ?? '',
+    rate: () => settings.voice.rate,
+    file: join(dir, `${p}.json`)
+  })
+  const paid = { inworld: new Inworld(ringDeps('inworld')), fish: new Fish(ringDeps('fish')), cartesia: new Cartesia(ringDeps('cartesia')) }
   const cartesia = paid.cartesia
-  const paidNote: Record<string, string> = { inworld: '', cartesia: '' }
+  const paidNote: Record<PaidId, string> = { inworld: '', fish: '', cartesia: '' }
+  const paidOrder = (): PaidId[] => [...new Set([...settings.voice.order, ...PAID_IDS])]
   ipcMain.handle('voice:speak', async (_e, textRaw: unknown) => {
     const text = z.string().min(1).max(1000).parse(textRaw)
     if (settings.voice.engine === 'cartesia') {
-      for (const p of ['inworld', 'cartesia'] as const) {
+      for (const p of paidOrder()) {
         if (!paid[p].ready()) continue
         const c = await paid[p].speak(text)
         if (c.ok) return { ok: true, mp3: new Uint8Array(c.mp3) }
@@ -487,17 +496,26 @@ app.whenReady().then(() => {
     const r = await tts.speak(text)
     return r.ok ? { ok: true, mp3: new Uint8Array(r.mp3) } : r
   })
-  const Paid = z.enum(['inworld', 'cartesia'])
-  const voiceOf = (p: 'inworld' | 'cartesia') => (p === 'inworld' ? settings.voice.inworldVoice : settings.voice.cartesiaVoice)
-  const paidInfo = (p: 'inworld' | 'cartesia') => ({ engine: settings.voice.engine, voiceId: voiceOf(p), slots: paid[p].slots(), hints: Array.from({ length: VOICE_SLOTS }, (_, i) => secrets.hint(`${p}.${i}`)), note: paidNote[p] })
+  const Paid = z.enum(PAID_IDS)
+  const paidInfo = (p: PaidId) => ({
+    engine: settings.voice.engine,
+    voiceId: voiceOf(p),
+    slots: paid[p].slots(),
+    hints: Array.from({ length: VOICE_SLOTS }, (_, i) => secrets.hint(`${p}.${i}`)),
+    keyVoices: Array.from({ length: VOICE_SLOTS }, (_, i) => settings.voice.keyVoices[p]?.[String(i)] ?? ''),
+    order: paidOrder(),
+    note: paidNote[p]
+  })
+  const VoiceId = z.string().max(200).regex(/^[A-Za-z0-9_.:-]*$/)
   ipcMain.handle('paid:get', (_e, pRaw: unknown) => paidInfo(Paid.parse(pRaw)))
   ipcMain.handle('paid:key', (_e, pRaw: unknown, slotRaw: unknown, keyRaw: unknown) => {
     const p = Paid.parse(pRaw)
     const slot = z.number().int().min(0).max(VOICE_SLOTS - 1).parse(slotRaw)
-    const key = z.string().max(400).parse(keyRaw).trim()
+    const key = z.string().max(400).parse(keyRaw).trim().replace(/^(Basic|Bearer)\s+/i, '')
     if (key && p === 'cartesia' && !/^sk_car_[A-Za-z0-9_-]{10,}$/.test(key)) throw new Error('Eso no parece una clave de Cartesia (empiezan por sk_car_).')
     if (key && p === 'inworld' && !/^[A-Za-z0-9+/=:_-]{20,}$/.test(key)) throw new Error('Eso no parece una clave de Inworld (copie la clave «Basic» del portal de Inworld, sin la palabra Basic).')
-    if (key) secrets.set(`${p}.${slot}`, key.replace(/^Basic\s+/i, ''))
+    if (key && p === 'fish' && !/^[A-Za-z0-9_-]{16,}$/.test(key)) throw new Error('Eso no parece una clave de Fish Audio (cópiela de «API Keys» en fish.audio).')
+    if (key) secrets.set(`${p}.${slot}`, key)
     else secrets.remove(`${p}.${slot}`)
     paid[p].reset(slot)
     paidNote[p] = ''
@@ -505,12 +523,35 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('paid:set', (_e, pRaw: unknown, v: unknown) => {
     const p = Paid.parse(pRaw)
-    const t = z.object({ engine: z.enum(['cartesia', 'alvaro']).optional(), voiceId: z.string().max(200).regex(/^[A-Za-z0-9_.:-]*$/).optional() }).parse(v)
+    const t = z
+      .object({
+        engine: z.enum(['cartesia', 'alvaro']).optional(),
+        voiceId: VoiceId.optional(),
+        keyVoice: z.object({ slot: z.number().int().min(0).max(VOICE_SLOTS - 1), voiceId: VoiceId }).optional(),
+        move: z.enum(['up', 'down']).optional()
+      })
+      .parse(v)
     if (t.engine) settings.voice.engine = t.engine
     if (t.voiceId !== undefined && t.voiceId.trim() !== voiceOf(p)) {
-      if (p === 'inworld') settings.voice.inworldVoice = t.voiceId.trim()
-      else settings.voice.cartesiaVoice = t.voiceId.trim()
+      const id = t.voiceId.trim()
+      if (p === 'inworld') settings.voice.inworldVoice = id
+      else if (p === 'fish') settings.voice.fishVoice = id
+      else settings.voice.cartesiaVoice = id
       paid[p].clearCache()
+    }
+    if (t.keyVoice) {
+      const kv = { ...(settings.voice.keyVoices[p] ?? {}) }
+      if (t.keyVoice.voiceId.trim()) kv[String(t.keyVoice.slot)] = t.keyVoice.voiceId.trim()
+      else delete kv[String(t.keyVoice.slot)]
+      settings.voice.keyVoices = { ...settings.voice.keyVoices, [p]: kv }
+      paid[p].clearCache()
+    }
+    if (t.move) {
+      const o = paidOrder()
+      const i = o.indexOf(p)
+      const j = t.move === 'up' ? i - 1 : i + 1
+      if (j >= 0 && j < o.length) [o[i], o[j]] = [o[j], o[i]]
+      settings.voice.order = o
     }
     paidNote[p] = ''
     saveSettings()

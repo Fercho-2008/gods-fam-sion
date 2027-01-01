@@ -16,6 +16,8 @@ export type Attempt = { kind: 'ok'; mp3: Buffer } | { kind: 'spent' } | { kind: 
 export interface RingDeps {
   key: (slot: number) => string | null
   voiceId: () => string
+  /** ID de voz propio de una clave (vacío = el general) */
+  slotVoice?: (slot: number) => string
   rate: () => number
   file: string
   fetch?: typeof fetch
@@ -69,8 +71,13 @@ export abstract class VoiceRing {
     this.save()
   }
 
+  /** la voz que usa esa clave: la suya propia o la general */
+  voiceFor(slot: number): string {
+    return this.d.slotVoice?.(slot)?.trim() || this.d.voiceId().trim()
+  }
+
   ready(): boolean {
-    return !!this.d.voiceId().trim() && Array.from({ length: VOICE_SLOTS }, (_, i) => i).some((i) => this.usable(i))
+    return Array.from({ length: VOICE_SLOTS }, (_, i) => i).some((i) => this.usable(i) && !!this.voiceFor(i))
   }
 
   clearCache(): void {
@@ -78,14 +85,17 @@ export abstract class VoiceRing {
   }
 
   async speak(text: string, noCache = false): Promise<VoiceResult> {
-    const voice = this.d.voiceId().trim()
-    if (!voice) return { ok: false, error: `Falta el ID de la voz de ${this.name} (Ajustes → Voz).` }
-    const ck = voice + '|' + this.d.rate() + '|' + text
-    const hit = !noCache && this.cache.get(ck)
+    const first = Array.from({ length: VOICE_SLOTS }, (_, i) => i).find((i) => this.usable(i))
+    if (first !== undefined && !this.voiceFor(first)) return { ok: false, error: `Falta el ID de la voz de ${this.name} (Ajustes → Voz).` }
+    const hitKey = first === undefined ? '' : this.voiceFor(first) + '|' + this.d.rate() + '|' + text
+    const hit = !noCache && hitKey && this.cache.get(hitKey)
     if (hit) return { ok: true, mp3: hit }
     let last = `No hay ninguna clave de ${this.name} con saldo.`
     for (let i = 0; i < VOICE_SLOTS; i++) {
       if (!this.usable(i)) continue
+      const voice = this.voiceFor(i)
+      if (!voice) continue
+      const ck = voice + '|' + this.d.rate() + '|' + text
       let r: Attempt
       try {
         r = await this.attempt(this.d.key(i)!, text, voice)
