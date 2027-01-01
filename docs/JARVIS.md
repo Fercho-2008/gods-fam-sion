@@ -1,0 +1,217 @@
+# S.I.O.N. → JARVIS: auditoría y plan (1-1-2027)
+
+Responde al prompt del usuario «S.I.O.N. — JARVIS EVOLUTION» (14 puntos). Nada de esto está hecho todavía: es el plan.
+Estados: ✅ probado de verdad · 🟡 hecho sin probar de verdad · ⏳ por hacer.
+
+## Decisiones del usuario (1-1-2027)
+| Tema | Decisión |
+|---|---|
+| Iniciativa no urgente | Frecuencia **ajustable por él** (control en el panel del asistente). Lo importante se dice siempre. |
+| Silencio | **Nunca** por sí solo. Solo si él lo desactiva con un interruptor. |
+| Dónde corre | **Casi todo por Internet**: oído con Groq/Cloudflare como ahora; nada de modelos locales pesados. |
+| «Oye Sion» | Se sigue detectando en el PC (Vosk, ligero). Solo la orden va a Internet. |
+| Tras contestar o avisar | Sigue escuchando **10 segundos** sin «Oye Sion». |
+| Autonomía con un objetivo | Lo normal sin preguntar. Lo delicado (borrar, enviar, emitir, pagar) **siempre** pregunta. |
+| Memoria de conversaciones | Guarda **lo importante; S.I.O.N. decide** (proyectos, decisiones, pendientes). |
+| Investigar por su cuenta | Sí, **con límite diario** (para no gastar el cupo gratuito). |
+
+**Cambio respecto al prompt, por decisión del usuario:** el prompt pide escucha local y usar la GPU. El usuario prefiere
+Internet, así que **no** se añaden modelos locales. La RTX 2060 queda libre para OBS y GOD'S FAM.
+
+## 1. Auditoría: lo que hay hoy
+
+### Se conserva (funciona y está probado)
+- **Guardián** (`src/shared/guardian.ts`): reglas fijas por acción (libre / aprendida / preguntar / doble / prohibida). Es la base de la seguridad y no se toca salvo para ampliarlo.
+- **Piloto por dentro** (`src/main/pilot.ts` + `resources/win/SionUia.cs`): maneja programas con UI Automation sin ratón. Es el trabajo en segundo plano que pide el punto 9.
+- **Registro de acciones** en SQLite (`sion.db`, tabla `actions`): es el que ha servido para encontrar los fallos de hoy.
+- **Voz**: «Oye Sion» con Vosk en el PC, orden con Whisper de Groq, voz natural; cancelación de eco del navegador.
+- **Órdenes para luego** (`scheduler.ts`), **avisos en cola** (`task:later`), **guía y estudio** (`study.ts`, `knowledge.ts`).
+- **OBS, GOD'S FAM, Gmail, WhatsApp, archivos, web**: módulos propios; se reutilizan como herramientas del cerebro.
+- **Sincronización cifrada** entre PCs por Cloudflare (`memorySync.ts`, `shareSync.ts`).
+
+### Problemas reales encontrados (con prueba)
+1. **El cerebro promete y no hace.** Responde en texto libre con una línea «ACCIONES: [...]» que luego se interpreta.
+   Cuando el modelo se olvida de esa línea, no se hace nada: «Abro GOD'S FAM» y «Cierro Brave» el 1-1-2027.
+   - Hoy se tapa con parches: `claimsAction`, `claimSentences`, repetir la pregunta y la vía rápida.
+   - Es la causa principal de «dice que sí y no lo hace».
+2. **El cerebro no razona por pasos ni comprueba.** Cada orden es una sola petición a la IA (`max_tokens 800`, temperatura 0,7). No planifica, no verifica después y no aprende del resultado: solo reintenta una vez.
+3. **El primero que responde manda.** Se usa el proveedor «activo» y, si falla, *se propone* otro: no hay respaldo automático. El modelo de NVIDIA se eligió por velocidad (`nemotron-3-ultra`, 0,7 s), no por cómo hace las tareas de S.I.O.N.
+4. **La conversación vive solo en la ventana** (`main.tsx`, estado de React):
+   - se pierde al cerrar S.I.O.N.;
+   - no se recuerda entre días;
+   - la memoria (`memory.ts`) solo guarda lo que el usuario dicta (500 datos y atajos), sin resúmenes ni tipos.
+5. **No hay iniciativa.** S.I.O.N. solo habla cuando termina algo que se le pidió. No hay nada que vigile y decida «esto merece decirlo».
+6. **El conocimiento del entorno es una foto puntual.** `context.ts` mira ventanas, sonido y GOD'S FAM justo antes de preguntar a la IA.
+   - No hay eventos: una ventana que se cierra, OBS sin señal, un programa que se cuelga…
+   - No distingue entre lo comprobado y lo supuesto.
+7. **Las tareas son una lista de pasos fija** (`tasks.ts`):
+   - no tienen objetivo ni condición de fin;
+   - no se pueden pausar ni reanudar;
+   - no sobreviven a reiniciar S.I.O.N.;
+   - el piloto se para a los **12 pasos**, un límite artificial.
+8. **La personalidad depende del modelo.** La lleva un texto largo (`personaPrompt`). Con Nemotron sale una cosa y con Gemini otra. Repite coletillas («Entendido, señor», «A su servicio»).
+9. **La voz no es una conversación.**
+   - Solo vuelve a escuchar si S.I.O.N. acaba con una pregunta.
+   - Con «Oye Sion» encendido oye la voz de una película y la toma como órdenes (registro del 1-1-2027).
+   - No hay «espera», «eso no» ni «continúa».
+10. **Fallos de fiabilidad arreglados hoy** (0.3.5), que muestran por qué hacen falta pruebas reales:
+    - Brave se ocultaba por una regla de Windows;
+    - GOD'S FAM no se abría;
+    - el estudio dejaba paneles abiertos.
+
+## 2. Proyectos que pidió estudiar
+| Proyecto | Licencia | Estado | Decisión |
+|---|---|---|---|
+| Freefall (walidboulanouar) | MIT | Muy activo (48 k estrellas) | Ya se usan ideas (escribir por detrás y comprobar). Se puede copiar código citándolo. |
+| Windows-MCP (CursorTouch) | MIT | Muy activo (13 k estrellas, Python) | **Ideas, no el programa**: obligaría a llevar Python y un servidor aparte. Vale la pena su «modo DOM» (leer solo la página web, sin los menús del navegador) y su forma de limpiar la lista de elementos. |
+| TotalControl-MCP | **GPL-3.0** | Poco activo (5 estrellas, C#) | **No se copia código**: obligaría a que S.I.O.N. entero fuera GPL. Su idea de tomar el control con ratón y teclado reales va contra la regla de no quitarle el ratón. |
+| uiagent (sanu443) | **Sin licencia** | 0 estrellas | **No se puede usar su código** (sin licencia = todos los derechos reservados). Solo se mira cómo organiza sus «recetas». |
+
+No se añade ninguna dependencia nueva por ahora. Todo lo anterior se hace con lo que ya tiene S.I.O.N.
+
+## 3. Arquitectura nueva (incremental, sin reescribir)
+
+```
+           voz / texto / eventos del PC
+                      │
+     ┌────────────────▼─────────────────┐
+     │  NÚCLEO (proceso principal)      │  conversación, memoria y tareas viven AQUÍ,
+     │  · Conversación persistente      │  no en el modelo: se cambia de modelo
+     │  · Memoria (tipos + resúmenes)   │  sin perder nada
+     │  · Gestor de tareas              │
+     │  · Motor de iniciativa (reglas)  │◄── vigilantes por eventos (ventanas, OBS,
+     │  · Guardián (reglas fijas)       │    GOD'S FAM, recursos): sin IA, sin capturas
+     └──────┬──────────────────┬────────┘
+            │ herramientas     │ pensar
+   ┌────────▼──────┐   ┌───────▼────────────────────────┐
+   │ Herramientas  │   │ Cerebro: NVIDIA preferente →   │
+   │ (lo que ya    │   │ Groq → Gemini (respaldo        │
+   │ existe: apps, │   │ automático, mismo contexto)    │
+   │ piloto, OBS,  │   │ · rápido: órdenes sencillas    │
+   │ GOD'S FAM…)   │   │ · razonado: objetivos y planes │
+   └───────────────┘   └────────────────────────────────┘
+```
+
+**Cambio principal: el cerebro usa «llamadas a herramientas» del propio API** (*function calling*, compatible con OpenAI), en vez de escribir «ACCIONES:» en el texto.
+- El modelo ya no puede prometer sin hacer: o pide la herramienta o no.
+- Los parches (`claimsAction`, `claimSentences`) quedan solo como red de seguridad.
+- Hay que comprobar **qué modelos gratuitos de NVIDIA lo soportan bien**. Se hará en la prueba del punto 1.
+
+## 4. Plan por fases
+Cada fase termina con sus **pruebas de aceptación hechas de verdad en el PC** y publicadas en `QUE-SABE-HACER.md`.
+No se empieza una fase si la anterior no pasa.
+
+### Fase A: Cerebro fiable (puntos 1, 11 y 13)
+- **Banco de pruebas real**: unas 40 órdenes sacadas del registro, con el resultado correcto de cada una.
+  - Se pasan a los modelos gratuitos de NVIDIA que existan con su clave y se comparan aciertos, tiempo y fallos.
+  - Se elige el modelo con datos y se apunta el resultado.
+- **Herramientas por el API** en vez de «ACCIONES:».
+- **Respaldo automático**: NVIDIA → Groq → Gemini. Mismo historial y mismas herramientas; se apunta qué proveedor contestó.
+  - Cupo agotado = saltar al siguiente sin preguntar.
+  - Hoy cambiar de proveedor siempre se pregunta. ❓ Confirmar con el usuario que ahora sea automático.
+- **Dos niveles de pensar**:
+  - rápido, para órdenes sencillas;
+  - razonado, para objetivos: planificar, comparar, comprobar después de actuar y decir «no lo sé».
+- **Aceptación**:
+  - ≥ 95 % de aciertos en el banco;
+  - 0 «dice que lo hace y no lo hace» en 40 órdenes;
+  - apagar NVIDIA a mitad de una conversación: sigue con Groq sin perder el hilo.
+
+### Fase B: Conversación y personalidad (puntos 5 y 6)
+- **Conversación guardada en el núcleo**: sobrevive a reiniciar S.I.O.N.
+- **10 s de escucha** tras cada respuesta o aviso.
+- **Cortarle al hablar**: si usted habla mientras S.I.O.N. habla, S.I.O.N. se calla.
+- **«espera», «eso no», «continúa», «cambiando de tema»**: reglas en el PC, sin IA.
+- **No hacer caso a voces que no son la suya**: filtrar lo que suena a vídeo (sonido del propio PC) y frases sin sentido.
+- **Personalidad fija aunque cambie el modelo**:
+  - ficha de carácter corta;
+  - ejemplos propios;
+  - un filtro que quita coletillas repetidas («Por supuesto, señor»).
+- **Aceptación**:
+  - 20 turnos seguidos sin repetir «Oye Sion»;
+  - cortarle a media frase funciona 10 de 10;
+  - una película sonando 5 minutos no dispara ninguna orden;
+  - el mismo carácter con los tres proveedores (revisado por el usuario).
+
+### Fase C: Memoria contextual (punto 7)
+- **Tipos de recuerdo**: personal, preferencia, proyecto, pendiente, decisión, error, procedimiento, programa.
+  - Cada uno con fecha y de dónde sale.
+  - Lo que usted corrige sustituye a lo viejo: nunca hay dos versiones.
+- **Resúmenes automáticos** al acabar cada conversación, solo de lo importante.
+- **Recuperar** lo relevante antes de contestar («¿recuerda lo de OBS?»).
+- **Sincronizar** entre PCs, cifrado y por Cloudflare (ya existe). Los ajustes de cada PC siguen aparte.
+- **Aceptación**:
+  - «¿recuerda lo que queríamos mejorar de OBS?» al día siguiente, contestado bien;
+  - corregir un dato y que no vuelva el viejo;
+  - el otro PC lo sabe en menos de 1 minuto.
+
+### Fase D: Conocimiento del entorno (punto 3)
+- **Vigilantes por eventos**, sin IA y sin capturas de pantalla:
+  - ventanas que se abren, se cierran o se cuelgan;
+  - estado de OBS (escenas, fuentes sin señal, emitiendo);
+  - GOD'S FAM;
+  - procesador, memoria, gráfica y disco;
+  - dispositivos de sonido y cámaras.
+- Cada dato lleva su estado: **comprobado / visto / supuesto / sin comprobar**.
+- **Respuestas con datos**: «¿qué está pasando en el ordenador?», «¿va bien GOD'S FAM?», «¿por qué OBS gasta tanta memoria?».
+- **Aceptación**:
+  - desenchufar la cámara con OBS abierto: lo sabe en menos de 10 s;
+  - nunca dice «funciona» sin haberlo comprobado;
+  - el procesador en reposo no sube más de un 1 %.
+
+### Fase E: Motor de iniciativa (punto 2, el más importante para el usuario)
+- **Reglas en el PC, sin IA**, que valoran:
+  - si hay algo nuevo;
+  - si es importante;
+  - si ya lo dijo;
+  - si necesita respuesta;
+  - si es buen momento (no mientras usted habla; espera a que S.I.O.N. esté libre).
+- La IA solo se usa para **redactar** la frase, no para decidir si se habla.
+- **Prioridades**: urgente (siempre) / útil / charla. **Control de frecuencia ajustable** por usted en el panel del asistente.
+- **Sin silencio automático**. Un interruptor para apagar la iniciativa.
+- **Motivos para hablar**:
+  - tarea terminada;
+  - problema detectado (Fase D);
+  - pendiente de una conversación anterior (Fase C);
+  - algo investigado (Fase F);
+  - «lleva un rato con X, ¿le ayudo?».
+- **Investigar por su cuenta**: solo sobre temas que usted haya mencionado, **con límite diario**.
+- **Aceptación** (una tarde de uso real revisada con usted):
+  - 0 frases sin motivo;
+  - 0 repeticiones de lo ya dicho;
+  - lo urgente llega siempre;
+  - la frecuencia respeta el control.
+
+### Fase F: Autonomía y tareas (puntos 4 y 10)
+- **Cada tarea guarda**:
+  - objetivo, estado y prioridad;
+  - pasos hechos y pendientes;
+  - errores y resultado;
+  - condición de fin.
+- Las tareas sobreviven a reiniciar S.I.O.N.
+- **Varias tareas a la vez**: pausar, reanudar y parar.
+  - Si le pregunta algo, contesta sin perder el progreso.
+  - Si necesita algo de usted, le dice exactamente qué.
+- **Sin límite de 12 pasos**: límites de tiempo, de cupo de IA y de seguridad. Lo normal sin preguntar; lo delicado siempre pregunta.
+- **Aceptación**:
+  - «prepare OBS para el directo» de principio a fin, con el informe real de lo encontrado;
+  - reiniciar S.I.O.N. a mitad y que continúe;
+  - 0 tareas fantasma y 0 «hecho» falsos.
+
+### Fase G: Aprender y habilidades (puntos 8 y 9)
+- **Habilidades como archivos aparte** (procedimientos probados), nunca código del núcleo:
+  - se crean estudiando documentación, GitHub y el propio programa;
+  - se prueban con operaciones seguras y se corrigen si fallan.
+- Nunca ejecuta código de Internet sin revisarlo, ni se cambia a sí mismo. Si le falta una capacidad, **la propone** y usted decide.
+- **Mejoras del piloto** con ideas de Windows-MCP (MIT): leer solo la página web, elementos más limpios.
+- **Aceptación**:
+  - «aprenda a usar los filtros de OBS» deja una habilidad que funciona 3 de 3 veces;
+  - aprender algo nuevo no rompe nada de lo anterior (pruebas de todo en verde).
+
+## 5. Riesgos
+- **Cupos gratuitos** (NVIDIA, Groq, Gemini): la iniciativa y la investigación gastan. Por eso hay reglas sin IA y límite diario. Si se agotan los tres, S.I.O.N. sigue con la vía rápida sin IA y lo dice.
+- **Herramientas por el API**: no todos los modelos gratuitos las hacen bien. La Fase A lo mide antes de cambiar nada. Si ninguno sirve, se mejora el formato actual.
+- **Hablar sin que se le llame**: mal hecho, molesta. Se revisa con usted en uso real antes de darlo por bueno.
+- **Rendimiento**:
+  - vigilantes por eventos, nada de sondeos rápidos ni capturas;
+  - todo lo pesado fuera del proceso principal (ayudantes de Windows ya separados).
