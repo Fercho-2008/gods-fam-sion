@@ -33,6 +33,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'obs.control': { id: 'obs.control', level: 'free', label: 'Manejar OBS (escenas, grabar, silenciar, cámara virtual)' },
   'obs.stream': { id: 'obs.stream', level: 'ask', label: 'Empezar o parar la emisión en directo de OBS' },
   'web.research': { id: 'web.research', level: 'free', label: 'Buscar en Internet y contestar con las fuentes' },
+  'web.bible': { id: 'web.bible', level: 'free', label: 'Leer un pasaje de la Biblia de Internet' },
   'ui.control': { id: 'ui.control', level: 'free', label: 'Manejar un programa por dentro (pulsar sus botones y menús, sin usar el ratón)' },
   'ui.risky': { id: 'ui.risky', level: 'ask', label: 'Hacer algo delicado dentro de un programa (borrar, desinstalar, cambiar ajustes, cerrar sin guardar…)' },
   'ui.send': { id: 'ui.send', level: 'double', label: 'Enviar o publicar algo desde un programa (mensajes, correos, publicaciones)' },

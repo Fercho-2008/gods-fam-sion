@@ -34,6 +34,12 @@ describe('internet', () => {
     expect(claimsAction('Abro YouTube en Chrome.')).toBe(true)
     expect(claimsAction('ACCIONES: [{"kind":"web"}]')).toBe(true)
     expect(claimsAction('La capital de Francia es París.')).toBe(false)
+    // su conversación del 1-1-2027: decía que lo hacía y no hacía nada
+    for (const t of ['Buscando información actual sobre Segovia.', 'Buscando Deuteronomio 28:1-15 en la Traducción en Lenguaje Actual.', 'Leyendo Deuteronomio 18.', 'Sí, señor. Lo leo ahora mismo.', 'Un momento, señor, lo consulto.', 'Le proyecto el versículo.'])
+      expect(claimsAction(t), t).toBe(true)
+    // conversación normal: no es una promesa
+    for (const t of ['Segovia es una ciudad de Castilla y León famosa por su acueducto romano.', 'Deuteronomio 28 habla de las bendiciones por obedecer.', 'Bien, gracias por preguntar.'])
+      expect(claimsAction(t), t).toBe(false)
   })
 })
 

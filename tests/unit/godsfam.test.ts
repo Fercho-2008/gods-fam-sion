@@ -9,7 +9,8 @@ describe("órdenes para GOD'S FAM", () => {
     expect(parseCommand('Oye Sion, pon Juan 3:16.')).toMatchObject({ kind: 'gf', text: 'pon Juan 3:16', soft: true })
     expect(parseCommand('salmo 23')).toMatchObject({ kind: 'gf', text: 'salmo 23' })
     expect(parseCommand('primera de corintios 13 versículo 4')).toMatchObject({ kind: 'gf' })
-    expect(parseCommand('lee Juan tres dieciséis')).toMatchObject({ kind: 'gf' })
+    // leer se hace de Internet desde el 1-1-2027 (petición del usuario); proyectar sigue en GOD'S FAM
+    expect(parseCommand('lee Juan tres dieciséis')).toEqual({ kind: 'bible', ref: 'Juan 3:16' })
   })
   it('lo que nombra GOD\'S FAM se le pasa sin «en GOD\'S FAM»', () => {
     expect(parseCommand("pon la canción Way Maker en GOD'S FAM")).toEqual({ kind: 'gf', text: 'pon la canción Way Maker' })

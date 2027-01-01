@@ -11,6 +11,7 @@ import { SITES, type Command, type FileType, type SettingsPage, type Where } fro
 import type { CmdReply, Guarded } from './commands'
 import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile } from './files'
 import { researchAnswer } from './websearch'
+import { readPassage } from './bibleweb'
 
 export interface ActionDeps {
   dirs: Record<Exclude<Where, 'todo'>, string>
@@ -283,6 +284,9 @@ export function makeActions(d: ActionDeps) {
         return { handled: true, ok: true, say: await info(cmd.what) }
       case 'web':
         return web(cmd, guarded)
+      case 'bible':
+        // el pasaje se trae de Internet y S.I.O.N. lo lee (lo pidió el usuario: «que pueda leer de internet»)
+        return guarded('web.bible', cmd.ref + (cmd.version ? ' ' + cmd.version : ''), '', () => readPassage(cmd.ref, cmd.version))
       case 'research':
         // la pregunta va al buscador (DuckDuckGo) y las páginas al cerebro: lo pidió el usuario («que lo busque en internet»)
         return guarded('web.research', cmd.query, '', async () => {

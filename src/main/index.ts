@@ -354,7 +354,14 @@ app.whenReady().then(() => {
       if (p2 && again.ok) {
         r = { ...r, ms: r.ms + again.ms, text: again.text }
         plan = p2
-      } else if (/ACCIONES:/.test(r.text)) return { ...r, ok: true as const, text: 'Lo he entendido, pero no he sabido hacerlo. ¿Me lo dice con otras palabras?', provider: id }
+      } else if (again.ok && !claimsAction(again.text) && !/ACCIONES:/.test(again.text)) {
+        // al repetir contesta de verdad (p. ej. el texto que le pidieron, o por qué no se puede): eso se enseña
+        r = { ...r, ms: r.ms + again.ms, text: again.text }
+      } else {
+        // NUNCA se enseña «Buscando…» si no se ha hecho nada (el usuario esperaba y no pasaba nada)
+        log?.add({ action: 'brain.plan', detail: (again.ok ? again.text : r.text).slice(0, 300), verdict: 'allow', approvedBy: 'auto', result: 'error', message: 'tampoco al repetir' })
+        return { ...r, ok: true as const, text: 'Lo he entendido, pero no he sabido hacerlo. ¿Me lo dice con otras palabras?', provider: id }
+      }
     }
     if (!plan) {
       const text = r.text.replace(/ACCIONES:[\s\S]*?(\n|$)/, '').replace(/^DECIR:\s*/m, '').trim() || 'Hecho.'
@@ -366,7 +373,7 @@ app.whenReady().then(() => {
     const lastAsk = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
     const runPlan = async (p: NonNullable<ReturnType<typeof extractPlan>>) => {
       // si alguna acción da un resultado (leer, buscar, mirar, datos), la frase del cerebro sobra: la dijo ANTES de saberlo
-      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'ui', 'obs'].includes(a.kind))
+      const results = p.actions.some((a) => ['find', 'read', 'look', 'info', 'time', 'date', 'notes', 'web', 'gf', 'research', 'bible', 'ui', 'obs'].includes(a.kind))
       const intro = results ? '' : p.say
       // «busca y lee/abre/mira»: leer, abrir y mirar ya buscan solos; la lista de la búsqueda sobra
       const uses = p.actions.some((a) => ['read', 'openFile', 'look'].includes(a.kind))

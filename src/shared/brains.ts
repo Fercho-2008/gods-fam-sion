@@ -176,10 +176,16 @@ export function brainError(status: number, provider: string): string {
 
 /** ¿La respuesta del cerebro dice que hace algo (o trae un bloque ACCIONES) aunque no haya acciones válidas? */
 export function claimsAction(text: string): boolean {
-  if (/ACCIONES:/.test(text)) return true
+  // «ACCIONES: []» es conversación: solo cuenta lo que dice después
+  if (/ACCIONES:\s*\[\s*\]/.test(text)) text = text.replace(/ACCIONES:\s*\[\s*\]\s*/, '').replace(/^DECIR:\s*/m, '')
+  else if (/ACCIONES:/.test(text)) return true
   // «Subo el volumen…», «Perdone, señor; lo corrijo ahora mismo», «Le pongo…»: promete hacer algo (al principio o tras una disculpa)
   const head = text.slice(0, 200)
-  return /(^|[.;:,!]\s*)(DECIR:\s*)?(le |se lo |lo |la )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|subo|bajo|pauso|paro|silencio|quito|reanudo|paso|corrijo|arreglo|hago|cambio|voy a (abrir|poner|buscar|cerrar|reproducir|subir|bajar|pausar|corregir|hacer))\b/i.test(head)
+  const verbs = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(sí, señor[.,]?\s*)?(ahora mismo\s*)?(le |se lo |se la |lo |la |los |las )?(abro|reproduzco|pongo|busco|cierro|entro|escribo|minimizo|maximizo|coloco|apunto|subo|bajo|pauso|paro|silencio|quito|reanudo|paso|corrijo|arreglo|hago|cambio|leo|miro|consulto|proyecto|compruebo|preparo|cargo|investigo|averiguo|traigo|muestro|enseño|reviso|localizo|encuentro|voy a \w+|vamos a \w+)\b/i
+  // «Buscando información sobre Segovia.», «Leyendo Deuteronomio 18.»: dice que lo está haciendo (medido el 1-1-2027: sin ACCIONES, no hacía nada)
+  const doing = /(^|[.;:,!¡]\s*)(DECIR:\s*)?(buscando|leyendo|abriendo|poniendo|proyectando|consultando|mirando|comprobando|reproduciendo|preparando|cargando|investigando|averiguando|localizando|revisando)\b/i
+  const wait = /^(un momento|un segundo|déjeme|permítame|enseguida|ahora mismo)\b/i
+  return verbs.test(head) || doing.test(head) || wait.test(head.trim())
 }
 export const FIX_PLAN =
   '(Aviso del programa, no del usuario) Tu respuesta no traía un bloque ACCIONES válido, así que NO se ha hecho nada. Si hay que hacer algo, responde otra vez SOLO con el formato exacto: una línea «ACCIONES: [ … ]» con acciones del catálogo (JSON válido) y otra «DECIR: …». Si de verdad no se puede, dilo sin prometer nada.'
