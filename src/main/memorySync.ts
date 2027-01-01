@@ -127,9 +127,25 @@ export class MemoryStore {
         this.onChange()
       }
       if (!sameMemory(merged, remote)) {
-        const p = await this.cf(path, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(merged) })
+        // formato que documenta Cloudflare para escribir un valor: formulario con «value» y «metadata»
+        const put = () => {
+          const fd = new FormData()
+          fd.append('value', JSON.stringify(merged))
+          fd.append('metadata', '{}')
+          return this.cf(path, { method: 'PUT', body: fd })
+        }
+        let p = await put()
+        // un almacén recién creado tarda unos segundos en estar disponible en todas partes
+        for (let i = 0; i < 3 && p.status === 404; i++) {
+          await new Promise((r) => setTimeout(r, 2000))
+          p = await put()
+        }
         if (p.status === 401 || p.status === 403) throw new Error(PERM)
-        if (!p.ok) throw new Error(`No he podido subir la memoria (${p.status}).`)
+        if (!p.ok) {
+          const detail = await p.text().catch(() => '')
+          const msg = detail.match(/"message":"([^"]{1,120})"/)?.[1]
+          throw new Error(`No he podido subir la memoria (${p.status}${msg ? ': ' + msg : ''}).`)
+        }
       }
       return (this.state = { kind: 'ok', at: now })
     } catch (e) {
