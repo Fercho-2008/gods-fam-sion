@@ -106,16 +106,17 @@ No se empieza una fase si la anterior no pasa.
   - Se pasan a los modelos gratuitos de NVIDIA que existan con su clave y se comparan aciertos, tiempo y fallos.
   - Se elige el modelo con datos y se apunta el resultado.
 - **Herramientas por el API** en vez de «ACCIONES:».
-- **Respaldo automático**: NVIDIA → Groq → Gemini. Mismo historial y mismas herramientas; se apunta qué proveedor contestó.
-  - Cupo agotado = saltar al siguiente sin preguntar.
-  - Hoy cambiar de proveedor siempre se pregunta. ❓ Confirmar con el usuario que ahora sea automático.
+- **Respaldo con permiso** (decisión del usuario, 1-1-2027: «No, que pregunte»). NVIDIA es el preferente.
+  - Si NVIDIA falla o agota el cupo, S.I.O.N. **pregunta** si pasar a Groq o a Gemini.
+  - Con el «sí», sigue con el mismo historial, la misma memoria y la misma tarea, sin perder el hilo.
+  - Se apunta qué proveedor contestó.
 - **Dos niveles de pensar**:
   - rápido, para órdenes sencillas;
   - razonado, para objetivos: planificar, comparar, comprobar después de actuar y decir «no lo sé».
 - **Aceptación**:
   - ≥ 95 % de aciertos en el banco;
   - 0 «dice que lo hace y no lo hace» en 40 órdenes;
-  - apagar NVIDIA a mitad de una conversación: sigue con Groq sin perder el hilo.
+  - apagar NVIDIA a mitad de una conversación: pregunta, y con el «sí» sigue con Groq sin perder el hilo.
 
 ### Fase B: Conversación y personalidad (puntos 5 y 6)
 - **Conversación guardada en el núcleo**: sobrevive a reiniciar S.I.O.N.
