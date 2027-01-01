@@ -23,7 +23,7 @@ import { ShareSync } from './shareSync'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimsAction, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
+import { DEFAULT_ORDER, FIX_PLAN, PROVIDERS, claimSentences, claimsAction, nextProvider, type ChatMessage, type ProviderId } from '@shared/brains'
 import { countRequest, parseSettings, QuickSchema, today, type Settings } from '@shared/settings'
 import { ActionLog } from './actionLog'
 import { chat, checkKey, complete, vision, VISION_MODELS, type Quota } from './brain'
@@ -475,7 +475,11 @@ app.whenReady().then(() => {
     const ORDERS = new Set(['open', 'close', 'place', 'volume', 'media', 'web', 'gf', 'stopTask', 'study', 'guide', 'later', 'pending'])
     if (!plan && !teaching) {
       const said = [...asked].reverse().find((m) => m.role === 'user')?.content ?? ''
-      const local = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
+      const fromUser = parseCompound(said) ?? (parseCommand(said) ? [parseCommand(said)!] : null)
+      // si la frase del usuario no se entiende (la voz oyó «Rotsfam»), se usa lo que la IA dice que va a hacer
+      // («Abro GOD'S FAM»): ella ya lo ha entendido. Solo órdenes claras, nunca conversación.
+      const fromClaim = claimSentences(r.text).map((s) => parseCommand(s)).filter((c): c is NonNullable<typeof c> => !!c && ORDERS.has(c.kind))
+      const local = fromUser && !fromUser.some((c) => c.kind === 'open' && !findApp(c.app)) ? fromUser : fromClaim.length ? fromClaim : fromUser
       if (local && local.length && (claimsAction(r.text) || local.every((c) => ORDERS.has(c.kind))) && !local.some((c) => c.kind === 'open' && !findApp(c.app))) {
         // estudiar o guiar: lo que diga la IA de memoria NO se enseña (1-1-2027: inventó botones de Kairós que no existen);
         // habla solo la guía de verdad (aprendida de la ayuda, del código o probándolo)

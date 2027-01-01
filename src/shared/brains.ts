@@ -192,5 +192,31 @@ export function claimsAction(text: string): boolean {
   const later = /\b(cuento \w+ (segundos?|minutos?)|(en|dentro de) \w+ (segundos?|minutos?|horas?)[^.]{0,40}\b(pongo|pondré|hago|haré|proyecto|proyectaré|lo \w+)|a las \d{1,2}(:\d\d)?[^.]{0,40}\b(pongo|pondré|haré|proyecto|proyectaré)|(pondré|haré|proyectaré|abriré|quitaré|cambiaré|lo programo|lo dejo programado|queda programad[oa]))(?![\wáéíóúñ])/i
   return verbs.test(head) || doing.test(head) || wait.test(head.trim()) || kept.test(head) || later.test(head)
 }
+/**
+ * «Abro GOD'S FAM, señor.» → «abre GOD'S FAM». La IA ya ha entendido la orden (y escribe bien el nombre, aunque la voz
+ * lo oyera mal: «Rotsfam»), pero a veces no escribe ACCIONES (1-1-2027: «Abro GOD'S FAM» y no se abría nada). Se pasa
+ * cada frase que promete algo a orden para que la entienda la vía rápida. Solo la primera persona de unos verbos claros.
+ */
+const CLAIM_VERBS: [RegExp, string][] = [
+  [/^(le |lo |la )?abro\b/i, 'abre'], [/^(le |lo |la )?cierro\b/i, 'cierra'], [/^(le |lo |la )?pongo\b/i, 'pon'],
+  [/^(le |lo |la )?quito\b/i, 'quita'], [/^(lo |la )?maximizo\b/i, 'maximiza'], [/^(lo |la )?minimizo\b/i, 'minimiza'],
+  [/^subo\b/i, 'sube'], [/^bajo\b/i, 'baja'], [/^(lo |la )?pauso\b/i, 'pausa'], [/^(lo |la )?reanudo\b/i, 'reanuda'],
+  [/^(le |lo |la )?proyecto\b/i, 'proyecta'], [/^silencio\b/i, 'silencia'], [/^(lo |la )?traigo\b/i, 'trae'],
+  [/^abriendo\b/i, 'abre'], [/^cerrando\b/i, 'cierra'], [/^poniendo\b/i, 'pon'], [/^proyectando\b/i, 'proyecta'],
+  [/^(lo |la )?reproduzco\b/i, 'reproduce'], [/^reproduciendo\b/i, 'reproduce']
+]
+export function claimSentences(text: string): string[] {
+  const clean = text.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^DECIR:\s*/m, '').replace(/ACCIONES:\s*\[\s*\]\s*/, '')
+  const out: string[] = []
+  for (let s of clean.split(/(?<=[.!?;])\s+|,\s*(?=y\s)|\s+y\s+(?=(abro|cierro|pongo|quito|subo|bajo|pauso|proyecto)\b)/i)) {
+    s = (s ?? '').replace(/^(perfecto|vale|entendido|de acuerdo|claro|enseguida|ahora mismo|muy bien|hecho|bien)[,.]?\s*(señor[,.]?\s*)?/i, '').replace(/^y\s+/i, '').trim()
+    for (const [re, imp] of CLAIM_VERBS) {
+      if (!re.test(s)) continue
+      out.push(s.replace(re, imp).replace(/,?\s*señor\b.*$/i, '').replace(/[.;!]+$/, '').trim())
+      break
+    }
+  }
+  return out.filter((s) => s.split(/\s+/).length >= 2)
+}
 export const FIX_PLAN =
   '(Aviso del programa, no del usuario) Tu respuesta no traía un bloque ACCIONES válido, así que NO se ha hecho nada. Si hay que hacer algo, responde otra vez SOLO con el formato exacto: una línea «ACCIONES: [ … ]» con acciones del catálogo (JSON válido) y otra «DECIR: …». Si de verdad no se puede, dilo sin prometer nada.'

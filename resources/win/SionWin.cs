@@ -9,6 +9,20 @@ using System.Text;
 using System.Windows.Forms;
 
 public static class SionWin {
+  /**
+   * CAUSA de que Brave (y otros) «se escondieran» al bajar el volumen, pausar o escribir (medido el 1-1-2027):
+   * este ayudante se arranca INVISIBLE, y Windows aplica ese «invisible» a la PRIMERA llamada a ShowWindow del
+   * proceso, sea de la ventana que sea (regla de STARTUPINFO: «nCmdShow se ignora la primera vez»). Así, traer Brave
+   * al frente lo ocultaba (probado: con el ayudante invisible, Brave quedaba oculto; con uno visible, no).
+   * Se gasta esa primera vez en una ventana propia y escondida antes de tocar ninguna del usuario.
+   */
+  static SionWin() {
+    try {
+      using (var f = new Form()) {
+        ShowWindow(f.Handle, 0);
+      }
+    } catch { }
+  }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);

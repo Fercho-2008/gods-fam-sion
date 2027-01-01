@@ -64,6 +64,15 @@ export async function gfCopies(): Promise<GfCopy[]> {
   return copies.sort((a, b) => (newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0))
 }
 
+/**
+ * ¿Sigue trabajando el acceso directo del escritorio (abrir-gods-fam.ps1: trae lo último, instala y COMPILA antes de abrir)?
+ * Medido el 1-1-2027: puede tardar más de un minuto y S.I.O.N. se rendía a los 60 s diciendo que no había salido.
+ */
+export async function gfLauncherRunning(): Promise<boolean> {
+  const out = await ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -match 'abrir-gods-fam\\.ps1' }).Count")
+  return parseInt(out, 10) > 0
+}
+
 /** ¿Es una ventana DEL PROGRAMA GOD'S FAM? (no S.I.O.N., ni otra ventana cuyo título lo mencione: navegador, Claude…) */
 /** procesos de GOD'S FAM: el instalado (GodsFam.exe) y la copia del escritorio (electron.exe) */
 export const GF_PROCS = ['godsfam', 'electron']

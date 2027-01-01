@@ -16,7 +16,7 @@ import type { Notes } from './notes'
 import { basicAction, GF_PROBLEM, GfError, type GodsFam, type GfState } from './godsfam'
 import { describeEls, type Pilot } from './pilot'
 import type { Obs } from './obs'
-import { GF_PROCS, gfCopies, isGfWindow, newer, type GfCopy } from './gfLaunch'
+import { GF_PROCS, gfCopies, gfLauncherRunning, isGfWindow, newer, type GfCopy } from './gfLaunch'
 import { normPhone, resolveContact, showPhone, type WaContact } from './whatsapp'
 import { GmailError, type Gmail, type MailSummary } from './gmail'
 import { closeWindow, findApp, findWindow, focusWindow, foreground, listWindows, uiSnapshot, revealWindows, showHidden, mediaKey, mediaVolume, ytPlay, placeWindow, procOf, setVolume, typeBack, typeInto, type AppEntry, type UiEl, type WinInfo } from './apps'
@@ -767,10 +767,20 @@ export function makeCommands(d: Deps) {
         // COMPROBAR antes de decir que está hecho: que su ventana salga de verdad (GOD'S FAM tarda más: puede actualizarse al abrir)
         const win = isGf
           ? (async () => {
-              for (let i = 0; i < 120; i++) {
+              let told = false
+              // 60 s; y mientras el acceso del escritorio siga actualizando y compilando, hasta 4 min
+              for (let i = 0; i < 480; i++) {
                 await sleep(500)
                 const w = (await listWindows()).find((x) => !prev.has(x.h) && !own.includes(x.pid) && isGfWindow(x.title, x.proc))
                 if (w) return w
+                if (i === 20 || i % 20 === 19) {
+                  const busy = await gfLauncherRunning().catch(() => false)
+                  if (busy && !told) {
+                    told = true
+                    d.later?.({ ok: true, say: 'GOD\'S FAM se está actualizando antes de abrirse; tarda un poco. Le aviso cuando salga.' })
+                  }
+                  if (i >= 119 && !busy) break
+                }
                 // la copia nueva puede haber avisado a una ya abierta y escondida (y cerrarse): cada 5 s se mira si hay una que sacar
                 if (i % 10 === 9) {
                   const h = await unhide()
