@@ -117,7 +117,7 @@ const api = {
   memorySync: (): Promise<MemoryView> => ipcRenderer.invoke('memory:sync'),
   memoryAddFact: (text: string): Promise<MemoryView> => ipcRenderer.invoke('memory:addFact', text),
   memoryRemoveFact: (id: string): Promise<MemoryView> => ipcRenderer.invoke('memory:removeFact', id),
-  memorySaveShortcut: (s: { phrase: string; steps: string[]; button: boolean; oldId?: string }): Promise<MemoryView> => ipcRenderer.invoke('memory:saveShortcut', s),
+  memorySaveShortcut: (s: { phrase: string; steps: string[]; button: boolean; also: string[]; oldId?: string }): Promise<MemoryView> => ipcRenderer.invoke('memory:saveShortcut', s),
   memoryRemoveShortcut: (id: string): Promise<MemoryView> => ipcRenderer.invoke('memory:removeShortcut', id),
   onMemory: (fn: (v: MemoryView) => void): (() => void) => {
     const h = (_e: unknown, v: MemoryView) => fn(v)

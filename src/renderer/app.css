@@ -459,3 +459,4 @@ input[type='range'] { accent-color: rgb(var(--g)); width: 160px; cursor: pointer
 .scedit { display: grid; gap: 10px; margin: 0 16px 14px; padding: 12px; border: 1px solid rgb(var(--g)) }
 .scedit label { display: grid; gap: 5px; font-size: 12.5px; color: var(--dim) }
 .scedit label.chk { display: flex; align-items: center; gap: 8px; color: var(--txt) }
+.scalso { margin-top: 4px; font-size: 12.5px }

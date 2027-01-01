@@ -16,6 +16,8 @@ export const ShortcutSchema = z.object({
   steps: z.array(z.string().trim().min(1).max(200)).max(12),
   /** también sale como botón en «Acciones rápidas» */
   button: z.boolean().optional(),
+  /** otras formas de decirlo, por raras que sean («abracadabra», «modo domingo»): hacen lo mismo */
+  also: z.array(z.string().max(60)).max(10).optional(),
   at: z.number(),
   del: z.boolean().optional()
 })
@@ -97,12 +99,27 @@ export function forgetFacts(m: Memory, about: string, now: number): { memory: Me
 }
 const STOP = new Set(['que', 'los', 'las', 'del', 'por', 'con', 'una', 'uno', 'para', 'sobre', 'eso', 'esto', 'esa', 'ese', 'todo', 'sus'])
 
-export function saveShortcut(m: Memory, phrase: string, steps: string[], now: number, button?: boolean): Memory {
+/**
+ * Crea o cambia un atajo. `also` = otras formas de decirlo (sin darlo, se conservan las que tenía);
+ * `old` = su frase anterior si se le cambia el nombre (se conservan el botón y las otras frases).
+ */
+export function saveShortcut(m: Memory, phrase: string, steps: string[], now: number, button?: boolean, also?: string[], old?: string): Memory {
   const id = shortcutId(phrase)
   const clean = steps.map((s) => s.trim()).filter(Boolean).slice(0, 12)
-  const old = m.shortcuts.find((s) => s.id === id && !s.del)
-  const sc: Shortcut = { id, phrase: phrase.trim().replace(/\s+/g, ' ').slice(0, 60), steps: clean, at: now, ...(button ?? old?.button ? { button: true } : {}) }
-  return { ...m, shortcuts: [...m.shortcuts.filter((s) => s.id !== id), sc] }
+  const oldId = old ? shortcutId(old) : id
+  const prev = m.shortcuts.find((s) => s.id === oldId && !s.del) ?? m.shortcuts.find((s) => s.id === id && !s.del)
+  const main = plainPhrase(phrase)
+  const others = [...new Map((also ?? prev?.also ?? []).map((a) => a.trim().replace(/\s+/g, ' ').slice(0, 60)).filter((a) => plainPhrase(a) && plainPhrase(a) !== main).map((a) => [plainPhrase(a), a] as const)).values()].slice(0, 10)
+  const sc: Shortcut = {
+    id,
+    phrase: phrase.trim().replace(/\s+/g, ' ').slice(0, 60),
+    steps: clean,
+    at: now,
+    ...((button ?? prev?.button) ? { button: true } : {}),
+    ...(others.length ? { also: others } : {})
+  }
+  const base = oldId !== id ? removeShortcut(m, oldId, now) : m
+  return { ...base, shortcuts: [...base.shortcuts.filter((s) => s.id !== id), sc] }
 }
 export const removeShortcut = (m: Memory, id: string, now: number): Memory => ({
   ...m,
@@ -113,15 +130,21 @@ export const removeShortcut = (m: Memory, id: string, now: number): Memory => ({
 export function matchShortcut(text: string, m: Memory): Shortcut | null {
   const p = plainPhrase(text)
   if (!p) return null
-  return liveShortcuts(m).find((s) => s.steps.length && plainPhrase(s.phrase) === p) ?? null
+  return liveShortcuts(m).find((s) => s.steps.length && [s.phrase, ...(s.also ?? [])].some((x) => plainPhrase(x) === p)) ?? null
 }
 
-/** «Cuando diga "prepara el culto", pon…»: está CREANDO un atajo (no hay que hacer los pasos ahora) */
+/** «Cuando diga "prepara el culto", pon…», «cambia el atajo…», «también cuando diga…»: está CREANDO o CAMBIANDO un atajo
+ *  (no hay que hacer los pasos ahora) */
 export function isTeaching(text: string): boolean {
-  return /^(?:(?:oye |hey )?(?:sion|zion)[\s,.:]*)?(?:(?:a partir de ahora|desde ahora|de ahora en adelante)[\s,]*)?(?:cuando (?:yo )?(?:te )?diga|si (?:yo )?(?:te )?digo|cada vez que (?:te )?diga|crea(?:me)? un atajo|haz(?:me)? un atajo|guarda(?:me)? un atajo|nuevo atajo)\b/i.test(text.trim())
+  const t = plainPhrase(text)
+  return (
+    /^(?:(?:a partir de ahora|desde ahora|de ahora en adelante) )?(?:tambien )?(?:cuando (?:yo )?(?:te )?diga|si (?:yo )?(?:te )?digo|cada vez que (?:te )?diga|(?:crea|creame|haz|hazme|guarda|guardame) un atajo|nuevo atajo)\b/.test(t) ||
+    /^(?:cambia|cambiame|modifica|edita|arregla|corrige|ajusta|renombra|borra|quita|elimina|anade|agrega|pon|mete|saca)\b.{0,40}\batajo\b/.test(t) ||
+    /\b(?:al|del|el|en el) atajo\b.{0,60}$/.test(t) && /^(?:anade|agrega|pon|mete|quita|saca|cambia|que (?:tambien|ademas|no))\b/.test(t)
+  )
 }
 export const TEACH_NOTE =
-  '(Aviso del programa) El usuario está CREANDO un atajo de voz: responde SOLO con ACCIONES: [{"kind":"shortcut",…}] (la frase y los pasos en orden). NO hagas ahora ninguno de los pasos.'
+  '(Aviso del programa) El usuario está CREANDO o CAMBIANDO un atajo de voz: responde SOLO con ACCIONES de atajos (shortcut o unshortcut). Para cambiar uno, manda shortcut con su misma frase y TODOS los pasos ya cambiados (y also con todas sus otras frases). NO hagas ahora ninguno de los pasos.'
 
 /** Lo que se le manda al cerebro cuando dice un atajo: hacer todos los pasos, en orden. */
 export function shortcutRequest(s: Shortcut): string {
@@ -136,6 +159,11 @@ export function memoryPrompt(m: Memory): string {
   return [
     'MEMORIA (lo que el usuario te pidió recordar; úsalo cuando venga a cuento, p. ej. «pon mi canción favorita» → la que diga aquí):',
     ...f.map((x) => '- ' + x.text),
-    ...(s.length ? ['Sus atajos de voz (si dice la frase, el programa ya hace los pasos): ' + s.map((x) => '«' + x.phrase + '»').join(', ')] : [])
+    ...(s.length
+      ? [
+          'Sus atajos de voz (si dice la frase, el programa ya hace los pasos; para cambiarlos usa shortcut con la misma frase):',
+          ...s.map((x) => `- «${x.phrase}»${x.also?.length ? ` (también: ${x.also.map((a) => '«' + a + '»').join(', ')})` : ''}: ${x.steps.map((p, i) => `${i + 1}) ${p}`).join(' ')}`)
+        ]
+      : [])
   ].join('\n')
 }

@@ -40,7 +40,7 @@ export async function pcContext(d: { ownPids: () => number[]; gf?: GodsFam }, no
   if (audio) {
     lines.push(
       audio.found
-        ? `El navegador tiene sonido en el mezclador de Windows (volumen del navegador ${audio.level} %${audio.muted ? ', silenciado' : ''}): «sube/baja el volumen» sin más se refiere a eso.`
+        ? 'Está sonando algo en el navegador: «sube/baja el volumen» sin más se refiere al vídeo (media), que cambia la barra del propio reproductor de YouTube. El mezclador de sonido de Windows NO se toca nunca.'
         : 'Ningún navegador está sonando: «sube/baja el volumen» sin más es el volumen de Windows (volume).'
     )
   }

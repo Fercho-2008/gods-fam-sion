@@ -41,6 +41,25 @@ describe('memoria', () => {
     expect(req).toContain('1. pon una instrumental en YouTube')
     expect(req).toContain('4. prepara OBS')
   })
+  it('un atajo responde a otras frases, por raras que sean, y se puede cambiar y renombrar', () => {
+    let m = saveShortcut(emptyMemory(), 'prepara el culto', ['abre OBS'], 1, true, ['abracadabra', 'Modo domingo'])
+    expect(matchShortcut('¡Abracadabra!', m)?.phrase).toBe('prepara el culto')
+    expect(matchShortcut('oye sion, modo domingo', m)?.phrase).toBe('prepara el culto')
+    // cambiar los pasos conserva el botón y las otras frases
+    m = saveShortcut(m, 'prepara el culto', ['abre OBS', 'pon el logo en GOD\'S FAM'], 2)
+    const s = liveShortcuts(m)[0]
+    expect([s.steps.length, s.button, s.also]).toEqual([2, true, ['abracadabra', 'Modo domingo']])
+    // renombrar: el viejo desaparece (también en el otro PC) y se conserva todo lo demás
+    m = saveShortcut(m, 'empieza el culto', s.steps, 3, undefined, undefined, 'prepara el culto')
+    expect(liveShortcuts(m).map((x) => [x.phrase, x.button, x.also?.length])).toEqual([['empieza el culto', true, 2]])
+    expect(matchShortcut('prepara el culto', m)).toBeNull()
+    expect(matchShortcut('abracadabra', m)?.phrase).toBe('empieza el culto')
+  })
+  it('cambiar un atajo hablando tampoco hace sus pasos', () => {
+    for (const t of ['cambia el atajo de prepara el culto para que no abra OBS', 'añade al atajo prepara el culto que abra Chrome', 'borra el atajo hora y fecha', 'también cuando diga abracadabra prepara el culto'])
+      expect(isTeaching(t), t).toBe(true)
+    expect(isTeaching('abracadabra')).toBe(false)
+  })
   it('«cuando diga X, haz…» es crear un atajo (no hacerlo ahora)', () => {
     for (const t of ["Cuando diga «prepara el culto», pon una instrumental de adoración en YouTube, abre GOD'S FAM, pon el logo y abre OBS", 'Oye Sion, cuando te diga hora y fecha dime la hora', 'Crea un atajo que se llame buenos días', 'A partir de ahora, cada vez que diga culto abre OBS'])
       expect(isTeaching(t), t).toBe(true)

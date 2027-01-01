@@ -410,7 +410,7 @@ export function makeCommands(d: Deps) {
         }
       }
       case 'media': {
-        // lo que suena en el navegador: volumen del navegador en el mezclador de Windows (no toca el resto del PC)
+        // lo que suena en el navegador: el volumen del reproductor de YouTube (nunca el mezclador de Windows)
         // y teclas multimedia para pausa / siguiente (Chrome, Edge y Brave se las pasan a YouTube)
         if (['pause', 'play', 'next', 'prev'].includes(cmd.op)) {
           const op = cmd.op as 'pause' | 'play' | 'next' | 'prev'
@@ -445,33 +445,27 @@ export function makeCommands(d: Deps) {
           record('media.control', op, 'allow', ok ? 'ok' : 'error', `${say} [${r.states}]`)
           return { handled: true, ok, say }
         }
-        // la ventana de YouTube (si la hay): para quitarle el silencio o subir su barra si el navegador ya está al máximo
-        const yt = (await listWindows().catch(() => [] as WinInfo[])).find((w) => /youtube/i.test(w.title) && BROWSERS.includes(w.proc.toLowerCase()))
-        const r = await mediaVolume(BROWSERS, yt?.h ?? 0, cmd.op, cmd.value ?? 0)
-        if (!r.found && cmd.auto && (cmd.op === 'up' || cmd.op === 'down')) return run({ kind: 'volume', op: cmd.op }) // no suena ningún vídeo: el volumen de Windows
-        if (!r.found) return { handled: true, ok: false, say: 'No veo ningún navegador con sonido. ¿Está sonando el vídeo?' }
+        // el volumen del REPRODUCTOR de YouTube (sus teclas): el mezclador de Windows no se toca nunca (petición del usuario, 1-1-2027)
+        const wins = (await listWindows().catch(() => [] as WinInfo[])).filter((w) => /youtube/i.test(w.title) && BROWSERS.includes(w.proc.toLowerCase()))
+        const want = (cmd as { browser?: string }).browser
+        wins.sort((a, b) => Number(!!want && b.proc.toLowerCase().includes(want)) - Number(!!want && a.proc.toLowerCase().includes(want)))
+        const yt = wins[0]
+        if (!yt && cmd.auto && (cmd.op === 'up' || cmd.op === 'down')) return run({ kind: 'volume', op: cmd.op }) // no hay vídeo: el volumen general de Windows
+        if (!yt) return { handled: true, ok: false, say: 'No veo ningún vídeo de YouTube abierto. El mezclador de sonido no lo toco.' }
+        const r = await mediaVolume(BROWSERS, yt.h, cmd.op, cmd.value ?? 0)
+        const b = r.ytBefore ?? -1
+        const a = r.ytAfter ?? -1
+        const pressed = (r as { pressed?: string }).pressed ?? ''
+        let ok = true
         let say: string
-        if (cmd.op === 'mute') say = 'Vídeo silenciado.'
-        else if (cmd.op === 'down') say = `Bajo el vídeo al ${r.level} %.`
-        else {
-          const parts: string[] = []
-          const a = r.ytAfter ?? -1, b = r.ytBefore ?? -1
-          if (b === 0 && a > 0) parts.push(`YouTube estaba silenciado: le he quitado el silencio (${a} %).`)
-          else if (b === 0 && a === 0) parts.push('YouTube sigue silenciado: no he podido quitarle el silencio.')
-          else if (r.ytUnmuted) parts.push('YouTube estaba silenciado: le he quitado el silencio.')
-          if (b > 0 && a > b) parts.push(`Subo YouTube del ${b} al ${a} %.`)
-          else if (r.ytUp && b > 0 && a <= b && a >= 0) {
-            await setVolume('up') // su barra no se ha movido (ya al máximo o no deja): lo que queda es el volumen de Windows
-            parts.push(a >= 100 ? 'YouTube y el navegador ya están al máximo: subo el volumen general.' : `YouTube no me deja subir su barra (está al ${a} %): subo el volumen general.`)
-          }
-          else if (r.ytUp) parts.push('Subo el volumen de YouTube.')
-          if (r.ytUp || a > b) { /* ya dicho */ }
-          else if ((cmd.op === 'up' || cmd.op === 'set') && r.level !== undefined) parts.push(`Volumen del vídeo al ${r.level} %.`)
-          else if (!r.ytUnmuted) parts.push('Le devuelvo el sonido al vídeo.')
-          if (r.silent) parts.push(yt ? 'Aun así no sale sonido: ¿está el vídeo en pausa?' : 'No sale sonido del navegador: ¿está el vídeo en pausa?')
-          say = parts.join(' ')
-        }
-        const ok = !(r.ytBefore === 0 && r.ytAfter === 0) && !r.silent
+        if (cmd.op === 'mute') say = a === 0 || (b !== 0 && a < 0) ? 'Vídeo silenciado.' : b === 0 ? 'El vídeo ya estaba silenciado.' : ((ok = false), 'He pulsado silenciar en YouTube, pero sigue sonando.')
+        else if (cmd.op === 'unmute') say = b === 0 ? (a > 0 ? `Le he quitado el silencio al vídeo (${a} %).` : ((ok = false), 'He pulsado quitar el silencio en YouTube, pero sigue silenciado.')) : 'El vídeo no estaba silenciado.'
+        else if (!pressed) say = b < 0 ? ((ok = false), 'No puedo leer la barra de volumen de YouTube: ¿está el vídeo a la vista?') : `El vídeo ya está al ${b} %.`
+        else if (a < 0 || b < 0) say = `He cambiado el volumen en YouTube${cmd.op === 'set' ? '' : cmd.op === 'down' ? ' (más bajo)' : ' (más alto)'}, pero no puedo leer su barra para comprobarlo.`
+        else if (a === b) {
+          ok = false
+          say = a === 100 && cmd.op === 'up' ? 'YouTube ya está al máximo.' : a === 0 && cmd.op === 'down' ? 'El vídeo ya está al mínimo.' : 'He pulsado las teclas de volumen en YouTube, pero su barra no se ha movido.'
+        } else say = b === 0 && a > 0 ? `YouTube estaba silenciado: le he quitado el silencio (${a} %).` : `${a < b ? 'Bajo' : 'Subo'} YouTube del ${b} al ${a} %.`
         record('media.control', 'volumen ' + cmd.op + (cmd.value !== undefined ? ' ' + cmd.value : ''), 'allow', ok ? 'ok' : 'error', say)
         return { handled: true, ok, say }
       }

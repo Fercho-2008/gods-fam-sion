@@ -52,7 +52,8 @@ export function stepLabel(c: Command): string {
     case 'research': return `Buscar en Internet: ${q(c.query)}`
     case 'remember': return 'Apuntar en la memoria'
     case 'forget': return `Olvidar ${q(c.about)}`
-    case 'shortcut': return `Crear el atajo ${q(c.phrase)}`
+    case 'shortcut': return `Guardar el atajo ${q(c.phrase)}`
+    case 'unshortcut': return `Borrar el atajo ${q(c.phrase)}`
     case 'bible': return `Leer ${c.ref}${c.version ? ' (' + c.version.toUpperCase() + ')' : ''}`
     case 'ui': return `${cap(c.app)}: ${c.goal}`
     case 'mail': return c.op === 'send' ? `Correo a ${c.to ?? ''}` : c.op === 'summary' ? 'Resumir correos' : 'Mirar correos'

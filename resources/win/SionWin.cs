@@ -321,6 +321,29 @@ public static class SionWin {
     else if (op == "up" && more) { KeysBack(h, "{UP}{UP}{UP}{UP}"); up = true; }
     return "{\"ytUnmuted\":" + (un ? "true" : "false") + ",\"ytUp\":" + (up ? "true" : "false") + ",\"silent\":false}";
   }
+  /**
+   * Teclas del reproductor de YouTube para cambiar SU volumen (flecha = 5 %, «m» = silencio). El mezclador de Windows
+   * NO se toca nunca (petición del usuario, 1-1-2027). before = volumen de su barra (-1 = no se puede leer).
+   */
+  public static string YtVolumeKeys(string op, int value, int before) {
+    if (op == "mute") return before == 0 ? "" : "m";
+    if (op == "unmute") return before == 0 ? "m" : "";
+    if (op == "up" && before == 0) return "m";
+    int n = 3; string k;
+    if (op == "up") k = "{UP}";
+    else if (op == "down") k = "{DOWN}";
+    else if (op == "set") {
+      if (value <= 0) return before == 0 ? "" : "m";
+      if (before == 0) return "m";
+      if (before < 0) return "";
+      int diff = value - before;
+      n = Math.Min(20, (int)Math.Round(Math.Abs(diff) / 5.0));
+      k = diff > 0 ? "{UP}" : "{DOWN}";
+    } else return "";
+    var sb = new System.Text.StringBuilder();
+    for (int i = 0; i < n; i++) sb.Append(k);
+    return sb.ToString();
+  }
   /** Pulsar teclas en una ventana y devolver el foco (para el ayudante). */
   public static string KeysTo(long hv, string keys) { KeysBack(new IntPtr(hv), keys); return "ok"; }
 

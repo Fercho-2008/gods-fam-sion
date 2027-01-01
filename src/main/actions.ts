@@ -13,7 +13,7 @@ import { documentText, findFiles, READABLE, rootsFor, TYPE_EXT, type FoundFile }
 import { researchAnswer } from './websearch'
 import { readPassage } from './bibleweb'
 import type { MemoryStore } from './memorySync'
-import { addFact, forgetFacts, saveShortcut } from '@shared/memory'
+import { addFact, forgetFacts, liveShortcuts, matchShortcut, removeShortcut, saveShortcut, shortcutId } from '@shared/memory'
 
 /** dónde queda lo apuntado: dicho con verdad según el estado de la sincronización */
 const where = (m: MemoryStore) => (m.state.kind === 'off' ? ' Queda en este PC (para compartirlo hace falta la clave de Cloudflare).' : m.state.kind === 'error' ? ' Queda en este PC; lo compartiré con el otro en cuanto pueda.' : ' Lo sabré también en el otro PC.')
@@ -310,8 +310,17 @@ export function makeActions(d: ActionDeps) {
         })
       case 'shortcut':
         return guarded('memory.shortcut', cmd.phrase, '', async () => {
-          d.memory.update((m) => saveShortcut(m, cmd.phrase, cmd.steps, Date.now()))
-          return { ok: true, say: `Hecho: cuando diga «${cmd.phrase}» haré esto: ${cmd.steps.map((s, i) => `${i + 1}, ${s}`).join('; ')}.${where(d.memory)}` }
+          const existed = liveShortcuts(d.memory.memory).some((s) => s.id === shortcutId(cmd.old ?? cmd.phrase))
+          d.memory.update((m) => saveShortcut(m, cmd.phrase, cmd.steps, Date.now(), undefined, cmd.also, cmd.old))
+          const also = cmd.also?.length ? ` También vale decir ${cmd.also.map((a) => '«' + a + '»').join(' o ')}.` : ''
+          return { ok: true, say: `${existed ? 'Cambiado' : 'Hecho'}: cuando diga «${cmd.phrase}» haré esto: ${cmd.steps.map((s, i) => `${i + 1}, ${s}`).join('; ')}.${also}${where(d.memory)}` }
+        })
+      case 'unshortcut':
+        return guarded('memory.unshortcut', cmd.phrase, '', async () => {
+          const hit = matchShortcut(cmd.phrase, d.memory.memory) ?? liveShortcuts(d.memory.memory).find((s) => s.id === shortcutId(cmd.phrase))
+          if (!hit) return { ok: false, say: `No tengo ningún atajo «${cmd.phrase}».` }
+          d.memory.update((m) => removeShortcut(m, hit.id, Date.now()))
+          return { ok: true, say: `Borrado el atajo «${hit.phrase}».` }
         })
       case 'bible':
         // el pasaje se trae de Internet y S.I.O.N. lo lee (lo pidió el usuario: «que pueda leer de internet»)

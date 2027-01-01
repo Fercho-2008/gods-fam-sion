@@ -203,11 +203,11 @@ app.whenReady().then(() => {
     return memoryView()
   })
   ipcMain.handle('memory:saveShortcut', (_e, raw: unknown) => {
-    const v = z.object({ phrase: z.string().trim().min(2).max(60), steps: z.array(z.string().trim().min(1).max(200)).min(1).max(12), button: z.boolean(), oldId: z.string().max(80).optional() }).parse(raw)
+    const v = z.object({ phrase: z.string().trim().min(2).max(60), steps: z.array(z.string().trim().min(1).max(200)).min(1).max(12), button: z.boolean(), also: z.array(z.string().trim().min(1).max(60)).max(10), oldId: z.string().max(80).optional() }).parse(raw)
     memory.update((m) => {
       const id = shortcutId(v.phrase)
       const base = v.oldId && v.oldId !== id ? removeShortcut(m, v.oldId, Date.now()) : m
-      const out = saveShortcut(base, v.phrase, v.steps, Date.now(), v.button)
+      const out = saveShortcut(base, v.phrase, v.steps, Date.now(), v.button, v.also)
       return { ...out, shortcuts: out.shortcuts.map((s) => (s.id === id && !v.button ? { ...s, button: undefined } : s)) }
     })
     return memoryView()
@@ -371,7 +371,7 @@ app.whenReady().then(() => {
     // «cuando diga X, haz…» crea un atajo: los pasos NO se hacen ahora (el 1-1-2027 los hizo y puso YouTube)
     const teaching = !sc && lastUser >= 0 && lastUser === said.length - 1 && isTeaching(said[lastUser].content)
     const onlyShortcut = (p: NonNullable<ReturnType<typeof extractPlan>>) => {
-      const a = p.actions.filter((x) => x.kind === 'shortcut')
+      const a = p.actions.filter((x) => x.kind === 'shortcut' || x.kind === 'unshortcut')
       return a.length ? { ...p, actions: a } : null
     }
     // la orden se intentó sin IA y no salió: el cerebro lo sabe y razona otra forma

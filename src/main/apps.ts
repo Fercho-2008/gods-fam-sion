@@ -137,14 +137,20 @@ switch ($a.op) {
   }
   'uimedia' {
     $yt = [long]$a.yt; $op = [string]$a.vop
-    $b = if ($yt) { [SionUia]::YtVolume($yt) } else { -1 }
-    $r = [SionWin]::MediaVolume([string]$a.procs, $yt, $op, [int]$a.value, $b)
-    $af = $b
-    if ($yt -and $b -ge 0 -and $op -ne 'down' -and $op -ne 'mute') {
-      Start-Sleep -Milliseconds 300; $af = [SionUia]::YtVolume($yt)
-      if ($af -eq 0) { [void][SionWin]::KeysTo($yt, '{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}'); Start-Sleep -Milliseconds 300; $af = [SionUia]::YtVolume($yt) }
+    # SOLO el reproductor de YouTube (sus teclas): el mezclador de Windows no se toca nunca (petición del usuario, 1-1-2027)
+    if (-not $yt) { '{"found":0}' }
+    else {
+      $b = [SionUia]::YtVolume($yt)
+      $keys = [SionWin]::YtVolumeKeys($op, [int]$a.value, $b)
+      if ($keys) { [void][SionWin]::KeysTo($yt, $keys); Start-Sleep -Milliseconds 350 }
+      $af = [SionUia]::YtVolume($yt)
+      # quitado el silencio con «m» pero se pidió un número: se ajusta la barra en un segundo paso
+      if ($keys -eq 'm' -and $op -eq 'set' -and [int]$a.value -gt 0 -and $af -gt 0) {
+        $k2 = [SionWin]::YtVolumeKeys('set', [int]$a.value, $af)
+        if ($k2) { [void][SionWin]::KeysTo($yt, $k2); Start-Sleep -Milliseconds 350; $af = [SionUia]::YtVolume($yt) }
+      }
+      '{"found":1,"pressed":"' + $keys + '","ytBefore":' + $b + ',"ytAfter":' + $af + '}'
     }
-    $r.Substring(0, $r.Length - 1) + ',"ytBefore":' + $b + ',"ytAfter":' + $af + '}'
   }
   'keys' { [SionWin]::Keys([long]$a.h, [string]$a.keys) }
   'type' { [SionWin]::Type([long]$a.h, [string]$a.text) }
